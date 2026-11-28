@@ -85,7 +85,9 @@ pub fn start(app: AppHandle) -> io::Result<HookServer> {
 
 impl HookServer {
     /// Write the per-session settings file passed to `claude --settings`.
-    pub fn write_settings(&self, session: u32) -> io::Result<PathBuf> {
+    /// `focus` turns on Claude Code's focus view (prompt, summary and reply
+    /// only), so tool calls and diffs show in the work panel instead.
+    pub fn write_settings(&self, session: u32, focus: bool) -> io::Result<PathBuf> {
         let url = format!(
             "http://127.0.0.1:{}/hook/{}/{}",
             self.port, self.token, session
@@ -97,7 +99,10 @@ impl HookServer {
                 json!([{ "hooks": [{ "type": "http", "url": url, "timeout": 3 }] }]),
             );
         }
-        let settings = json!({ "hooks": hooks });
+        let mut settings = json!({ "hooks": hooks });
+        if focus {
+            settings["viewMode"] = json!("focus");
+        }
 
         let dir = std::env::temp_dir().join("claude-terminal");
         std::fs::create_dir_all(&dir)?;

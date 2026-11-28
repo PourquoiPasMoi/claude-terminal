@@ -1,6 +1,6 @@
 import type { Backend, CommandInfo, UpdateInfo } from "./backend";
 import { GROUPS, MODEL_SWITCHES, type BuiltIn } from "./commands";
-import { EFFORTS, launchEffort, launchMode, launchModel, MODELS, MODES, setLaunch } from "./launch";
+import { EFFORTS, launchEffort, launchFocus, launchMode, launchModel, MODELS, MODES, setLaunch } from "./launch";
 
 export interface SettingsHost {
   /** Type a command into the focused terminal. False if it isn't running. */
@@ -70,6 +70,9 @@ export class Settings {
     private host: SettingsHost,
   ) {
     this.renderLaunch();
+    const focus = el<HTMLInputElement>("set-focus");
+    focus.checked = launchFocus();
+    focus.addEventListener("change", () => setLaunch("launchFocus", focus.checked ? "1" : "0"));
     this.renderCommands();
     this.openButton.addEventListener("click", () => (this.isOpen ? this.close() : this.open()));
     el("settings-close").addEventListener("click", () => this.close());

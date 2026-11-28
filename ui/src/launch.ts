@@ -46,12 +46,17 @@ export function launchEffort(): string {
   return load("launchEffort");
 }
 
-export function setLaunch(key: "launchModel" | "launchMode" | "launchEffort", value: string): void {
+export function setLaunch(key: "launchModel" | "launchMode" | "launchEffort" | "launchFocus", value: string): void {
   try {
     localStorage.setItem(key, value);
   } catch {
     /* not persisted */
   }
+}
+
+/** Focus view for new sessions (on unless turned off in Settings). */
+export function launchFocus(): boolean {
+  return load("launchFocus") !== "0";
 }
 
 /**

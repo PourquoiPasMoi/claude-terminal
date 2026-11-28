@@ -88,6 +88,7 @@ pub fn pty_spawn(
     cwd: Option<String>,
     program: Option<String>,
     args: Option<Vec<String>>,
+    focus: Option<bool>,
     on_data: Channel<InvokeResponseBody>,
 ) -> Result<u32, String> {
     let name = program.unwrap_or_else(|| "claude".to_string());
@@ -114,7 +115,12 @@ pub fn pty_spawn(
     if is_claude(&resolved) {
         // Extra settings file that only adds the activity hooks for this
         // session. The user's own Claude settings are left untouched.
-        match hooks.write_settings(id) {
+        let focus = focus.unwrap_or(false);
+        // Focus view only works with the fullscreen (alt-screen) renderer.
+        if focus {
+            cmd.env("CLAUDE_CODE_NO_FLICKER", "1");
+        }
+        match hooks.write_settings(id, focus) {
             Ok(path) => {
                 cmd.arg("--settings");
                 cmd.arg(path);

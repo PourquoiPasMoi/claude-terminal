@@ -1,5 +1,5 @@
 import type { Backend, HookEvent } from "./backend";
-import { EFFORTS, launchArgs, launchEffort, launchModel, MODELS, modelLabel } from "./launch";
+import { EFFORTS, launchArgs, launchEffort, launchFocus, launchModel, MODELS, modelLabel } from "./launch";
 import { closeMenu, menuOpenFrom, showMenuBelow } from "./menu";
 import { PaneModel } from "./model";
 import { createTerminal, type Shortcut, type TermView } from "./term";
@@ -375,6 +375,7 @@ Thinking effort: ${effort}
         rows: term.rows,
         cwd: this.cwd,
         args: [...launchArgs(this.pick), ...(resume ? ["--resume", resume] : [])],
+        focus: launchFocus(),
         onData: (bytes) => {
           if (mine !== this.generation) return;
           term.write(bytes);

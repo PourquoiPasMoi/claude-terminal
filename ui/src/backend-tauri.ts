@@ -24,14 +24,14 @@ export function createBackend(): Backend {
   return {
     demo: false,
 
-    spawn({ cols, rows, cwd, args, onData, onExit }) {
+    spawn({ cols, rows, cwd, args, focus, onData, onExit }) {
       const channel = new Channel<PtyMessage>();
       channel.onmessage = (message) => {
         if (message instanceof ArrayBuffer) onData(new Uint8Array(message));
         else if (Array.isArray(message)) onData(Uint8Array.from(message));
         else onExit(message.exit);
       };
-      return invoke<number>("pty_spawn", { cols, rows, cwd, args: args ?? null, onData: channel });
+      return invoke<number>("pty_spawn", { cols, rows, cwd, args: args ?? null, focus: focus ?? false, onData: channel });
     },
 
     write(id, data) {

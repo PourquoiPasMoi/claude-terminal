@@ -38,6 +38,8 @@ export interface SpawnOptions {
   cwd: string;
   /** Extra command-line arguments for claude, e.g. ["--resume", id]. */
   args?: string[];
+  /** Claude Code's focus view: tool calls go to the work panel only. */
+  focus?: boolean;
   onData: (bytes: Uint8Array) => void;
   onExit: (code: number) => void;
 }
