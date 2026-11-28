@@ -1,5 +1,6 @@
 import type { Backend, HookEvent } from "./backend";
-import { launchArgs } from "./launch";
+import { EFFORTS, launchArgs, launchEffort, launchModel, MODELS, modelLabel } from "./launch";
+import { closeMenu, menuOpenFrom, showMenuBelow } from "./menu";
 import { PaneModel } from "./model";
 import { createTerminal, type Shortcut, type TermView } from "./term";
 import type { Theme } from "./theme";
@@ -63,6 +64,9 @@ export class Pane {
   private trayList: HTMLElement;
   private images: { url: string; path: string; own: boolean }[] = [];
   private cwdLabel: HTMLElement;
+  private pickButton: HTMLButtonElement;
+  /** Model and effort for this terminal ("" = Claude's default). */
+  private pick = { model: launchModel(), effort: launchEffort() };
   private sessionId = 0;
   private generation = 0;
   private running = false;
@@ -102,6 +106,14 @@ export class Pane {
     const spacer = document.createElement("span");
     spacer.className = "spacer";
     head.append(dot, cwdButton, spacer);
+
+    this.pickButton = document.createElement("button");
+    this.pickButton.type = "button";
+    this.pickButton.className = "pane-pick";
+    this.pickButton.setAttribute("aria-haspopup", "menu");
+    this.pickButton.addEventListener("click", () => this.openPicker());
+    head.append(this.pickButton);
+    this.drawPick();
 
     const button = (icon: string, label: string, action: () => void) => {
       const b = document.createElement("button");
@@ -271,6 +283,80 @@ export class Pane {
     return true;
   }
 
+  // ---- model and effort picker ------------------------------------------
+
+  private drawPick(): void {
+    // The model Claude actually answered with, when no choice was made here.
+    const used = this.model.usage?.model;
+    const model = this.pick.model
+      ? (MODELS.find(([id]) => id === this.pick.model)?.[1] ?? modelLabel(this.pick.model))
+      : used
+        ? modelLabel(used)
+        : "DEFAULT";
+    const effort = EFFORTS.find(([id]) => id === this.pick.effort)?.[1] ?? "AUTO";
+    const m = document.createElement("span");
+    m.textContent = model;
+    const sep = document.createElement("i");
+    sep.textContent = "/";
+    const e = document.createElement("span");
+    e.textContent = effort;
+    this.pickButton.replaceChildren(m, sep, e);
+    this.pickButton.title =
+      `Model: ${model}
+Thinking effort: ${effort}
+` +
+      (this.running ? "Click to change it for this conversation" : "Click to choose what this terminal starts with");
+  }
+
+  private openPicker(): void {
+    const b = this.pickButton;
+    if (menuOpenFrom(b)) {
+      closeMenu();
+      return;
+    }
+    b.setAttribute("aria-expanded", "true");
+    showMenuBelow(b, [
+      { heading: "MODEL" },
+      ...MODELS.map(([id, label]) => ({
+        label: id ? label : "DEFAULT",
+        hint: id ? "" : "Claude's choice",
+        checked: this.pick.model === id,
+        action: () => this.choose("model", id),
+      })),
+      "-",
+      { heading: "THINKING EFFORT" },
+      ...EFFORTS.map(([id, label, text]) => ({
+        label,
+        title: text,
+        checked: this.pick.effort === id,
+        action: () => this.choose("effort", id),
+      })),
+    ]);
+    // The menu removes itself; drop the pressed look once it is gone.
+    const watch = window.setInterval(() => {
+      if (!menuOpenFrom(b)) {
+        b.removeAttribute("aria-expanded");
+        window.clearInterval(watch);
+      }
+    }, 150);
+  }
+
+  /** Switch the running conversation now; either way it is kept for restarts. */
+  private choose(what: "model" | "effort", id: string): void {
+    this.pick = { ...this.pick, [what]: id };
+    this.drawPick();
+    if (!this.running) {
+      this.focus();
+      return;
+    }
+    if (what === "model") {
+      // "/model default" goes back to the account's default model.
+      this.command(`/model ${id || "default"}`);
+    } else {
+      this.command(`/effort ${id || "auto"}`);
+    }
+  }
+
   private showCwd(): void {
     this.cwdLabel.textContent = this.cwd;
     this.cwdLabel.parentElement!.title = `${this.cwd}\nClick to change the project folder`;
@@ -288,7 +374,7 @@ export class Pane {
         cols: term.cols,
         rows: term.rows,
         cwd: this.cwd,
-        args: [...launchArgs(), ...(resume ? ["--resume", resume] : [])],
+        args: [...launchArgs(this.pick), ...(resume ? ["--resume", resume] : [])],
         onData: (bytes) => {
           if (mine !== this.generation) return;
           term.write(bytes);
@@ -359,6 +445,7 @@ export class Pane {
     try {
       this.model.usage = await this.host.backend.usage(this.cwd, this.model.transcript);
       this.model.onChange("usage");
+      this.drawPick();
     } catch (err) {
       console.error("usage", err);
     }

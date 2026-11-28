@@ -85,6 +85,9 @@ export class WorkPanel {
   private cards = new Map<string, Card>();
   private open: Card[] = [];
   private total = 0;
+  /** Keep scrolled to the newest work. Off while you scroll up to read. */
+  private follow = true;
+  private followButton: HTMLButtonElement;
 
   constructor(
     private host: WorkHost,
@@ -112,11 +115,37 @@ export class WorkPanel {
     hide.textContent = "HIDE";
     hide.title = "Hide the work panel";
     hide.addEventListener("click", onHide);
-    head.append(label, this.count, spacer, clear, hide);
+    this.followButton = document.createElement("button");
+    this.followButton.type = "button";
+    this.followButton.className = "work-follow";
+    this.followButton.textContent = "↓ LATEST";
+    this.followButton.title = "Jump to the newest work and keep following it";
+    this.followButton.hidden = true;
+    this.followButton.addEventListener("click", () => this.setFollow(true));
+    head.append(label, this.count, spacer, this.followButton, clear, hide);
 
     this.list = document.createElement("ol");
     this.list.className = "work-list";
     this.el.append(head, this.list);
+
+    // Scrolling up (wheel, keys, dragging the bar) pauses following;
+    // getting back to the bottom resumes it.
+    this.list.addEventListener("wheel", (event) => {
+      if (event.deltaY < 0) this.setFollow(false);
+    }, { passive: true });
+    this.list.addEventListener("scroll", () => {
+      if (this.atBottom()) this.setFollow(true, false);
+      else if (this.userScrolling) this.setFollow(false);
+    });
+    this.list.addEventListener("pointerdown", () => (this.userScrolling = true));
+    window.addEventListener("pointerup", () => (this.userScrolling = false));
+    this.list.addEventListener("keydown", (event) => {
+      if (["ArrowUp", "PageUp", "Home"].includes(event.key)) this.setFollow(false);
+    });
+    // Cards growing (output arriving, folding) also keep it at the bottom.
+    new ResizeObserver(() => {
+      if (this.follow) this.scrollDown();
+    }).observe(this.list);
     this.clear();
   }
 
@@ -134,6 +163,8 @@ export class WorkPanel {
   handle(event: HookEvent): void {
     switch (event.event) {
       case "UserPromptSubmit":
+        // A new prompt always brings the panel back to the latest work.
+        this.setFollow(true, false);
         this.separator("PROMPT");
         break;
       case "PreToolUse":
@@ -219,7 +250,6 @@ export class WorkPanel {
     if (event.id) this.cards.delete(event.id);
 
     if (event.work?.kind === "output") {
-      const stick = this.atBottom();
       const out = pre(`wk-out${failed ? " failed" : ""}`, event.work.text);
       let body = card.body;
       if (!body) {
@@ -233,7 +263,7 @@ export class WorkPanel {
       }
       if (event.work.clipped) body.append(note("Only the end of the output is shown."));
       body.append(out);
-      if (stick) this.scrollDown();
+      if (this.follow) this.scrollDown();
     }
     this.mark(card, failed ? "FAILED" : "DONE");
   }
@@ -309,11 +339,18 @@ export class WorkPanel {
   }
 
   private add(el: HTMLElement): void {
-    const stick = this.atBottom();
     this.list.querySelector(".work-empty")?.remove();
     this.list.append(el);
     while (this.list.childElementCount > MAX_CARDS) this.list.firstElementChild?.remove();
-    if (stick) this.scrollDown();
+    if (this.follow) this.scrollDown();
+  }
+
+  private userScrolling = false;
+
+  private setFollow(on: boolean, jump = true): void {
+    this.follow = on;
+    this.followButton.hidden = on;
+    if (on && jump) this.scrollDown();
   }
 
   /** Follow new work unless you scrolled up to read something. */
@@ -322,7 +359,15 @@ export class WorkPanel {
     return l.scrollHeight - l.scrollTop - l.clientHeight < 40;
   }
 
+  private scrolling = false;
+
+  /** Scroll to the end once the new cards are laid out (merged per frame). */
   private scrollDown(): void {
-    requestAnimationFrame(() => (this.list.scrollTop = this.list.scrollHeight));
+    if (this.scrolling) return;
+    this.scrolling = true;
+    requestAnimationFrame(() => {
+      this.scrolling = false;
+      this.list.scrollTop = this.list.scrollHeight;
+    });
   }
 }

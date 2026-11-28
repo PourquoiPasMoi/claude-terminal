@@ -1479,3 +1479,53 @@ body.side-on #side {
   border: 0;
   border-top: 1px solid var(--line);
 }
+.ctx-heading {
+  padding: 6px 12px 3px;
+  font-size: 9px;
+  letter-spacing: 0.16em;
+  color: var(--dim);
+}
+.ctx-menu button.checked::before {
+  content: "B8";
+  position: absolute;
+  left: 4px;
+}
+.ctx-menu button {
+  position: relative;
+}
+.ctx-menu button.checked {
+  color: var(--bright);
+}
+
+/* ---- model / effort picker in each terminal header ---------------------- */
+.pane-pick {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 10px;
+  letter-spacing: 0.1em;
+  font-size: 10px;
+  color: var(--fg);
+  border-left: 1px solid var(--line);
+}
+.pane-pick i {
+  font-style: normal;
+  color: var(--dim);
+}
+.pane-pick:hover,
+.pane-pick[aria-expanded="true"] {
+  color: var(--bright);
+  background: rgba(53, 240, 112, 0.1);
+}
+.pane-pick::after {
+  content: "BE";
+  color: var(--dim);
+}
+.work-head button.work-follow {
+  color: var(--bg);
+  background: var(--fg);
+}
+.work-head button.work-follow[hidden] {
+  display: none;
+}

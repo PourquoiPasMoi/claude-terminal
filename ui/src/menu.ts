@@ -6,8 +6,14 @@ export interface MenuItem {
   label: string;
   /** Shortcut shown on the right, for reference only. */
   hint?: string;
+  /** Tooltip. */
+  title?: string;
   disabled?: boolean;
   danger?: boolean;
+  /** Shown with a tick, for the current choice in a list. */
+  checked?: boolean;
+  /** Leave the menu open after the action (to pick in several lists). */
+  stay?: boolean;
   /**
    * Ask before acting: the first click swaps the label for this text and
    * keeps the menu open, the second click runs the action.
@@ -16,21 +22,40 @@ export interface MenuItem {
   action(): void;
 }
 
-export type MenuEntry = MenuItem | "-";
+/** "-" draws a line; `{ heading }` titles the items under it. */
+export type MenuEntry = MenuItem | "-" | { heading: string };
 
 let current: HTMLElement | null = null;
+/** The button the open menu was opened from, if any. */
+let opener: HTMLElement | null = null;
 
 export function closeMenu(): void {
   current?.remove();
   current = null;
+  opener = null;
 }
 
 /** Show `entries` at the pointer position of `event`. */
 export function showMenu(event: MouseEvent, entries: MenuEntry[]): void {
   event.preventDefault();
   event.stopPropagation();
+  open(entries, event.clientX, event.clientY);
+}
+
+/** Show `entries` under `anchor` (a button that opens a menu). */
+export function showMenuBelow(anchor: HTMLElement, entries: MenuEntry[]): void {
+  const r = anchor.getBoundingClientRect();
+  open(entries, r.left, r.bottom + 2, anchor);
+}
+
+export function menuOpenFrom(anchor: HTMLElement): boolean {
+  return current !== null && opener === anchor;
+}
+
+function open(entries: MenuEntry[], px: number, py: number, from: HTMLElement | null = null): void {
   closeMenu();
   if (!entries.length) return;
+  opener = from;
 
   const menu = document.createElement("div");
   menu.className = "ctx-menu";
@@ -42,11 +67,21 @@ export function showMenu(event: MouseEvent, entries: MenuEntry[]): void {
       menu.append(line);
       continue;
     }
+    if ("heading" in entry) {
+      const title = document.createElement("div");
+      title.className = "ctx-heading";
+      title.textContent = entry.heading;
+      menu.append(title);
+      continue;
+    }
     const b = document.createElement("button");
     b.type = "button";
     b.setAttribute("role", "menuitem");
-    b.className = entry.danger ? "danger" : "";
+    b.className = `${entry.danger ? "danger" : ""}${entry.checked ? " checked" : ""}`;
+    if (entry.checked !== undefined) b.setAttribute("role", "menuitemradio");
+    if (entry.checked) b.setAttribute("aria-checked", "true");
     b.disabled = Boolean(entry.disabled);
+    if (entry.title) b.title = entry.title;
     const label = document.createElement("span");
     label.textContent = entry.label;
     b.append(label);
@@ -64,7 +99,7 @@ export function showMenu(event: MouseEvent, entries: MenuEntry[]): void {
         b.classList.add("armed");
         return;
       }
-      closeMenu();
+      if (!entry.stay) closeMenu();
       entry.action();
     });
     menu.append(b);
@@ -76,8 +111,8 @@ export function showMenu(event: MouseEvent, entries: MenuEntry[]): void {
   // Keep it inside the window.
   const { innerWidth: w, innerHeight: h } = window;
   const rect = menu.getBoundingClientRect();
-  const x = Math.min(event.clientX, w - rect.width - 4);
-  const y = event.clientY + rect.height > h - 4 ? Math.max(4, event.clientY - rect.height) : event.clientY;
+  const x = Math.min(px, w - rect.width - 4);
+  const y = py + rect.height > h - 4 ? Math.max(4, py - rect.height) : py;
   menu.style.left = `${Math.max(4, x)}px`;
   menu.style.top = `${y}px`;
   (menu.querySelector("button:not(:disabled)") as HTMLElement | null)?.focus({ preventScroll: true });
@@ -87,7 +122,9 @@ export function showMenu(event: MouseEvent, entries: MenuEntry[]): void {
 window.addEventListener(
   "pointerdown",
   (event) => {
-    if (current && !current.contains(event.target as Node)) closeMenu();
+    const target = event.target as Node;
+    // The opener's own click toggles the menu, so leave that to it.
+    if (current && !current.contains(target) && !opener?.contains(target)) closeMenu();
   },
   true,
 );

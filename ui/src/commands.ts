@@ -31,6 +31,7 @@ export const GROUPS: { title: string; commands: BuiltIn[] }[] = [
     title: "MODEL AND USAGE",
     commands: [
       { name: "model", description: "Choose the model for this conversation" },
+      { name: "effort", description: "How hard the model thinks: low to max", arg: "text", hint: "low, medium, high, xhigh, max" },
       { name: "context", description: "See what is filling the context window" },
       { name: "cost", description: "Tokens and cost of this session" },
       { name: "usage", description: "Your plan's usage limits" },
@@ -72,6 +73,7 @@ export const GROUPS: { title: string; commands: BuiltIn[] }[] = [
 
 /** Quick model switches for the running conversation. */
 export const MODEL_SWITCHES: [string, string][] = [
+  ["fable", "FABLE"],
   ["opus", "OPUS"],
   ["sonnet", "SONNET"],
   ["haiku", "HAIKU"],

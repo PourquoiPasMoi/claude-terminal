@@ -1,6 +1,6 @@
 import type { Backend, CommandInfo, UpdateInfo } from "./backend";
 import { GROUPS, MODEL_SWITCHES, type BuiltIn } from "./commands";
-import { launchMode, launchModel, MODELS, MODES, setLaunch } from "./launch";
+import { EFFORTS, launchEffort, launchMode, launchModel, MODELS, MODES, setLaunch } from "./launch";
 
 export interface SettingsHost {
   /** Type a command into the focused terminal. False if it isn't running. */
@@ -121,6 +121,7 @@ export class Settings {
   private renderLaunch(): void {
     const models = el("set-model");
     const modes = el("set-mode");
+    const efforts = el("set-effort");
     const modeHint = el("set-mode-hint");
     const draw = () => {
       const model = launchModel();
@@ -129,6 +130,15 @@ export class Settings {
         ...MODELS.map(([id, label]) =>
           chip(label, id ? `Start new sessions with ${id}` : "Use the model Claude Code picks", id === model, () => {
             setLaunch("launchModel", id);
+            draw();
+          }),
+        ),
+      );
+      const effort = launchEffort();
+      efforts.replaceChildren(
+        ...EFFORTS.map(([id, label, text]) =>
+          chip(label, text, id === effort, () => {
+            setLaunch("launchEffort", id);
             draw();
           }),
         ),
