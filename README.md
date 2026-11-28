@@ -2,7 +2,7 @@
 
 A Windows desktop terminal for the Claude Code CLI, with a green-on-black "matrix" look. Each terminal runs its own `claude` session, and a side panel shows what that session is doing while it works.
 
-Built with Tauri 2, Rust and TypeScript. The installer is about 1.6 MB.
+Built with Tauri 2, Rust and TypeScript. The installer is about 2.5 MB.
 
 ## Features
 
