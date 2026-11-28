@@ -17,17 +17,6 @@ const BODY = [
 ];
 const LEGS = [1, 3, 7, 9];
 
-const BRAIN = [
-  "....######....",
-  "..##..#...##..",
-  ".#..##.##...#.",
-  "#..#...#..#..#",
-  "#.#..##..#.#.#",
-  "#..##..##...##",
-  ".#...#...#.##.",
-  "..###.###.##..",
-  "....##..##....",
-];
 
 type Prop = "brain" | "keys" | "page" | "pencil" | "term" | "glass" | "globe" | "twins" | "gear" | "alert" | "zzz" | "ear" | "none";
 
@@ -47,6 +36,93 @@ const PROPS: Record<Activity, Prop> = {
   tool: "gear",
 };
 
+
+// ---- the brain's shape, built once ----------------------------------------------
+
+type Pt = [number, number];
+
+interface BrainShape {
+  outline: Path2D;
+  cerebellum: Path2D;
+  stem: Path2D;
+  /** Folds as point lists, for drawing and for signals to run along. */
+  folds: Pt[][];
+}
+
+let shape: BrainShape | null = null;
+
+/** A wiggly line from a to b: the folds of the brain. */
+function wiggle(a: Pt, b: Pt, waves: number, depth: number): Pt[] {
+  const out: Pt[] = [];
+  const dx = b[0] - a[0];
+  const dy = b[1] - a[1];
+  const len = Math.hypot(dx, dy) || 1;
+  const nx = -dy / len;
+  const ny = dx / len;
+  for (let i = 0; i <= 40; i++) {
+    const p = i / 40;
+    const off = Math.sin(p * Math.PI * 2 * waves) * depth * Math.sin(p * Math.PI);
+    out.push([a[0] + dx * p + nx * off, a[1] + dy * p + ny * off]);
+  }
+  return out;
+}
+
+function brainShape(): BrainShape {
+  if (shape) return shape;
+  // Outline: a wide oval, taller at the front (left), flatter underneath,
+  // with bumps all round for the wrinkles.
+  const outline = new Path2D();
+  const pts: Pt[] = [];
+  for (let i = 0; i < 90; i++) {
+    const a = (i / 90) * Math.PI * 2;
+    const bump = 1 + 0.055 * Math.sin(a * 11) + 0.03 * Math.sin(a * 5 + 1);
+    let x = Math.cos(a) * 38 * bump;
+    let y = Math.sin(a) * 25 * bump;
+    if (y > 0) y *= 0.72;
+    if (x < 0) y *= 1.06;
+    x -= 2;
+    pts.push([x, y]);
+  }
+  pts.forEach(([x, y], i) => {
+    const [nx, ny] = pts[(i + 1) % pts.length];
+    const mx = (x + nx) / 2;
+    const my = (y + ny) / 2;
+    if (i === 0) outline.moveTo(mx, my);
+    else outline.quadraticCurveTo(x, y, mx, my);
+  });
+  outline.closePath();
+
+  const cerebellum = new Path2D();
+  cerebellum.ellipse(22, 14, 13, 7.5, -0.15, 0, Math.PI * 2);
+
+  const stem = new Path2D();
+  stem.moveTo(5, 15);
+  stem.quadraticCurveTo(9, 24, 14, 30);
+
+  const folds: Pt[][] = [
+    wiggle([-30, 4], [12, -2], 2, 2.5), // the deep side fissure
+    wiggle([2, -24], [-6, 2], 2.5, 3), // the central groove
+    wiggle([-34, -8], [-8, -20], 2, 2.5),
+    wiggle([-14, -14], [26, -14], 3, 2.5),
+    wiggle([12, -22], [34, -2], 2, 2.5),
+    wiggle([-30, 12], [4, 12], 2.5, 2),
+    wiggle([-22, -2], [-12, 8], 1.5, 2),
+    wiggle([16, -6], [30, 6], 1.5, 2),
+  ];
+  shape = { outline, cerebellum, stem, folds };
+  return shape;
+}
+
+/** The point a share `p` (0 to 1) of the way along a line of points. */
+function along(line: Pt[], p: number): Pt {
+  const at = Math.min(line.length - 1.001, Math.max(0, p * (line.length - 1)));
+  const i = Math.floor(at);
+  const f = at - i;
+  const [x0, y0] = line[i];
+  const [x1, y1] = line[i + 1];
+  return [x0 + (x1 - x0) * f, y0 + (y1 - y0) * f];
+}
+
 export class Character {
   private ctx: CanvasRenderingContext2D;
   private w: number;
@@ -61,6 +137,11 @@ export class Character {
   private look: [number, number] = [0, 0];
   private sparks: { x: number; y: number; vx: number; vy: number; life: number; glyph: string }[] = [];
   private bubbles: { t: number }[] = [];
+  private signals: { fold: number; at: number; speed: number }[] = [];
+  private idea = 0;
+  /** The mouse over the window, in canvas pixels, and when it last moved. */
+  private pointer: Pt | null = null;
+  private pointerAt = 0;
   private fade = 0;
 
   constructor(
@@ -82,6 +163,12 @@ export class Character {
       this.since = 0;
       this.fade = 0;
     }
+  }
+
+  /** Where the mouse is (canvas pixels), or null when it left the window. */
+  setPointer(x: number | null, y = 0): void {
+    this.pointer = x === null ? null : [x, y];
+    if (x !== null) this.pointerAt = performance.now();
   }
 
   /** Something happened (a prompt, a reply): a happy jump. */
@@ -208,8 +295,16 @@ export class Character {
     }
     this.lookAt -= dt;
     let look: [number, number] = [0, 0];
+    // The eyes follow the mouse while it moves over the window.
+    const following = this.pointer && performance.now() - this.pointerAt < 4000 && !asleep;
     if (this.lookAt > 0) look = this.look;
-    else if (a === "thinking") look = [Math.sin(time * 0.9) * 0.3, -1];
+    else if (following && this.pointer) {
+      const dx = this.pointer[0] - (x0 + bw / 2);
+      const dy = this.pointer[1] - (y0 + unit * 1.5);
+      const d = Math.hypot(dx, dy) || 1;
+      const reach = Math.min(1, d / 60);
+      look = [(dx / d) * reach, (dy / d) * reach];
+    } else if (a === "thinking") look = [Math.sin(time * 0.9) * 0.3, -1];
     else if (a === "read") look = [Math.sin(time * 3), 0.3];
     else if (a === "writing" || a === "edit") look = [0, 1];
     else if (a === "search") look = [Math.cos(time * 2.4), Math.sin(time * 2.4) * 0.5];
@@ -227,13 +322,13 @@ export class Character {
       if (asleep || blink) {
         ctx.fillRect(ex0, ey0 + unit / 2, unit, 2);
       } else {
-        const px = Math.round(look[0] * 2);
-        const py = Math.round(look[1] * 2);
-        ctx.fillRect(ex0 + 1 + px, ey0 + 1 + py, unit - 2, unit - 2);
+        const px = Math.round(look[0] * 2.5);
+        const py = Math.round(look[1] * 2.5);
+        ctx.fillRect(ex0 + 2 + px, ey0 + 2 + py, unit - 4, unit - 4);
         // A glint.
         ctx.fillStyle = bright;
         ctx.globalAlpha = 0.7;
-        ctx.fillRect(ex0 + 2 + px, ey0 + 2 + py, 2, 2);
+        ctx.fillRect(ex0 + 3 + px, ey0 + 3 + py, 2, 2);
         ctx.globalAlpha = 1;
       }
     }
@@ -244,7 +339,7 @@ export class Character {
     const top = y0 - 10;
     switch (PROPS[a]) {
       case "brain":
-        this.drawBrain(cx, top - 50, time, fg, bright, dt);
+        this.drawBrain(cx, top - 62, time, fg, bright, dt);
         break;
       case "keys":
         this.drawKeys(cx, y0 + bh + 2, time, fg, bright, dim, dt);
@@ -286,48 +381,112 @@ export class Character {
 
   // ---- props ------------------------------------------------------------------
 
-  /** A glowing brain with sparks running through it, and thought bubbles rising to it. */
+  /**
+   * A brain seen from the side (wrinkled outline, folds, cerebellum and
+   * stem) with signals racing along its folds, the odd flash of an idea
+   * arcing across it, and thought bubbles rising to it from the head.
+   */
   private drawBrain(cx: number, cy: number, t: number, fg: string, bright: string, dt: number): void {
     const { ctx } = this;
-    const u = 5;
-    const bw = BRAIN[0].length * u;
-    const x0 = cx - bw / 2;
-    const pulse = 0.55 + 0.45 * Math.sin(t * 5);
+    const g = brainShape();
+    const breathe = 1 + Math.sin(t * 2.2) * 0.025;
+    // An idea now and then: everything lights up and a bolt crosses it.
+    this.idea -= dt;
+    if (this.idea < -1.4 - Math.random()) this.idea = 0.35;
+    const flash = Math.max(0, this.idea) / 0.35;
+
     ctx.save();
+    ctx.translate(cx, cy + 24);
+    ctx.scale(breathe, breathe);
+
+    // Body of the brain: a soft fill and a glowing wrinkled outline.
     ctx.shadowColor = fg;
-    ctx.shadowBlur = 8 + pulse * 10;
-    BRAIN.forEach((row, ry) =>
-      [...row].forEach((c, rx) => {
-        if (c !== "#") return;
-        // Neurons fire: a wave of brightness travels across the brain.
-        const wave = Math.sin(t * 6 - rx * 0.7 + ry * 0.5);
-        ctx.fillStyle = wave > 0.75 ? bright : fg;
-        ctx.globalAlpha = (0.65 + 0.35 * wave) * this.fade;
-        ctx.fillRect(x0 + rx * u, cy + ry * u, u, u);
-      }),
-    );
-    ctx.restore();
-    // Sparks jumping off the brain.
-    if (Math.random() < dt * 6) {
-      this.sparks.push({
-        x: x0 + Math.random() * bw,
-        y: cy + Math.random() * 20,
-        vx: (Math.random() - 0.5) * 30,
-        vy: -20 - Math.random() * 20,
-        life: 0.8,
-        glyph: this.glyph(),
-      });
+    ctx.shadowBlur = 10 + flash * 14;
+    ctx.globalAlpha = (0.16 + flash * 0.2) * this.fade;
+    ctx.fillStyle = fg;
+    ctx.fill(g.outline);
+    ctx.fill(g.cerebellum);
+    ctx.globalAlpha = this.fade;
+    ctx.lineWidth = 2;
+    ctx.lineJoin = "round";
+    ctx.lineCap = "round";
+    ctx.strokeStyle = flash > 0.2 ? bright : fg;
+    ctx.stroke(g.outline);
+    ctx.stroke(g.cerebellum);
+    ctx.stroke(g.stem);
+
+    // Folds, kept inside the outline.
+    ctx.save();
+    ctx.clip(g.outline);
+    ctx.shadowBlur = 0;
+    ctx.lineWidth = 1.4;
+    ctx.globalAlpha = (0.55 + flash * 0.4) * this.fade;
+    for (const fold of g.folds) {
+      ctx.beginPath();
+      fold.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+      ctx.stroke();
     }
+    ctx.restore();
+    ctx.save();
+    ctx.clip(g.cerebellum);
+    ctx.lineWidth = 1;
+    ctx.globalAlpha = 0.6 * this.fade;
+    for (let i = 0; i < 4; i++) {
+      ctx.beginPath();
+      ctx.moveTo(10, 8 + i * 3.5);
+      ctx.quadraticCurveTo(22, 5 + i * 3.5, 34, 9 + i * 3.5);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    // Signals racing along the folds, each with a fading tail.
+    while (this.signals.length < 6) {
+      this.signals.push({ fold: (Math.random() * g.folds.length) | 0, at: 0, speed: 0.5 + Math.random() * 0.9 });
+    }
+    ctx.shadowColor = bright;
+    ctx.shadowBlur = 8;
+    ctx.fillStyle = bright;
+    for (const s of this.signals) {
+      s.at += dt * s.speed;
+      const fold = g.folds[s.fold];
+      for (let k = 0; k < 6; k++) {
+        const p = s.at - k * 0.03;
+        if (p < 0 || p > 1) continue;
+        const [x, y] = along(fold, p);
+        ctx.globalAlpha = (1 - k / 6) * this.fade;
+        ctx.fillRect(x - 1.5, y - 1.5, 3, 3);
+      }
+    }
+    this.signals = this.signals.filter((s) => s.at < 1.2);
+
+    // The bolt of an idea.
+    if (flash > 0) {
+      ctx.globalAlpha = flash * this.fade;
+      ctx.strokeStyle = bright;
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      let x = -30;
+      let y = -8 + Math.sin(t * 13) * 6;
+      ctx.moveTo(x, y);
+      while (x < 28) {
+        x += 6 + Math.random() * 5;
+        y = -10 + Math.random() * 18;
+        ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+    }
+    ctx.restore();
+
     // Thought bubbles from the head up to the brain.
     if (!this.bubbles.length || this.bubbles[this.bubbles.length - 1].t > 0.33) this.bubbles.push({ t: 0 });
     ctx.fillStyle = fg;
     for (const b of this.bubbles) {
       b.t += dt * 0.9;
-      const y = cy + BRAIN.length * u + 30 - b.t * 30;
+      const y = cy + 70 - b.t * 26;
       const r = 1 + b.t * 3;
       ctx.globalAlpha = Math.max(0, 1 - b.t) * this.fade;
       ctx.beginPath();
-      ctx.arc(cx + 18 + Math.sin(b.t * 6) * 3, y, r, 0, Math.PI * 2);
+      ctx.arc(cx + 22 + Math.sin(b.t * 6) * 3, y, r, 0, Math.PI * 2);
       ctx.fill();
     }
     this.bubbles = this.bubbles.filter((b) => b.t < 1);

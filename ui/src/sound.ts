@@ -1,8 +1,9 @@
 /**
- * Typewriter sounds, made on the fly with Web Audio (no sound files): a
- * short filtered click with a soft thump under it, a little different each
- * time. Keys you press, and the characters of Claude's replies as they are
- * typed out, can each make one.
+ * Typing sounds, made on the fly with Web Audio (no sound files), in a few
+ * profiles: a typewriter, a clicky mechanical keyboard, a deep "thocky"
+ * keyboard, retro computer blips and soft bubble pops. Keys you press, and
+ * the characters of Claude's replies as they are typed out, each make one,
+ * a little different every time.
  */
 
 let ctx: AudioContext | null = null;
@@ -10,6 +11,14 @@ let noise: AudioBuffer | null = null;
 let lastReply = 0;
 
 export type Clack = "key" | "space" | "enter" | "back" | "reply";
+
+export const PROFILES: [string, string, string][] = [
+  ["typewriter", "TYPEWRITER", "Metal strikes, a carriage bell on Enter"],
+  ["mechanical", "MECHANICAL", "A clicky mechanical keyboard"],
+  ["thock", "THOCK", "A deep, soft keyboard"],
+  ["retro", "RETRO", "Old computer blips"],
+  ["bubble", "BUBBLE", "Soft little pops"],
+];
 
 function pref(key: string, fallback: string): string {
   try {
@@ -19,13 +28,17 @@ function pref(key: string, fallback: string): string {
   }
 }
 
-/** Sound on/off and volume, from Settings. */
+/** Sound on/off, volume and profile, from Settings. */
 export function soundOn(): boolean {
   return pref("typeSound", "1") !== "0";
 }
 export function soundVolume(): number {
   const v = Number(pref("typeVolume", "0.5"));
   return Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : 0.5;
+}
+export function soundProfile(): string {
+  const p = pref("typeProfile", "typewriter");
+  return PROFILES.some(([id]) => id === p) ? p : "typewriter";
 }
 
 function audio(): AudioContext | null {
@@ -44,7 +57,102 @@ function audio(): AudioContext | null {
   return ctx;
 }
 
-/** Play one typewriter sound. Replies are thinned out so they never buzz. */
+const vary = (n: number, by = 0.15) => n * (1 - by + Math.random() * by * 2);
+
+/** A filtered burst of noise: the strike of a key. */
+function burst(
+  ac: AudioContext,
+  at: number,
+  type: BiquadFilterType,
+  freq: number,
+  q: number,
+  peak: number,
+  length: number,
+): void {
+  const src = ac.createBufferSource();
+  src.buffer = noise;
+  const filter = ac.createBiquadFilter();
+  filter.type = type;
+  filter.frequency.value = freq;
+  filter.Q.value = q;
+  const gain = ac.createGain();
+  gain.gain.setValueAtTime(0.0001, at);
+  gain.gain.exponentialRampToValueAtTime(Math.max(0.0002, peak), at + 0.002);
+  gain.gain.exponentialRampToValueAtTime(0.0001, at + length);
+  src.connect(filter).connect(gain).connect(ac.destination);
+  src.start(at, Math.random() * 0.8, length + 0.02);
+}
+
+/** A short tone that slides from one pitch to another. */
+function tone(
+  ac: AudioContext,
+  at: number,
+  type: OscillatorType,
+  from: number,
+  to: number,
+  peak: number,
+  length: number,
+): void {
+  const osc = ac.createOscillator();
+  osc.type = type;
+  osc.frequency.setValueAtTime(from, at);
+  osc.frequency.exponentialRampToValueAtTime(Math.max(20, to), at + length * 0.8);
+  const gain = ac.createGain();
+  gain.gain.setValueAtTime(0.0001, at);
+  gain.gain.exponentialRampToValueAtTime(Math.max(0.0002, peak), at + Math.min(0.004, length / 4));
+  gain.gain.exponentialRampToValueAtTime(0.0001, at + length);
+  osc.connect(gain).connect(ac.destination);
+  osc.start(at);
+  osc.stop(at + length + 0.02);
+}
+
+type Player = (ac: AudioContext, t: number, kind: Clack, v: number) => void;
+
+const PLAYERS: Record<string, Player> = {
+  typewriter(ac, t, kind, v) {
+    const base = kind === "space" ? 1400 : kind === "enter" ? 900 : kind === "back" ? 2600 : 2200;
+    const length = kind === "enter" ? 0.09 : kind === "space" ? 0.05 : 0.035;
+    burst(ac, t, "bandpass", vary(base), 2.5 + Math.random(), 0.9 * v, length);
+    tone(ac, t, "triangle", vary(kind === "enter" ? 110 : 170, 0.1), 60, (kind === "enter" ? 0.5 : 0.25) * v, 0.06);
+    if (kind === "enter") tone(ac, t + 0.05, "sine", 2350, 2350, 0.12 * v, 0.4);
+  },
+
+  mechanical(ac, t, kind, v) {
+    // A sharp click on the way down, a softer one on the way back up.
+    const big = kind === "space" || kind === "enter";
+    burst(ac, t, "highpass", vary(big ? 2500 : 3800), 0.8, 0.8 * v, 0.018);
+    burst(ac, t + 0.004, "bandpass", vary(big ? 700 : 1100), 1.5, 0.35 * v, big ? 0.05 : 0.03);
+    burst(ac, t + vary(0.07, 0.2), "highpass", vary(3200), 0.8, 0.25 * v, 0.012);
+  },
+
+  thock(ac, t, kind, v) {
+    // Deep and rounded: low-passed noise over a low, quick-falling tone.
+    const big = kind === "space" || kind === "enter";
+    burst(ac, t, "lowpass", vary(big ? 600 : 900), 1, 0.9 * v, big ? 0.08 : 0.05);
+    tone(ac, t, "sine", vary(big ? 140 : 220, 0.08), big ? 70 : 110, (big ? 0.6 : 0.4) * v, big ? 0.1 : 0.06);
+  },
+
+  retro(ac, t, kind, v) {
+    // Square-wave blips on a pentatonic scale; Enter plays a little chime.
+    const notes = [523, 587, 659, 784, 880, 1047];
+    if (kind === "enter") {
+      tone(ac, t, "square", 784, 784, 0.12 * v, 0.06);
+      tone(ac, t + 0.07, "square", 1047, 1047, 0.12 * v, 0.09);
+      return;
+    }
+    const f = kind === "back" ? 330 : kind === "space" ? 392 : notes[(Math.random() * notes.length) | 0];
+    tone(ac, t, "square", f, f, 0.1 * v, 0.035);
+  },
+
+  bubble(ac, t, kind, v) {
+    // A pop: a sine sweeping up quickly. Enter pops twice.
+    const from = kind === "back" ? 700 : kind === "space" ? 260 : vary(380, 0.25);
+    tone(ac, t, "sine", from, from * 2.4, 0.5 * v, 0.05);
+    if (kind === "enter") tone(ac, t + 0.06, "sine", 520, 1250, 0.45 * v, 0.06);
+  },
+};
+
+/** Play one sound. Replies are thinned out so they never buzz. */
 export function clack(kind: Clack, force = false): void {
   if (!force && !soundOn()) return;
   const now = performance.now();
@@ -54,52 +162,10 @@ export function clack(kind: Clack, force = false): void {
   }
   const ac = audio();
   if (!ac || !noise) return;
-  const t = ac.currentTime;
   const volume = soundVolume() * (kind === "reply" ? 0.45 : 1);
   if (volume <= 0) return;
-
-  // The strike: a burst of noise through a band-pass filter.
-  const src = ac.createBufferSource();
-  src.buffer = noise;
-  const band = ac.createBiquadFilter();
-  band.type = "bandpass";
-  const base = kind === "space" ? 1400 : kind === "enter" ? 900 : kind === "back" ? 2600 : 2200;
-  band.frequency.value = base * (0.85 + Math.random() * 0.3);
-  band.Q.value = 2.5 + Math.random();
-  const gain = ac.createGain();
-  const length = kind === "enter" ? 0.09 : kind === "space" ? 0.05 : 0.035;
-  gain.gain.setValueAtTime(0.0001, t);
-  gain.gain.exponentialRampToValueAtTime(0.9 * volume, t + 0.002);
-  gain.gain.exponentialRampToValueAtTime(0.0001, t + length);
-  src.connect(band).connect(gain).connect(ac.destination);
-  src.start(t, Math.random() * 0.8, length + 0.02);
-
-  // The body of the machine: a short low thump.
-  const osc = ac.createOscillator();
-  osc.type = "triangle";
-  osc.frequency.setValueAtTime((kind === "enter" ? 110 : 170) * (0.9 + Math.random() * 0.2), t);
-  osc.frequency.exponentialRampToValueAtTime(60, t + 0.05);
-  const thump = ac.createGain();
-  thump.gain.setValueAtTime(0.0001, t);
-  thump.gain.exponentialRampToValueAtTime((kind === "enter" ? 0.5 : 0.25) * volume, t + 0.003);
-  thump.gain.exponentialRampToValueAtTime(0.0001, t + 0.06);
-  osc.connect(thump).connect(ac.destination);
-  osc.start(t);
-  osc.stop(t + 0.08);
-
-  // Enter ends with the carriage bell.
-  if (kind === "enter") {
-    const bell = ac.createOscillator();
-    bell.type = "sine";
-    bell.frequency.value = 2350;
-    const ring = ac.createGain();
-    ring.gain.setValueAtTime(0.0001, t + 0.05);
-    ring.gain.exponentialRampToValueAtTime(0.12 * volume, t + 0.055);
-    ring.gain.exponentialRampToValueAtTime(0.0001, t + 0.45);
-    bell.connect(ring).connect(ac.destination);
-    bell.start(t + 0.05);
-    bell.stop(t + 0.5);
-  }
+  // Replies sound like ordinary keys, only quieter.
+  PLAYERS[soundProfile()](ac, ac.currentTime, kind === "reply" ? "key" : kind, volume);
 }
 
 /** The sound for a key press, or null for keys that make none. */

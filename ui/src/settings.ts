@@ -3,7 +3,7 @@ import { GROUPS, MODEL_SWITCHES, type BuiltIn } from "./commands";
 import { EFFORTS, launchEffort, launchFocus, launchLatest, launchMode, launchModel, MODELS, MODES, setLaunch } from "./launch";
 import { loadSnippets, saveSnippets, type Snippet } from "./palette";
 import { FONT_MAX, FONT_MIN, FONTS, fontFamily, fontSize, notifyDone, notifyNeeds, notifySound, pref, setPref, watchPrefs, zoom } from "./prefs";
-import { clack } from "./sound";
+import { clack, PROFILES, soundProfile } from "./sound";
 import { themes } from "./themes";
 
 export interface SettingsHost {
@@ -109,15 +109,47 @@ export class Settings {
       const now = pref("typeVolume") || "0.5";
       el("set-volume").replaceChildren(
         ...volumes.map(([v, label]) =>
-          chip(label, `Set the typewriter volume to ${label.toLowerCase()}`, v === now, () => {
+          chip(label, `Set the typing sound volume to ${label.toLowerCase()}`, v === now, () => {
             setPref("typeVolume", v);
             drawVolume();
+    // Sound profiles: picking one plays a short sample of it.
+    const drawProfiles = () => {
+      const now = soundProfile();
+      el("set-profile").replaceChildren(
+        ...PROFILES.map(([id, label, text]) =>
+          chip(label, text, id === now, () => {
+            setPref("typeProfile", id);
+            drawProfiles();
+            ["key", "key", "space", "key", "enter"].forEach((k, i) =>
+              window.setTimeout(() => clack(k as "key" | "space" | "enter", true), i * 110),
+            );
+          }),
+        ),
+      );
+    };
+    drawProfiles();
             clack("enter", true);
           }),
         ),
       );
     };
     drawVolume();
+    // Sound profiles: picking one plays a short sample of it.
+    const drawProfiles = () => {
+      const now = soundProfile();
+      el("set-profile").replaceChildren(
+        ...PROFILES.map(([id, label, text]) =>
+          chip(label, text, id === now, () => {
+            setPref("typeProfile", id);
+            drawProfiles();
+            ["key", "key", "space", "key", "enter"].forEach((k, i) =>
+              window.setTimeout(() => clack(k as "key" | "space" | "enter", true), i * 110),
+            );
+          }),
+        ),
+      );
+    };
+    drawProfiles();
     check("set-notify-needs", "notifyNeeds", notifyNeeds);
     check("set-notify-done", "notifyDone", notifyDone);
     check("set-notify-sound", "notifySound", notifySound);

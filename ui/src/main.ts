@@ -52,6 +52,15 @@ async function main(): Promise<void> {
   // glyph orb (Settings > Appearance). Both get every event; one is drawn.
   const orb = new Entity(el<HTMLCanvasElement>("entity"), theme);
   const character = new Character(el<HTMLCanvasElement>("entity"), theme);
+  // Its eyes follow the mouse over the window.
+  const figure = el<HTMLCanvasElement>("entity");
+  window.addEventListener("pointermove", (event) => {
+    const box = figure.getBoundingClientRect();
+    if (!box.width) return;
+    character.setPointer(event.clientX - box.left, event.clientY - box.top);
+  });
+  document.documentElement.addEventListener("pointerleave", () => character.setPointer(null));
+  window.addEventListener("blur", () => character.setPointer(null));
   const entity = {
     setPower: (p: number) => (orb.setPower(p), character.setPower(p)),
     setActivity: (a: Parameters<Entity["setActivity"]>[0]) => (orb.setActivity(a), character.setActivity(a)),
