@@ -132,14 +132,18 @@ export class TypingFx {
 const ASCII_GLYPHS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789#$%&*+=<>/\\|";
 
 
+import { clack } from "./sound";
+
 /** How a reply is typed out: characters per second, and the longest it may take. */
 export interface TypeSpeed {
   cps: number;
   maxSeconds: number;
+  /** Make typewriter sounds while typing. */
+  sound?: boolean;
 }
 
 /** Claude's replies: typed at a readable pace, faster for long ones. */
-export const REPLY_SPEED: TypeSpeed = { cps: 70, maxSeconds: 9 };
+export const REPLY_SPEED: TypeSpeed = { cps: 70, maxSeconds: 9, sound: true };
 /** Your own prompt, echoed into the conversation: quick. */
 export const PROMPT_SPEED: TypeSpeed = { cps: 400, maxSeconds: 1.2 };
 
@@ -221,7 +225,9 @@ export class Typer {
 
   private tick(): void {
     const now = performance.now();
+    const before = Math.floor(this.shown);
     this.shown += ((now - this.lastAt) / 1000) * this.cps * this.boost;
+    if (this.speed.sound && Math.floor(this.shown) > before && this.shown <= this.total) clack("reply");
     this.lastAt = now;
     if (this.shown >= this.total + this.window()) {
       this.finish();

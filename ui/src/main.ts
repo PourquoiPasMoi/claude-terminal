@@ -2,6 +2,7 @@ import { loadBackend } from "./backend";
 import { playBoot } from "./boot";
 import { Dashboard } from "./dashboard";
 import { Character } from "./character";
+import { clack, clackFor } from "./sound";
 import { Entity } from "./entity";
 import { fileName, toHtml, toMarkdown } from "./export";
 import { Hud } from "./hud";
@@ -315,6 +316,19 @@ async function main(): Promise<void> {
     if (viewer.panel === "dash:all") viewer.close();
     else void dashboard.open(null);
   });
+
+  // Typewriter sounds for keys pressed in a terminal or the chat's prompt box.
+  window.addEventListener(
+    "keydown",
+    (event) => {
+      if (event.repeat) return;
+      const target = event.target as HTMLElement | null;
+      if (!target?.closest?.(".xterm, .ch-input")) return;
+      const kind = clackFor(event);
+      if (kind) clack(kind);
+    },
+    true,
+  );
 
   // Typing in a terminal hidden behind the dashboard brings the terminal back.
   // (A real key press: the terminal also answers Claude's queries by itself.)

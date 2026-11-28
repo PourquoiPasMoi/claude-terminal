@@ -3,6 +3,7 @@ import { GROUPS, MODEL_SWITCHES, type BuiltIn } from "./commands";
 import { EFFORTS, launchEffort, launchFocus, launchLatest, launchMode, launchModel, MODELS, MODES, setLaunch } from "./launch";
 import { loadSnippets, saveSnippets, type Snippet } from "./palette";
 import { FONT_MAX, FONT_MIN, FONTS, fontFamily, fontSize, notifyDone, notifyNeeds, notifySound, pref, setPref, watchPrefs, zoom } from "./prefs";
+import { clack } from "./sound";
 import { themes } from "./themes";
 
 export interface SettingsHost {
@@ -97,6 +98,26 @@ export class Settings {
     check("set-dash-start", "dashStart", () => pref("dashStart") !== "0");
     check("set-chat", "chatView", () => pref("chatView") !== "0");
     check("set-fx", "chatFx", () => pref("chatFx") !== "0");
+    check("set-sound", "typeSound", () => pref("typeSound") !== "0");
+    el("set-sound").addEventListener("change", () => clack("key"));
+    const volumes: [string, string][] = [
+      ["0.2", "LOW"],
+      ["0.5", "MEDIUM"],
+      ["0.9", "HIGH"],
+    ];
+    const drawVolume = () => {
+      const now = pref("typeVolume") || "0.5";
+      el("set-volume").replaceChildren(
+        ...volumes.map(([v, label]) =>
+          chip(label, `Set the typewriter volume to ${label.toLowerCase()}`, v === now, () => {
+            setPref("typeVolume", v);
+            drawVolume();
+            clack("enter", true);
+          }),
+        ),
+      );
+    };
+    drawVolume();
     check("set-notify-needs", "notifyNeeds", notifyNeeds);
     check("set-notify-done", "notifyDone", notifyDone);
     check("set-notify-sound", "notifySound", notifySound);
