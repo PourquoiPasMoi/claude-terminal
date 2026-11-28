@@ -6,6 +6,8 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde::Serialize;
 use serde_json::Value;
@@ -26,7 +28,7 @@ fn home() -> Option<PathBuf> {
 
 // ---- plan usage limits --------------------------------------------------------
 
-#[derive(Serialize)]
+#[derive(Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct Limit {
     /// "5-hour limit", "Weekly · all models", "Weekly · Fable"...
@@ -39,23 +41,120 @@ pub struct Limit {
     warn: bool,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
 pub struct PlanUsage {
     /// "max", "pro"... as Claude Code recorded it.
     plan: Option<String>,
     limits: Vec<Limit>,
+    /// When these figures were read from Anthropic, ms since the epoch.
+    fetched_at: u64,
+    /// The last read failed, so these are older figures.
+    stale: bool,
+    /// Why they are old, and when the next try is.
+    note: Option<String>,
+}
+
+/// The usage endpoint answers "429 Too Many Requests" when asked too often.
+/// Every caller shares one cached answer, Anthropic is asked at most every
+/// 45 seconds, and after a refusal the app waits (as long as Anthropic says,
+/// or longer each time) and keeps showing the last figures meanwhile.
+#[derive(Default)]
+struct PlanCache {
+    last: Option<(Instant, PlanUsage)>,
+    retry_at: Option<Instant>,
+    failures: u32,
+    error: Option<String>,
+}
+
+const MIN_AGE: Duration = Duration::from_secs(45);
+
+fn cache() -> &'static Mutex<PlanCache> {
+    static CACHE: OnceLock<Mutex<PlanCache>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(PlanCache::default()))
+}
+
+fn wait_text(until: Instant) -> String {
+    let secs = until.saturating_duration_since(Instant::now()).as_secs();
+    if secs < 90 {
+        format!("{secs}s")
+    } else {
+        format!("{} min", secs.div_ceil(60))
+    }
+}
+
+/// The last good figures marked as old, or the error when there are none.
+fn fallback(cache: &PlanCache, why: &str) -> Result<PlanUsage, String> {
+    let next = cache.retry_at.map(wait_text).unwrap_or_else(|| "a moment".into());
+    match &cache.last {
+        Some((_, usage)) => {
+            let mut usage = usage.clone();
+            usage.stale = true;
+            usage.note = Some(format!("{why}. Showing the last figures, trying again in {next}."));
+            Ok(usage)
+        }
+        None => Err(format!("{why}. Trying again in {next}.")),
+    }
 }
 
 #[tauri::command]
 pub async fn plan_usage() -> Result<PlanUsage, String> {
-    let path = claude_dir().ok_or("No home folder")?.join(".credentials.json");
-    let text = fs::read_to_string(&path).map_err(|_| "Not signed in to Claude Code".to_string())?;
-    let creds: Value = serde_json::from_str(&text).map_err(|e| format!("Bad credentials file: {e}"))?;
-    let oauth = creds.get("claudeAiOauth").ok_or("Not signed in with a Claude plan")?;
+    {
+        let cache = cache().lock().map_err(|_| "busy")?;
+        if let Some((at, usage)) = &cache.last {
+            if at.elapsed() < MIN_AGE && cache.error.is_none() {
+                return Ok(usage.clone());
+            }
+        }
+        if let Some(retry) = cache.retry_at {
+            if Instant::now() < retry {
+                let why = cache.error.clone().unwrap_or_else(|| "Anthropic asked to wait".into());
+                return fallback(&cache, &why);
+            }
+        }
+    }
+    let result = fetch_plan().await;
+    let mut cache = cache().lock().map_err(|_| "busy")?;
+    match result {
+        Ok(usage) => {
+            cache.failures = 0;
+            cache.retry_at = None;
+            cache.error = None;
+            cache.last = Some((Instant::now(), usage.clone()));
+            Ok(usage)
+        }
+        Err(Fetch::Final(message)) => {
+            cache.error = None;
+            Err(message)
+        }
+        Err(Fetch::Retry { why, after }) => {
+            // 1, 2, 4, 8 minutes... up to 15, or what Anthropic asked for.
+            let backoff = Duration::from_secs(60 * 2u64.pow(cache.failures.min(4))).min(Duration::from_secs(900));
+            cache.failures += 1;
+            cache.retry_at = Some(Instant::now() + after.unwrap_or_default().max(backoff));
+            cache.error = Some(why.clone());
+            fallback(&cache, &why)
+        }
+    }
+}
+
+enum Fetch {
+    /// Worth trying again later (rate limited, offline, server trouble).
+    Retry { why: String, after: Option<Duration> },
+    /// Won't fix itself by waiting (not signed in...).
+    Final(String),
+}
+
+async fn fetch_plan() -> Result<PlanUsage, Fetch> {
+    let final_err = |e: String| Fetch::Final(e);
+    let path = claude_dir().ok_or_else(|| final_err("No home folder".into()))?.join(".credentials.json");
+    let text = fs::read_to_string(&path).map_err(|_| final_err("Not signed in to Claude Code".into()))?;
+    let creds: Value = serde_json::from_str(&text).map_err(|e| final_err(format!("Bad credentials file: {e}")))?;
+    let oauth = creds.get("claudeAiOauth").ok_or_else(|| final_err("Not signed in with a Claude plan".into()))?;
     let token = oauth
         .get("accessToken")
         .and_then(Value::as_str)
-        .ok_or("Not signed in with a Claude plan")?;
+        .ok_or_else(|| final_err("Not signed in with a Claude plan".into()))?;
     let plan = oauth.get("subscriptionType").and_then(Value::as_str).map(str::to_string);
 
     let response = reqwest::Client::new()
@@ -66,14 +165,31 @@ pub async fn plan_usage() -> Result<PlanUsage, String> {
         .timeout(std::time::Duration::from_secs(10))
         .send()
         .await
-        .map_err(|e| format!("Could not reach Anthropic: {e}"))?;
-    if response.status().as_u16() == 401 {
-        return Err("Login expired. Run any prompt in Claude Code to refresh it.".into());
+        .map_err(|_| Fetch::Retry { why: "Could not reach Anthropic".into(), after: None })?;
+    let status = response.status().as_u16();
+    if status == 401 {
+        // Claude Code refreshes the login on its next request; try again soon.
+        return Err(Fetch::Retry {
+            why: "Login expired (Claude Code refreshes it on its next prompt)".into(),
+            after: Some(Duration::from_secs(60)),
+        });
+    }
+    if status == 429 {
+        let after = response
+            .headers()
+            .get("retry-after")
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| v.trim().parse::<u64>().ok())
+            .map(Duration::from_secs);
+        return Err(Fetch::Retry { why: "Anthropic is limiting how often usage can be read".into(), after });
     }
     if !response.status().is_success() {
-        return Err(format!("Usage limits unavailable ({})", response.status()));
+        return Err(Fetch::Retry { why: format!("Usage limits unavailable ({status})"), after: None });
     }
-    let body: Value = response.json().await.map_err(|e| format!("Bad answer: {e}"))?;
+    let body: Value = response
+        .json()
+        .await
+        .map_err(|_| Fetch::Retry { why: "Unexpected answer from Anthropic".into(), after: None })?;
 
     let text = |v: &Value, k: &str| v.get(k).and_then(Value::as_str).map(str::to_string);
     let mut limits = Vec::new();
@@ -119,7 +235,11 @@ pub async fn plan_usage() -> Result<PlanUsage, String> {
             });
         }
     }
-    Ok(PlanUsage { plan, limits })
+    let fetched_at = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0);
+    Ok(PlanUsage { plan, limits, fetched_at, stale: false, note: None })
 }
 
 // ---- context contents -----------------------------------------------------------

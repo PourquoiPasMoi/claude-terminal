@@ -222,6 +222,9 @@ export function createBackend(): Backend {
       const day = 86_400_000;
       return {
         plan: "max",
+        fetchedAt: Date.now(),
+        stale: false,
+        note: null,
         limits: [
           { label: "5-hour limit", used: 26, resetsAt: new Date(Date.now() + 0.1 * day).toISOString(), warn: false },
           { label: "Weekly · all models", used: 71, resetsAt: new Date(Date.now() + 2 * day).toISOString(), warn: false },

@@ -223,6 +223,7 @@ export class Dashboard {
         row.append(top, bar, node("small", "", resetText(limit.resetsAt)));
         card.append(row);
       }
+      if (plan.stale && plan.note) card.append(node("p", "dash-note", plan.note));
       out.push(card);
     }
 

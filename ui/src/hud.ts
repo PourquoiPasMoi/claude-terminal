@@ -182,7 +182,7 @@ export class Hud {
 
   /** A reply or tool call finished: limits and git status may have moved. */
   pulse(): void {
-    void this.loadPlan(false, 15_000);
+    void this.loadPlan(false, 50_000);
     if (this.tab === "git" && this.model) this.git.refresh(this.model.cwd, 600);
   }
 
@@ -361,7 +361,8 @@ export class Hud {
     try {
       this.plan = await this.backend.planUsage();
     } catch (err) {
-      this.plan = { error: String(err) };
+      // Keep showing figures we already have; only an empty panel gets the error.
+      if (!this.plan || "error" in this.plan) this.plan = { error: String(err) };
     } finally {
       this.planBusy = false;
     }
@@ -385,7 +386,8 @@ export class Hud {
     const age = document.createElement("small");
     age.className = "limits-age";
     head.append(title, age);
-    this.planShown = Date.now();
+    this.planShown = plan.fetchedAt || Date.now();
+    this.planStale = plan.stale;
     // Rows are kept and updated in place, so the bars slide to new values.
     const old = new Map<string, HTMLElement>();
     for (const row of this.limitsEl.querySelectorAll<HTMLElement>(".limit")) old.set(row.dataset.label ?? "", row);
@@ -420,10 +422,13 @@ export class Hud {
       return row;
     });
     this.limitsEl.replaceChildren(head, ...rows);
-    this.limitsEl.title = "Refreshed every 20 seconds while Claude works, every minute otherwise, and after each reply.";
+    this.limitsEl.title = plan.note
+      ? plan.note
+      : "Read from Anthropic about once a minute while Claude works, every two minutes otherwise.";
   }
 
   private planShown = 0;
+  private planStale = false;
 
   // ---- context contents --------------------------------------------------------
 
@@ -740,14 +745,17 @@ export class Hud {
       this.detailEl.textContent = stream;
     }
 
-    // Plan limits: faster while something is being used.
+    // Plan limits: more often while something is being used. The app side
+    // caches and backs off, so Anthropic is never asked too often.
     if (this.frame % 30 === 0) {
-      void this.loadPlan(false, this.working ? 20_000 : 60_000);
+      void this.loadPlan(false, this.working ? 60_000 : 120_000);
       const age = this.limitsEl.querySelector(".limits-age");
       if (age && this.planShown) {
         const s = Math.round((Date.now() - this.planShown) / 1000);
-        age.textContent = s < 10 ? "LIVE" : s < 60 ? `${s}s ago` : `${Math.floor(s / 60)}m ago`;
-        age.classList.toggle("live", s < 10);
+        age.textContent =
+          (this.planStale ? "WAITING · " : "") + (s < 15 ? "LIVE" : s < 60 ? `${s}s ago` : `${Math.floor(s / 60)}m ago`);
+        age.classList.toggle("live", s < 15 && !this.planStale);
+        age.classList.toggle("stale", this.planStale);
       }
     }
 

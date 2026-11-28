@@ -76,6 +76,12 @@ export interface PlanLimit {
 export interface PlanUsage {
   plan: string | null;
   limits: PlanLimit[];
+  /** When Anthropic was last read, ms since the epoch. */
+  fetchedAt: number;
+  /** The last read failed: these are older figures. */
+  stale: boolean;
+  /** Why they are old and when the next try is. */
+  note: string | null;
 }
 
 export interface ContextInfo {
