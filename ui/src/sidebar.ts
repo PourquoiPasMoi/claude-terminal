@@ -1,4 +1,4 @@
-import type { Backend, SearchHit, SessionInfo } from "./backend";
+import type { Backend, ProjectStat, SearchHit, SessionInfo, SessionStat } from "./backend";
 import { mascot } from "./mascot";
 import { showMenu } from "./menu";
 import type { Pane } from "./pane";
@@ -16,6 +16,8 @@ export interface SidebarHost {
   preview(cwd: string, session: SessionInfo, find?: string): void;
   /** Open a project's dashboard. */
   dashboard(cwd: string): void;
+  /** Look for every project Claude has recorded and list them. */
+  findProjects(): void;
   /** Id of the dashboard on screen ("dash:<folder key>"), if any. */
   dashboardShown(): string | null;
   /** Save a past conversation as Markdown or HTML. */
@@ -27,6 +29,22 @@ export interface SidebarHost {
 }
 
 const SHOWN = 8;
+
+/** Used this recently, a conversation may still be open in the Claude app or another terminal. */
+export const RECENT_MS = 3 * 60_000;
+
+/** "3h 20m", "45m", "under a minute". */
+export function duration(ms: number): string {
+  const mins = Math.round(ms / 60_000);
+  if (mins < 1) return "under a minute";
+  if (mins < 60) return `${mins}m`;
+  const h = Math.floor(mins / 60);
+  return mins % 60 ? `${h}h ${mins % 60}m` : `${h}h`;
+}
+
+function money(n: number): string {
+  return n >= 100 ? `$${n.toFixed(0)}` : `$${n.toFixed(2)}`;
+}
 
 /** Compare folders regardless of case, slash style and a trailing slash. */
 const keyOf = (path: string) => path.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
@@ -75,6 +93,10 @@ const button = (className: string, title?: string) => {
  */
 export class Sidebar {
   private projects: string[] = readList("projects");
+  /** Folders removed by hand: finding projects again leaves them out. */
+  private hidden = new Set(readList("projectsHidden"));
+  /** Cost and time of each conversation, by id. */
+  private stats = new Map<string, SessionStat>();
   private open = new Set(readList("projectsOpen"));
   private expanded = new Set<string>();
   private sessions = new Map<string, SessionInfo[]>();
@@ -97,7 +119,10 @@ export class Sidebar {
     const add = button("side-add", "Add a project folder");
     add.textContent = "+ PROJECT";
     add.addEventListener("click", () => void this.addProject());
-    head.append(label, add);
+    const findAll = button("side-add side-find", "List every folder you have used Claude in (terminal or Claude app), including ones you removed");
+    findAll.textContent = "FIND";
+    findAll.addEventListener("click", () => this.host.findProjects());
+    head.append(label, findAll, add);
 
     // Search across every conversation of every listed project.
     const find = document.createElement("div");
@@ -180,6 +205,32 @@ export class Sidebar {
   /** Project folders in the list. */
   get folders(): string[] {
     return [...this.projects];
+  }
+
+  /**
+   * Add the project folders Claude has recorded, from this app, the CLI or
+   * the Claude app, that are not listed yet (newest activity first).
+   * `all` also brings back folders that were removed by hand.
+   */
+  discover(found: ProjectStat[], all: boolean): number {
+    this.stats.clear();
+    for (const project of found) for (const s of project.sessions) this.stats.set(s.id, s);
+    let added = 0;
+    for (const project of [...found].sort((a, b) => b.last - a.last)) {
+      const key = keyOf(project.cwd);
+      if (!project.exists || this.projects.some((p) => keyOf(p) === key)) continue;
+      // Temporary and app-internal folders (scratch workspaces, temp files) are not projects.
+      if (/\/appdata\/|\/\.[^/]+(\/|$)/.test(key)) continue;
+      if (this.hidden.has(key)) {
+        if (!all) continue;
+        this.hidden.delete(key);
+      }
+      this.projects.push(project.cwd);
+      added++;
+    }
+    if (added) this.save();
+    this.render();
+    return added;
   }
 
   /** Put the cursor in the search box. */
@@ -295,6 +346,8 @@ export class Sidebar {
         this.render();
       });
       row.append(chevron);
+      const stat = this.projectStat(key);
+      if (stat) toggle.title += `\n${money(stat.cost)} · ${duration(stat.active)} worked`;
       const add = button("proj-btn", "New session in this project");
       add.textContent = "+";
       add.addEventListener("click", () => this.host.newSession(path));
@@ -343,19 +396,31 @@ export class Sidebar {
             Boolean(pane && pane === active),
             shown === session.id,
             Boolean(pane?.model.working),
+            session.source === "desktop" ? "APP" : "",
           );
           const b = entry.firstElementChild as HTMLElement;
+          const stat = this.stats.get(session.id);
+          const recent = !pane && Date.now() - session.modified < RECENT_MS;
           b.title =
             `${session.title}\n${session.prompts} prompt${session.prompts === 1 ? "" : "s"} - ` +
             `${new Date(session.modified).toLocaleString()}\n` +
-            (pane ? "Running - click to go to its terminal" : "Click to read, double-click to resume");
+            (session.source === "desktop" ? "Started in the Claude app\n" : "") +
+            (stat ? `${money(stat.cost)} · ${duration(stat.active)} worked\n` : "") +
+            (pane
+              ? "Running - click to go to its terminal"
+              : recent
+                ? "Used in the last few minutes, maybe still open in the Claude app. Click to read it first."
+                : "Click to read, double-click to resume");
           b.addEventListener("click", () => {
             const running = live.get(session.id);
             if (running) this.host.focus(running);
             else this.host.preview(path, session);
           });
           b.addEventListener("dblclick", () => {
-            if (!live.has(session.id)) this.host.resume(path, session);
+            if (live.has(session.id)) return;
+            // Possibly still open elsewhere: show it, RESUME asks once more.
+            if (Date.now() - session.modified < RECENT_MS) this.host.preview(path, session);
+            else this.host.resume(path, session);
           });
           entry.addEventListener("contextmenu", (event) => {
             const running = live.get(session.id);
@@ -366,6 +431,10 @@ export class Sidebar {
               {
                 label: "Resume in a terminal",
                 disabled: Boolean(running),
+                confirm:
+                  Date.now() - session.modified < RECENT_MS
+                    ? "Used minutes ago, maybe still open in the Claude app. Click again"
+                    : undefined,
                 action: () => this.host.resume(path, session),
               },
               { label: "Export as Markdown", action: () => this.host.exportSession(path, session, "md") },
@@ -422,6 +491,7 @@ export class Sidebar {
     active: boolean,
     shown: boolean,
     working = false,
+    tag = "",
   ): HTMLElement {
     const li = document.createElement("li");
     const b = button(`sess${live ? " live" : ""}${active ? " active" : ""}${shown ? " shown" : ""}`);
@@ -431,6 +501,12 @@ export class Sidebar {
     name.textContent = title;
     const meta = document.createElement("span");
     meta.textContent = side;
+    if (tag) {
+      const t = document.createElement("em");
+      t.className = "sess-tag";
+      t.textContent = tag;
+      meta.prepend(t);
+    }
     b.append(dot, name, meta);
     li.append(b);
     return li;
@@ -459,6 +535,7 @@ export class Sidebar {
     if (!picked) return;
     const key = keyOf(picked);
     if (!this.projects.some((p) => keyOf(p) === key)) this.projects.unshift(picked);
+    this.hidden.delete(key);
     this.open.add(key);
     this.save();
     this.refresh(key);
@@ -478,8 +555,23 @@ export class Sidebar {
     this.refresh(key);
   }
 
+  private projectStat(key: string): { cost: number; active: number } | null {
+    let cost = 0;
+    let active = 0;
+    let any = false;
+    for (const s of this.sessions.get(key) ?? []) {
+      const stat = this.stats.get(s.id);
+      if (!stat) continue;
+      any = true;
+      cost += stat.cost;
+      active += stat.active;
+    }
+    return any ? { cost, active } : null;
+  }
+
   private removeProject(key: string): void {
     this.projects = this.projects.filter((p) => keyOf(p) !== key);
+    this.hidden.add(key);
     this.open.delete(key);
     this.save();
     this.render();
@@ -488,6 +580,7 @@ export class Sidebar {
   private save(): void {
     writeList("projects", this.projects);
     writeList("projectsOpen", [...this.open]);
+    writeList("projectsHidden", [...this.hidden]);
   }
 
   private refreshAll(): void {

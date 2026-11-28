@@ -52,7 +52,54 @@ struct FileScan {
     cwd: String,
     /// Cost and output tokens per UTC hour ("2026-11-28T14") and model.
     hours: Vec<(String, String, f64, u64)>,
+    /// First and last entry, ms since the epoch (0 when unknown).
+    first: i64,
+    last: i64,
+    /// Time spent working: gaps between entries of up to 5 minutes, summed.
+    active: i64,
+    /// What started it: "cli", "claude-desktop", "sdk-cli"...
+    entrypoint: String,
 }
+
+/// "2026-11-28T14:05:09.123Z" -> ms since the epoch.
+fn iso_ms(s: &str) -> Option<i64> {
+    let b = s.as_bytes();
+    if b.len() < 19 || b[4] != b'-' || b[10] != b'T' {
+        return None;
+    }
+    let n = |from: usize, len: usize| s.get(from..from + len)?.parse::<i64>().ok();
+    let (y, m, d) = (n(0, 4)?, n(5, 2)?, n(8, 2)?);
+    let (h, mi, sec) = (n(11, 2)?, n(14, 2)?, n(17, 2)?);
+    let ms = if b.len() >= 23 && b[19] == b'.' { n(20, 3).unwrap_or(0) } else { 0 };
+    // Days from 1970-01-01 (Howard Hinnant's civil-from-days, inverted).
+    let y = if m <= 2 { y - 1 } else { y };
+    let era = y.div_euclid(400);
+    let yoe = y - era * 400;
+    let mp = (m + 9) % 12;
+    let doy = (153 * mp + 2) / 5 + d - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    let days = era * 146_097 + doe - 719_468;
+    Some(((days * 24 + h) * 60 + mi) * 60_000 + sec * 1000 + ms)
+}
+
+/// The string value of `"key":"..."` in a JSON line, without parsing it.
+fn raw_field<'a>(line: &'a str, key: &str) -> Option<&'a str> {
+    let tag = format!("\"{key}\":\"");
+    let start = line.find(&tag)? + tag.len();
+    let rest = &line[start..];
+    let mut end = 0;
+    let bytes = rest.as_bytes();
+    while end < bytes.len() {
+        match bytes[end] {
+            b'\\' => end += 2,
+            b'"' => break,
+            _ => end += 1,
+        }
+    }
+    rest.get(..end.min(rest.len()))
+}
+
+const IDLE_GAP: i64 = 5 * 60_000;
 
 #[derive(Default)]
 pub struct UsageCache(Mutex<HashMap<PathBuf, FileScan>>);
@@ -119,8 +166,29 @@ fn scan_file(path: &Path) -> Option<FileScan> {
     let mut context_model = String::new();
     let mut effort = String::new();
     let mut cwd = String::new();
+    let mut entrypoint = String::new();
+    let (mut first, mut last, mut active) = (0i64, 0i64, 0i64);
 
     for line in text.lines() {
+        if let Some(t) = raw_field(line, "timestamp").and_then(iso_ms) {
+            if first == 0 {
+                first = t;
+            }
+            if last > 0 && t > last && t - last <= IDLE_GAP {
+                active += t - last;
+            }
+            last = last.max(t);
+        }
+        if cwd.is_empty() {
+            if let Some(dir) = raw_field(line, "cwd") {
+                cwd = dir.replace("\\\\", "\\");
+            }
+        }
+        if entrypoint.is_empty() {
+            if let Some(e) = raw_field(line, "entrypoint") {
+                entrypoint = e.to_string();
+            }
+        }
         let has_usage = line.contains("\"usage\"");
         let has_effort = line.contains("\"effort\":\"");
         if !has_usage && !has_effort {
@@ -240,7 +308,120 @@ fn scan_file(path: &Path) -> Option<FileScan> {
         effort,
         cwd,
         hours,
+        first,
+        last,
+        active,
+        entrypoint,
     })
+}
+
+#[derive(Serialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionStat {
+    id: String,
+    cost: f64,
+    output: u64,
+    /// Time worked, ms.
+    active: i64,
+    first: i64,
+    last: i64,
+    /// "cli", "desktop" or "sdk".
+    source: String,
+}
+
+#[derive(Serialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectStat {
+    cwd: String,
+    /// The folder still exists on disk.
+    exists: bool,
+    cost: f64,
+    output: u64,
+    active: i64,
+    first: i64,
+    last: i64,
+    /// Conversations started from the Claude app.
+    desktop: usize,
+    sessions: Vec<SessionStat>,
+}
+
+fn source_of(entrypoint: &str) -> &'static str {
+    match entrypoint {
+        "claude-desktop" => "desktop",
+        "cli" | "" => "cli",
+        _ => "sdk",
+    }
+}
+
+/// Every project Claude has recorded (from the CLI, the Claude app or the
+/// SDK), with cost, time worked and the same per conversation.
+#[tauri::command(async)]
+pub fn project_stats(cache: State<'_, UsageCache>) -> Vec<ProjectStat> {
+    let Some(base) = claude_dir().map(|d| d.join("projects")) else {
+        return Vec::new();
+    };
+    let Ok(projects) = fs::read_dir(&base) else {
+        return Vec::new();
+    };
+    let Ok(mut cache) = cache.0.lock() else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for project in projects.flatten() {
+        let dir = project.path();
+        if !dir.is_dir() {
+            continue;
+        }
+        let mut files = Vec::new();
+        collect(&dir, 3, &mut files);
+        let mut stat = ProjectStat::default();
+        let mut sessions: HashMap<String, SessionStat> = HashMap::new();
+        for path in files {
+            let Some(scan) = cached_scan(&mut cache, &path) else {
+                continue;
+            };
+            // A conversation's own file sits in the project folder; its
+            // sub-agents live in a folder named after it.
+            let Ok(rel) = path.strip_prefix(&dir) else { continue };
+            let mut parts = rel.components();
+            let first_part = parts.next().map(|c| c.as_os_str().to_string_lossy().into_owned()).unwrap_or_default();
+            let main = parts.next().is_none();
+            let id = first_part.trim_end_matches(".jsonl").to_string();
+            let entry = sessions.entry(id.clone()).or_insert_with(|| SessionStat { id, ..Default::default() });
+            entry.cost += scan.totals.cost;
+            entry.output += scan.totals.output;
+            if main {
+                entry.active = scan.active;
+                entry.first = scan.first;
+                entry.last = scan.last;
+                entry.source = source_of(&scan.entrypoint).to_string();
+                if stat.cwd.is_empty() && !scan.cwd.is_empty() {
+                    stat.cwd = scan.cwd.clone();
+                }
+            }
+        }
+        // Folders of deleted conversations leave sub-agent files only.
+        let mut list: Vec<SessionStat> = sessions.into_values().filter(|s| s.last > 0).collect();
+        if stat.cwd.is_empty() || list.is_empty() {
+            continue;
+        }
+        list.sort_by_key(|s| std::cmp::Reverse(s.last));
+        for s in &list {
+            stat.cost += s.cost;
+            stat.output += s.output;
+            stat.active += s.active;
+            stat.first = if stat.first == 0 { s.first } else { stat.first.min(s.first) };
+            stat.last = stat.last.max(s.last);
+            if s.source == "desktop" {
+                stat.desktop += 1;
+            }
+        }
+        stat.exists = Path::new(&stat.cwd).is_dir();
+        stat.sessions = list;
+        out.push(stat);
+    }
+    out.sort_by_key(|p| std::cmp::Reverse(p.last));
+    out
 }
 
 fn collect(dir: &Path, depth: u8, out: &mut Vec<PathBuf>) {
@@ -424,4 +605,18 @@ pub fn project_usage(
         report.model
     );
     report
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{iso_ms, raw_field};
+
+    #[test]
+    fn timestamps_and_fields() {
+        assert_eq!(iso_ms("1970-01-01T00:00:01.500Z"), Some(1500));
+        assert_eq!(iso_ms("2026-11-28T00:00:00.000Z"), Some(1_795_824_000_000));
+        let line = r#"{"cwd":"C:\\Users\\me","entrypoint":"cli","timestamp":"2026-11-28T00:00:00.000Z"}"#;
+        assert_eq!(raw_field(line, "cwd"), Some(r"C:\\Users\\me"));
+        assert_eq!(raw_field(line, "entrypoint"), Some("cli"));
+    }
 }

@@ -67,6 +67,8 @@ pub struct SessionInfo {
     /// Milliseconds since the epoch.
     modified: u64,
     prompts: u32,
+    /// Where it was started: "cli", "desktop" (the Claude app) or "sdk".
+    source: &'static str,
 }
 
 /// Last scan of each session file, with the size and time it was taken at.
@@ -181,8 +183,18 @@ fn scan_session(path: &Path, modified: Option<SystemTime>) -> Option<SessionInfo
     let mut first: Option<String> = None;
     let mut prompts = 0u32;
     let mut replies = 0u32;
+    let mut source: Option<&'static str> = None;
 
     for line in text.lines() {
+        if source.is_none() {
+            if line.contains("\"entrypoint\":\"claude-desktop\"") {
+                source = Some("desktop");
+            } else if line.contains("\"entrypoint\":\"cli\"") {
+                source = Some("cli");
+            } else if line.contains("\"entrypoint\":\"sdk") {
+                source = Some("sdk");
+            }
+        }
         if line.contains("\"type\":\"custom-title\"") {
             if let Ok(v) = serde_json::from_str::<Value>(line) {
                 custom = v.get("customTitle").and_then(Value::as_str).map(str::to_string);
@@ -222,6 +234,7 @@ fn scan_session(path: &Path, modified: Option<SystemTime>) -> Option<SessionInfo
         title,
         modified: millis(modified),
         prompts,
+        source: source.unwrap_or("cli"),
     })
 }
 

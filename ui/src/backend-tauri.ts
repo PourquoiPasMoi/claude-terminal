@@ -13,6 +13,7 @@ import type {
   HistoryRow,
   HookEvent,
   PlanUsage,
+  ProjectStat,
   SearchHit,
   SessionInfo,
   UpdateCheck,
@@ -145,6 +146,10 @@ export function createBackend(): Backend {
 
     usageHistory(since) {
       return invoke<HistoryRow[]>("usage_history", { since });
+    },
+
+    projectStats() {
+      return invoke<ProjectStat[]>("project_stats");
     },
 
     saveText(name, content, kind) {

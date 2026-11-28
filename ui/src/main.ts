@@ -248,6 +248,7 @@ async function main(): Promise<void> {
     },
     dashboard: (cwd) => void dashboard.open(cwd),
     dashboardShown: () => viewer.panel,
+    findProjects: () => void findProjects(true),
     exportSession: (cwd, session, as) => {
       backend
         .readSession(session.path)
@@ -257,6 +258,18 @@ async function main(): Promise<void> {
         .catch((err) => console.error("export", err));
     },
   });
+
+  // Every folder Claude has worked in (this app, the CLI or the Claude app)
+  // shows up in the sessions panel, with cost and time per conversation.
+  async function findProjects(all: boolean): Promise<void> {
+    try {
+      sidebar.discover(await backend.projectStats(), all);
+    } catch (err) {
+      console.error("find projects", err);
+    }
+  }
+  window.setTimeout(() => void findProjects(false), 2500);
+  window.setInterval(() => void findProjects(false), 5 * 60_000);
 
   // Saved layouts, at the bottom of the sessions panel.
   const layouts = new Layouts({

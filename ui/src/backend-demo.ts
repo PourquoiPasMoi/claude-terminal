@@ -213,9 +213,9 @@ export function createBackend(): Backend {
       const hour = 3_600_000;
       const now = Date.now();
       return [
-        { id: "demo-1", path: "demo-1", title: "Fix the failing login test", modified: now - 0.2 * hour, prompts: 4 },
-        { id: "demo-2", path: "demo-2", title: "Add rate limiting to the API", modified: now - 26 * hour, prompts: 11 },
-        { id: "demo-3", path: "demo-3", title: "Write the README", modified: now - 80 * hour, prompts: 2 },
+        { id: "demo-1", path: "demo-1", title: "Fix the failing login test", modified: now - 0.2 * hour, prompts: 4, source: "cli" as const },
+        { id: "demo-2", path: "demo-2", title: "Add rate limiting to the API", modified: now - 26 * hour, prompts: 11, source: "desktop" as const },
+        { id: "demo-3", path: "demo-3", title: "Write the README", modified: now - 80 * hour, prompts: 2, source: "cli" as const },
       ];
     },
     async planUsage() {
@@ -307,6 +307,19 @@ export function createBackend(): Backend {
           rows.push({ cwd: "C:/projects/site", hour, model: "claude-sonnet-5-5", cost: Math.abs(Math.cos(d)) * 3, output: 9000 });
       }
       return rows;
+    },
+    async projectStats() {
+      const now = Date.now();
+      const hour = 3_600_000;
+      const sessions = [
+        { id: "demo-1", cost: 2.1, output: 40_000, active: 0.8 * hour, first: now - hour, last: now - 0.2 * hour, source: "cli" as const },
+        { id: "demo-2", cost: 6.4, output: 90_000, active: 2.5 * hour, first: now - 30 * hour, last: now - 26 * hour, source: "desktop" as const },
+        { id: "demo-3", cost: 0.9, output: 12_000, active: 0.3 * hour, first: now - 81 * hour, last: now - 80 * hour, source: "cli" as const },
+      ];
+      return [
+        { cwd: root, exists: true, cost: 9.4, output: 142_000, active: 3.6 * hour, first: now - 81 * hour, last: now - 0.2 * hour, desktop: 1, sessions },
+        { cwd: "C:/projects/site", exists: true, cost: 3.2, output: 30_000, active: 1.2 * hour, first: now - 200 * hour, last: now - 50 * hour, desktop: 0, sessions: [] },
+      ];
     },
     async saveText() {
       return null;

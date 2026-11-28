@@ -1,4 +1,4 @@
-import type { Backend, HistoryRow, PlanUsage, SessionInfo } from "./backend";
+import type { Backend, HistoryRow, PlanUsage, ProjectStat, SessionInfo, SessionStat } from "./backend";
 import { modelLabel } from "./launch";
 
 export interface DashboardHost {
@@ -13,11 +13,22 @@ export interface DashboardHost {
   showing(id: string): boolean;
 }
 
+/** Days shown; 0 = everything Claude has recorded. */
 const RANGES: [number, string][] = [
   [7, "7D"],
   [30, "30D"],
   [90, "90D"],
+  [0, "ALL"],
 ];
+
+/** "3h 20m", "45m". */
+function duration(ms: number): string {
+  const mins = Math.round(ms / 60_000);
+  if (mins < 60) return `${mins}m`;
+  const h = Math.floor(mins / 60);
+  if (h < 100) return mins % 60 ? `${h}h ${mins % 60}m` : `${h}h`;
+  return `${h}h`;
+}
 
 const keyOf = (path: string) => path.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
 const nameOf = (path: string) => path.replace(/[\\/]+$/, "").split(/[\\/]/).pop() || path || "(unknown)";
@@ -73,7 +84,8 @@ export class Dashboard {
 
   constructor(private host: DashboardHost) {
     try {
-      this.days = Number(localStorage.getItem("dashDays")) || 30;
+      const saved = localStorage.getItem("dashDays");
+      this.days = saved !== null && RANGES.some(([d]) => String(d) === saved) ? Number(saved) : 30;
     } catch {
       /* default */
     }
@@ -88,7 +100,7 @@ export class Dashboard {
     const tools = RANGES.map(([days, label]) => {
       const b = node("button", "dash-range", label);
       b.type = "button";
-      b.title = `Last ${days} days`;
+      b.title = days ? `Last ${days} days` : "Everything Claude has recorded";
       b.setAttribute("aria-pressed", String(days === this.days));
       b.addEventListener("click", () => {
         this.days = days;
@@ -101,7 +113,7 @@ export class Dashboard {
       });
       return b;
     });
-    this.host.show(id, title, `last ${this.days} days`, body, tools, cwd);
+    this.host.show(id, title, this.days ? `last ${this.days} days` : "all time", body, tools, cwd);
     this.current = { id, cwd, body };
     await this.fill(id, cwd, body);
   }
@@ -120,11 +132,12 @@ export class Dashboard {
 
   private async fill(id: string, cwd: string | null, body: HTMLElement): Promise<void> {
     const { backend } = this.host;
-    const since = new Date(Date.now() - (this.days + 1) * 86_400_000).toISOString().slice(0, 13);
+    const since = this.days ? new Date(Date.now() - (this.days + 1) * 86_400_000).toISOString().slice(0, 13) : "";
     const folders = cwd ? [cwd] : this.host.projects();
-    const [rows, plan, sessions] = await Promise.all([
+    const [rows, plan, stats, sessions] = await Promise.all([
       backend.usageHistory(since).catch(() => [] as HistoryRow[]),
       backend.planUsage().catch(() => null as PlanUsage | null),
+      backend.projectStats().catch(() => [] as ProjectStat[]),
       Promise.all(
         folders.map((f) =>
           backend
@@ -138,7 +151,8 @@ export class Dashboard {
     const mine = cwd ? rows.filter((r) => keyOf(r.cwd) === keyOf(cwd)) : rows;
     const scroller = body.parentElement;
     const scroll = scroller?.scrollTop ?? 0;
-    body.replaceChildren(...this.render(mine, plan, sessions, cwd));
+    const projects = cwd ? stats.filter((p) => keyOf(p.cwd) === keyOf(cwd)) : stats;
+    body.replaceChildren(...this.render(mine, plan, sessions, cwd, projects));
     if (scroller) scroller.scrollTop = scroll;
   }
 
@@ -147,12 +161,21 @@ export class Dashboard {
     plan: PlanUsage | null,
     sessions: { cwd: string; session: SessionInfo }[],
     cwd: string | null,
+    projects: ProjectStat[],
   ): HTMLElement[] {
-    // Days in local time, oldest first.
+    const perSession = new Map<string, SessionStat>();
+    for (const p of projects) for (const s of p.sessions) perSession.set(s.id, s);
+    // Days in local time, oldest first. "All" starts at the first recorded hour.
+    let span = this.days;
+    if (!span) {
+      const first = rows.reduce((min, r) => (r.hour < min ? r.hour : min), "9999");
+      const firstMs = first === "9999" ? Date.now() : new Date(`${first}:00:00Z`).getTime();
+      span = Math.min(730, Math.max(7, Math.ceil((Date.now() - firstMs) / 86_400_000) + 1));
+    }
     const days: { key: string; date: Date; cost: number; output: number; top: Map<string, number> }[] = [];
     const index = new Map<string, number>();
     const today = new Date();
-    for (let i = this.days - 1; i >= 0; i--) {
+    for (let i = span - 1; i >= 0; i--) {
       const date = new Date(today.getFullYear(), today.getMonth(), today.getDate() - i);
       index.set(dayKey(date), days.length);
       days.push({ key: dayKey(date), date, cost: 0, output: 0, top: new Map() });
@@ -182,7 +205,6 @@ export class Dashboard {
       byModel.set(modelLabel(row.model), m);
     }
     const start = days[0].date.getTime();
-    const recent = sessions.filter((s) => s.session.modified >= start);
     const active = days.filter((d) => d.cost > 0).length;
     const todayCost = days[days.length - 1].cost;
 
@@ -195,11 +217,23 @@ export class Dashboard {
       t.append(node("span", "", label), node("b", "", value), node("small", "", hint));
       tiles.append(t);
     };
-    tile("COST", money(total), `last ${this.days} days`);
+    const range = this.days ? `last ${this.days} days` : "all time";
+    tile("COST", money(total), range);
     tile("TODAY", money(todayCost), active ? `${money(total / active)} on an active day` : "no usage yet");
+    // Time worked: conversations active in the period (their whole working time).
+    const inRange = projects.flatMap((p) => p.sessions).filter((s) => s.last >= start);
+    const worked = inRange.reduce((n, s) => n + s.active, 0);
+    tile("TIME WORKED", duration(worked), `${inRange.length} conversations · ${range}`);
     tile("OUTPUT", tokens(output), "tokens written by Claude");
-    const prompts = recent.reduce((n, s) => n + s.session.prompts, 0);
-    tile("CONVERSATIONS", String(recent.length), `${prompts} prompts${cwd ? "" : " · projects in your list"}`);
+    const allCost = projects.reduce((n, p) => n + p.cost, 0);
+    const allTime = projects.reduce((n, p) => n + p.active, 0);
+    const allSessions = projects.reduce((n, p) => n + p.sessions.length, 0);
+    const fromApp = projects.reduce((n, p) => n + p.desktop, 0);
+    tile(
+      "ALL TIME",
+      money(allCost),
+      `${duration(allTime)} · ${allSessions} conversations${fromApp ? ` · ${fromApp} from the Claude app` : ""}`,
+    );
     out.push(tiles);
 
     // ---- cost per day
@@ -248,6 +282,54 @@ export class Dashboard {
       if (entries.length > 8) card.append(node("p", "dash-note", `and ${entries.length - 8} more`));
       return card;
     };
+    // ---- every project, all time: cost, time worked, conversations
+    if (!cwd && projects.length) {
+      const card = node("section", "dash-card wide");
+      card.append(node("h3", "", `ALL PROJECTS · ALL TIME  ${projects.length}`));
+      const head = node("div", "dash-proj head");
+      for (const label of ["PROJECT", "COST", "TIME WORKED", "CONVERSATIONS", "LAST USED"]) head.append(node("span", "", label));
+      card.append(head);
+      const maxCost = Math.max(...projects.map((p) => p.cost), 0.0001);
+      for (const p of [...projects].sort((a, b) => b.cost - a.cost)) {
+        const row = node("button", `dash-proj${p.exists ? "" : " gone"}`);
+        row.type = "button";
+        row.title = `${p.cwd}${p.exists ? "" : "\n(folder no longer exists)"}\nFirst used ${new Date(p.first).toLocaleDateString()}\nClick for this project's dashboard`;
+        const name = node("span", "name");
+        const bar = node("i");
+        bar.style.width = `${(p.cost / maxCost) * 100}%`;
+        name.append(node("b", "", nameOf(p.cwd)), bar);
+        row.append(
+          name,
+          node("span", "", money(p.cost)),
+          node("span", "", duration(p.active)),
+          node("span", "", `${p.sessions.length}${p.desktop ? ` · ${p.desktop} app` : ""}`),
+          node("span", "", ago(p.last)),
+        );
+        if (p.exists) row.addEventListener("click", () => void this.open(p.cwd));
+        card.append(row);
+      }
+      out.push(card);
+    }
+    if (cwd && projects[0]) {
+      const p = projects[0];
+      const card = node("section", "dash-card");
+      card.append(node("h3", "", "THIS PROJECT · ALL TIME"));
+      const facts: [string, string][] = [
+        ["Cost", money(p.cost)],
+        ["Time worked", duration(p.active)],
+        ["Conversations", String(p.sessions.length)],
+        ["From the Claude app", String(p.desktop)],
+        ["Output tokens", tokens(p.output)],
+        ["First used", new Date(p.first).toLocaleDateString()],
+      ];
+      for (const [label, value] of facts) {
+        const row = node("div", "dash-fact");
+        row.append(node("span", "", label), node("b", "", value));
+        card.append(row);
+      }
+      out.push(card);
+    }
+
     if (!cwd) {
       out.push(
         ranked(
@@ -270,15 +352,23 @@ export class Dashboard {
     // ---- latest conversations
     const list = node("section", "dash-card wide");
     list.append(node("h3", "", cwd ? "CONVERSATIONS" : "LATEST CONVERSATIONS"));
-    const latest = [...sessions].sort((a, b) => b.session.modified - a.session.modified).slice(0, cwd ? 12 : 10);
+    const latest = [...sessions].sort((a, b) => b.session.modified - a.session.modified).slice(0, cwd ? 30 : 12);
     if (!latest.length) list.append(node("p", "dash-note", "No conversations yet."));
     for (const { cwd: folder, session } of latest) {
+      const stat = perSession.get(session.id);
       const b = node("button", "dash-sess");
       b.type = "button";
-      b.title = `${session.title}\n${folder}\nClick to read, double-click to resume`;
+      b.title =
+        `${session.title}\n${folder}\n` +
+        (session.source === "desktop" ? "Started in the Claude app\n" : "") +
+        "Click to read, double-click to resume";
+      const title = node("b", "", session.title);
+      if (session.source === "desktop") title.prepend(node("em", "sess-tag", "APP"));
       b.append(
-        node("b", "", session.title),
+        title,
         node("span", "", cwd ? `${session.prompts} prompts` : nameOf(folder)),
+        node("span", "num", stat ? duration(stat.active) : ""),
+        node("span", "num", stat ? money(stat.cost) : ""),
         node("small", "", ago(session.modified)),
       );
       b.addEventListener("click", () => this.host.preview(folder, session));
@@ -314,7 +404,7 @@ export class Dashboard {
     }
     const tip = node("div", "dash-tip");
     tip.hidden = true;
-    const bars = node("div", "dash-bars");
+    const bars = node("div", `dash-bars${days.length > 120 ? " dense" : ""}`);
     const label = (d: Date) => d.toLocaleDateString(undefined, { month: "short", day: "numeric" });
     days.forEach((day, i) => {
       const col = node("div", `dash-col${i === days.length - 1 ? " today" : ""}`);

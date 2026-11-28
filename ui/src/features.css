@@ -423,7 +423,7 @@ mark {
 .dash-tiles {
   grid-column: 1 / -1;
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
   gap: 12px;
 }
 .dash-tile,
@@ -498,6 +498,9 @@ mark {
   display: flex;
   align-items: flex-end;
   gap: 2px;
+}
+.dash-bars.dense {
+  gap: 0;
 }
 .dash-col {
   flex: 1;
@@ -602,7 +605,7 @@ mark {
 }
 .dash-sess {
   display: grid;
-  grid-template-columns: 1fr auto 70px;
+  grid-template-columns: 1fr auto 64px 64px 70px;
   gap: 12px;
   width: 100%;
   padding: 5px 6px;
@@ -626,8 +629,89 @@ mark {
   color: var(--dim);
   white-space: nowrap;
 }
-.dash-sess small {
+.dash-sess small,
+.dash-sess .num {
   text-align: right;
+}
+.sess-tag {
+  margin-right: 6px;
+  padding: 0 3px;
+  font-style: normal;
+  font-size: 9px;
+  letter-spacing: 0.08em;
+  color: var(--bg);
+  background: var(--dim);
+  vertical-align: 1px;
+}
+.sess.live .sess-tag,
+.sess.active .sess-tag {
+  background: var(--fg);
+}
+.dash-proj {
+  display: grid;
+  grid-template-columns: minmax(140px, 2fr) 1fr 1fr 1fr 1fr;
+  gap: 12px;
+  align-items: center;
+  width: 100%;
+  padding: 5px 6px;
+  text-align: left;
+  border-top: 1px solid rgba(var(--fg-rgb), 0.08);
+  font-variant-numeric: tabular-nums;
+}
+button.dash-proj:hover {
+  background: rgba(var(--fg-rgb), 0.1);
+}
+.dash-proj.head {
+  border-top: 0;
+  font-size: 9px;
+  letter-spacing: 0.12em;
+  color: var(--dim);
+}
+.dash-proj.gone {
+  opacity: 0.5;
+  cursor: default;
+}
+.dash-proj span {
+  min-width: 0;
+  color: var(--fg);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.dash-proj .name {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.dash-proj .name b {
+  font-weight: normal;
+  color: var(--bright);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.dash-proj .name i {
+  display: block;
+  height: 3px;
+  border-radius: 0 2px 2px 0;
+  background: var(--fg);
+  opacity: 0.7;
+}
+.dash-fact {
+  display: flex;
+  justify-content: space-between;
+  padding: 4px 0;
+  border-top: 1px solid rgba(var(--fg-rgb), 0.08);
+}
+.dash-fact span {
+  color: var(--dim);
+}
+.dash-fact b {
+  font-weight: normal;
+  color: var(--bright);
+  font-variant-numeric: tabular-nums;
+}
+.side-head .side-find {
+  margin-left: auto;
 }
 .dash-note {
   margin: 6px 0 0;

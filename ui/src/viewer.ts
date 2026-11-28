@@ -86,9 +86,22 @@ export class Viewer {
         shown.kind === "file" ? shown.file.path : shown.kind === "chat" ? shown.session.path : shown.path;
       if (path) this.backend.revealFile(path).catch((err) => console.error(err));
     });
+    let armed = 0;
     this.resumeButton.addEventListener("click", () => {
       const shown = this.current;
       if (shown?.kind !== "chat") return;
+      // Used minutes ago: it may still be open in the Claude app. Ask once.
+      if (Date.now() - shown.session.modified < 3 * 60_000 && !armed) {
+        this.resumeButton.textContent = "MAYBE OPEN IN THE CLAUDE APP - CLICK AGAIN";
+        armed = window.setTimeout(() => {
+          armed = 0;
+          this.resumeButton.textContent = "RESUME";
+        }, 4000);
+        return;
+      }
+      window.clearTimeout(armed);
+      armed = 0;
+      this.resumeButton.textContent = "RESUME";
       this.close();
       shown.resume();
     });

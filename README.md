@@ -7,8 +7,9 @@ Built with Tauri 2, Rust and TypeScript. The installer is about 3 MB.
 ## Features
 
 - Split terminals right or down as often as you like and drag the dividers. Each one can work in a different project folder, with its own model and thinking effort, picked from the button in its header.
-- A dashboard opens when the app starts. It charts cost per day and shows totals for the last 7, 30 or 90 days, your plan limits, cost by project and by model, and the latest conversations. It updates while Claude works. DASHBOARD in the title bar brings it back, and clicking a project's name in the sessions panel shows that project's dashboard.
+- A dashboard opens when the app starts. It charts cost per day and shows totals for the last 7, 30 or 90 days or all time, the time worked per project and per conversation, your plan limits, cost by project and by model, and the latest conversations. It updates while Claude works. DASHBOARD in the title bar brings it back, and clicking a project's name in the sessions panel shows that project's dashboard.
 - The sessions panel on the left lists your project folders and every past conversation in each one. Click a conversation to read it, then resume it in a terminal with one click. Running sessions are marked live, and a small walking Claude shows which ones are busy.
+- Code sessions you ran in the Claude app on this computer appear too, tagged APP, and you can resume them here. The app finds every folder you have used Claude in on its own.
 - Search all your past conversations from the box at the top of the sessions panel. Matches are marked when you open a result.
 - Export any conversation as Markdown or as a web page.
 - Save a layout (the open terminals, their folders, conversations and split sizes) and reopen it later with one click.

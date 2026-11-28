@@ -114,6 +114,34 @@ export interface SessionInfo {
   /** Last change, in ms since the epoch. */
   modified: number;
   prompts: number;
+  /** Where it was started: the CLI, the Claude app or the SDK. */
+  source: "cli" | "desktop" | "sdk";
+}
+
+/** Cost and time of one conversation (sub-agents included). */
+export interface SessionStat {
+  id: string;
+  cost: number;
+  output: number;
+  /** Time worked, ms: gaps of up to 5 minutes between entries, summed. */
+  active: number;
+  first: number;
+  last: number;
+  source: "cli" | "desktop" | "sdk";
+}
+
+/** Everything recorded for one project folder. */
+export interface ProjectStat {
+  cwd: string;
+  exists: boolean;
+  cost: number;
+  output: number;
+  active: number;
+  first: number;
+  last: number;
+  /** Conversations started from the Claude app. */
+  desktop: number;
+  sessions: SessionStat[];
 }
 
 export interface Turn {
@@ -229,6 +257,8 @@ export interface Backend {
   gitDiscard(root: string, path: string, kind: "untracked" | "added" | "tracked"): Promise<void>;
   /** Cost per project and hour since `since` (a UTC hour key). */
   usageHistory(since: string): Promise<HistoryRow[]>;
+  /** Every project Claude has recorded (CLI, Claude app, SDK) with cost and time. */
+  projectStats(): Promise<ProjectStat[]>;
   /** Ask where to save a text file; null when cancelled. */
   saveText(name: string, content: string, kind: "md" | "html"): Promise<string | null>;
   /** Flash the taskbar button and, with `toast`, show a Windows notification. */

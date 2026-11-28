@@ -79,6 +79,7 @@ pub fn run() {
             notify::attention,
             sessions::search_sessions,
             usage::usage_history,
+            usage::project_stats,
             sessions::list_dir,
             sessions::list_sessions,
             sessions::read_session,
