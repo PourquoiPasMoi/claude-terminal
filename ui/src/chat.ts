@@ -1,6 +1,6 @@
 import type { ChatChunk, ChatEntry, HookEvent } from "./backend";
 import { mascot } from "./mascot";
-import { animationsOn, decode, TypingFx } from "./scramble";
+import { animationsOn, PROMPT_SPEED, REPLY_SPEED, type TypeSpeed, TypeQueue, Typer, TypingFx } from "./scramble";
 import type { PaneModel } from "./model";
 import { diffLines } from "./work";
 
@@ -220,8 +220,8 @@ export class ChatView {
   private lastHook: HookEvent | null = null;
   private workStart = 0;
   private fx: TypingFx;
-  /** Finishes the reply being decoded, if any. */
-  private finishDecode: (() => void) | null = null;
+  /** Replies being typed out, one after another. */
+  private typing = new TypeQueue();
 
   constructor(private host: ChatHost) {
     this.el = el("div", "chat");
@@ -284,6 +284,7 @@ export class ChatView {
     if (path === this.path) return;
     this.path = path;
     this.offset = 0;
+    this.typing.flush();
     this.seen.clear();
     this.tools.clear();
     this.list.replaceChildren();
@@ -300,12 +301,17 @@ export class ChatView {
       const chunk = await this.host.readChat(path, this.offset);
       if (path !== this.path) return;
       if (chunk.skipped && this.offset === 0) this.list.append(el("div", "ch-note", "Older messages are not shown."));
-      // New lines while you watch are animated; loading history is not.
-      const live = this.offset > 0 && chunk.entries.length <= 12 && animationsOn();
       this.offset = chunk.offset;
       if (chunk.entries.length) {
         this.list.querySelector(".ch-empty")?.remove();
-        for (const entry of chunk.entries) this.add(entry, live);
+        // Messages written in the last half minute are typed out; older
+        // ones (history, a resumed conversation) just appear.
+        const fx = animationsOn() && chunk.entries.length <= 40;
+        const now = Date.now();
+        for (const entry of chunk.entries) {
+          const at = Date.parse(entry.time);
+          this.add(entry, fx && !Number.isNaN(at) && now - at < 30_000);
+        }
         this.trim();
         if (this.follow) this.toBottom(false);
       }
@@ -478,16 +484,13 @@ export class ChatView {
     this.followButton.hidden = true;
   }
 
-  /** Decode `node` onto the screen, after finishing whatever was decoding. */
-  private reveal(node: HTMLElement): void {
-    this.finishDecode?.();
-    const finish = decode(node, () => {
-      if (this.follow) this.toBottom(false);
-    });
-    this.finishDecode = () => {
-      finish();
-      this.finishDecode = null;
-    };
+  /** Type `node`'s text out after whatever is being typed now. */
+  private reveal(node: HTMLElement, speed: TypeSpeed): void {
+    this.typing.add(
+      new Typer(node, speed, () => {
+        if (this.follow) this.toBottom(false);
+      }),
+    );
   }
 
   private add(entry: ChatEntry, live = false): void {
@@ -500,7 +503,11 @@ export class ChatView {
         row.append(el("span", "ch-glyph", "❯"), said);
         if (entry.time) row.title = new Date(entry.time).toLocaleString();
         this.list.append(row);
-        if (live) this.reveal(said);
+        if (live) {
+          // A new prompt: finish typing the previous reply first.
+          this.typing.flush();
+          this.reveal(said, PROMPT_SPEED);
+        }
         break;
       }
       case "text": {
@@ -508,7 +515,7 @@ export class ChatView {
         const body = markdown(entry.text);
         row.append(el("span", "ch-dot", "●"), body);
         this.list.append(row);
-        if (live) this.reveal(body);
+        if (live) this.reveal(body, REPLY_SPEED);
         break;
       }
       case "note":

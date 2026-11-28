@@ -488,6 +488,16 @@ button.ch-target:hover {
   overflow-wrap: break-word;
   word-break: normal;
 }
+.md .scr,
+.ch-user-text .scr {
+  color: var(--fg);
+  text-shadow: 0 0 8px var(--fg);
+}
+.ch-caret {
+  color: var(--bright);
+  text-shadow: 0 0 8px var(--fg);
+  animation: blink 0.8s steps(1) infinite;
+}
 .ch-mirror .scr {
   color: var(--fg);
   text-shadow: 0 0 8px var(--fg);

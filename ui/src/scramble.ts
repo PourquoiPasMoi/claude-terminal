@@ -131,77 +131,172 @@ export class TypingFx {
 
 const ASCII_GLYPHS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789#$%&*+=<>/\\|";
 
-/**
- * Reveal the text inside `root` from start to end, with a few scrambled
- * characters running ahead of the settled ones. Returns a function that
- * finishes it at once. `step` is called on every frame (to keep scrolling).
- */
-export function decode(root: HTMLElement, step: () => void): () => void {
-  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-  const nodes: { node: Text; text: string; start: number }[] = [];
-  let total = 0;
-  for (let n = walker.nextNode(); n; n = walker.nextNode()) {
-    const node = n as Text;
-    const text = node.data;
-    if (!text) continue;
-    nodes.push({ node, text, start: total });
-    total += text.length;
-    node.data = "";
-  }
-  root.classList.add("decoding");
-  if (!total) {
-    root.classList.remove("decoding");
-    return () => {};
-  }
-  // About 1.5 ms per character, between a quarter second and two seconds.
-  const duration = Math.min(2000, Math.max(250, total * 1.5 + 200));
-  const tail = 5;
-  const began = performance.now();
-  let frame = 0;
-  let done = false;
 
-  const render = (shown: number) => {
-    for (const item of nodes) {
-      const local = shown - item.start;
+/** How a reply is typed out: characters per second, and the longest it may take. */
+export interface TypeSpeed {
+  cps: number;
+  maxSeconds: number;
+}
+
+/** Claude's replies: typed at a readable pace, faster for long ones. */
+export const REPLY_SPEED: TypeSpeed = { cps: 70, maxSeconds: 9 };
+/** Your own prompt, echoed into the conversation: quick. */
+export const PROMPT_SPEED: TypeSpeed = { cps: 400, maxSeconds: 1.2 };
+
+/**
+ * Types out the text inside an element the way the prompt box shows your
+ * typing: one character after another, each flickering through random
+ * glyphs (with a glow) for a moment before it settles, and a block caret
+ * at the end. The text is hidden as soon as this is created; `start()`
+ * begins typing, `finish()` shows everything at once.
+ */
+export class Typer {
+  private items: { node: Text; text: string; start: number; noise: HTMLElement }[] = [];
+  private total = 0;
+  private caret: HTMLElement;
+  private frame = 0;
+  private began = 0;
+  private cps = 0;
+  private boost = 1;
+  private lastAt = 0;
+  private shown = 0;
+  private resolve: () => void = () => {};
+  readonly done: Promise<void>;
+  finished = false;
+
+  constructor(
+    private root: HTMLElement,
+    private speed: TypeSpeed,
+    private step: () => void,
+  ) {
+    this.done = new Promise((r) => (this.resolve = r));
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    const nodes: Text[] = [];
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) nodes.push(n as Text);
+    for (const node of nodes) {
+      const text = node.data;
+      if (!text) continue;
+      // Scrambling characters live in a span right after their text, so
+      // they can glow like the typed ones in the prompt box.
+      const noise = document.createElement("span");
+      noise.className = "scr";
+      node.after(noise);
+      this.items.push({ node, text, start: this.total, noise });
+      this.total += text.length;
+      node.data = "";
+    }
+    this.caret = document.createElement("span");
+    this.caret.className = "ch-caret";
+    this.caret.textContent = "▌";
+    root.classList.add("typing");
+    if (!this.total) this.finish();
+  }
+
+  start(): void {
+    if (this.finished || this.began) return;
+    this.began = performance.now();
+    this.lastAt = this.began;
+    this.cps = Math.max(this.speed.cps, this.total / this.speed.maxSeconds);
+    this.frame = requestAnimationFrame(() => this.tick());
+  }
+
+  /** Something else is waiting to be typed: go faster. */
+  hurry(): void {
+    this.boost = Math.min(8, this.boost * 2.5);
+  }
+
+  finish(): void {
+    if (this.finished) return;
+    this.finished = true;
+    cancelAnimationFrame(this.frame);
+    for (const item of this.items) {
+      item.node.data = item.text;
+      item.noise.remove();
+    }
+    this.caret.remove();
+    this.root.classList.remove("typing");
+    this.step();
+    this.resolve();
+  }
+
+  private tick(): void {
+    const now = performance.now();
+    this.shown += ((now - this.lastAt) / 1000) * this.cps * this.boost;
+    this.lastAt = now;
+    if (this.shown >= this.total + this.window()) {
+      this.finish();
+      return;
+    }
+    this.render(Math.floor(this.shown));
+    this.step();
+    this.frame = requestAnimationFrame(() => this.tick());
+  }
+
+  /** How many characters are still flickering: those typed in the last 160 ms. */
+  private window(): number {
+    return Math.max(1, Math.round(this.cps * this.boost * 0.16));
+  }
+
+  private render(typed: number): void {
+    const hot = this.window();
+    let caretAfter: HTMLElement | null = null;
+    for (const item of this.items) {
+      const local = typed - item.start;
       if (local <= 0) {
         if (item.node.data) item.node.data = "";
+        if (item.noise.textContent) item.noise.textContent = "";
         continue;
       }
-      if (local >= item.text.length + tail) {
-        if (item.node.data !== item.text) item.node.data = item.text;
-        continue;
-      }
-      const settled = item.text.slice(0, Math.max(0, Math.min(item.text.length, local - tail)));
+      const upto = Math.min(item.text.length, local);
+      const settled = Math.max(0, Math.min(upto, local - hot));
+      const plain = item.text.slice(0, settled);
+      if (item.node.data !== plain) item.node.data = plain;
       let noise = "";
-      for (let i = settled.length; i < Math.min(item.text.length, local); i++) {
+      for (let i = settled; i < upto; i++) {
         const c = item.text[i];
         noise += /\s/.test(c) ? c : ASCII_GLYPHS[(Math.random() * ASCII_GLYPHS.length) | 0];
       }
-      item.node.data = settled + noise;
+      item.noise.textContent = noise;
+      if (local < item.text.length + 1) caretAfter = item.noise;
     }
-  };
+    if (caretAfter && this.caret.previousSibling !== caretAfter) caretAfter.after(this.caret);
+  }
+}
 
-  const finish = () => {
-    if (done) return;
-    done = true;
-    cancelAnimationFrame(frame);
-    for (const item of nodes) item.node.data = item.text;
-    root.classList.remove("decoding");
-    step();
-  };
+/**
+ * Types replies one after another: a new one waits for the one being typed,
+ * which speeds up so the conversation never falls behind.
+ */
+export class TypeQueue {
+  private current: Typer | null = null;
+  private waiting: Typer[] = [];
 
-  const tick = () => {
-    const share = (performance.now() - began) / duration;
-    if (share >= 1) {
-      finish();
+  add(typer: Typer): void {
+    if (typer.finished) return;
+    if (!this.current) {
+      this.run(typer);
       return;
     }
-    // Ease out: fast at first, settling at the end.
-    const eased = 1 - (1 - share) ** 2;
-    render(Math.floor(eased * (total + tail)));
-    step();
-    frame = requestAnimationFrame(tick);
-  };
-  frame = requestAnimationFrame(tick);
-  return finish;
+    this.waiting.push(typer);
+    this.current.hurry();
+    for (const t of this.waiting) t.hurry();
+  }
+
+  /** Show everything now (switching conversations, sending a new prompt). */
+  flush(): void {
+    this.current?.finish();
+    for (const t of this.waiting.splice(0)) t.finish();
+    this.current = null;
+  }
+
+  private run(typer: Typer): void {
+    this.current = typer;
+    typer.start();
+    void typer.done.then(() => {
+      if (this.current !== typer) return;
+      this.current = null;
+      const next = this.waiting.shift();
+      if (next) this.run(next);
+    });
+  }
 }
