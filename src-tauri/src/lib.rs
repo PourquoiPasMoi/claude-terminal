@@ -1,0 +1,80 @@
+mod files;
+mod hooks;
+mod pty;
+mod sessions;
+mod updater;
+mod usage;
+
+use tauri::webview::PageLoadEvent;
+use tauri::{Manager, RunEvent};
+
+/// Native "choose a folder" dialog for picking the project Claude works in.
+#[tauri::command]
+async fn pick_folder(start: Option<String>) -> Option<String> {
+    let mut dialog = rfd::AsyncFileDialog::new().set_title("Choose a project folder");
+    if let Some(start) = start.filter(|s| std::path::Path::new(s).is_dir()) {
+        dialog = dialog.set_directory(start);
+    }
+    dialog
+        .pick_folder()
+        .await
+        .map(|handle| handle.path().to_string_lossy().into_owned())
+}
+
+/// Folder to start in: first command-line argument if it is a folder
+/// (so "Open with Claude Terminal" can work later), otherwise the home folder.
+#[tauri::command]
+fn default_cwd() -> String {
+    std::env::args()
+        .nth(1)
+        .filter(|a| std::path::Path::new(a).is_dir())
+        .or_else(|| std::env::var("USERPROFILE").ok())
+        .or_else(|| std::env::var("HOME").ok())
+        .unwrap_or_else(|| ".".to_string())
+}
+
+pub fn run() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .manage(pty::PtyState::default())
+        .manage(usage::UsageCache::default())
+        .manage(sessions::SessionCache::default())
+        .manage(updater::Pending::default())
+        .setup(|app| {
+            let server = hooks::start(app.handle().clone())?;
+            app.manage(server);
+            Ok(())
+        })
+        // A (re)loading page has lost track of its sessions: end them so no
+        // Claude process is left running without a window.
+        .on_page_load(|webview, payload| {
+            if payload.event() == PageLoadEvent::Started {
+                webview.state::<pty::PtyState>().kill_all();
+            }
+        })
+        .invoke_handler(tauri::generate_handler![
+            pty::pty_spawn,
+            pty::pty_write,
+            pty::pty_resize,
+            pty::pty_kill,
+            pick_folder,
+            default_cwd,
+            usage::project_usage,
+            files::read_file,
+            files::reveal_file,
+            files::save_image,
+            sessions::list_dir,
+            sessions::list_sessions,
+            sessions::read_session,
+            updater::app_version,
+            updater::update_check,
+            updater::update_install,
+        ])
+        .build(tauri::generate_context!())
+        .expect("error while building Claude Terminal")
+        .run(|app, event| {
+            if let RunEvent::Exit = event {
+                app.state::<pty::PtyState>().kill_all();
+            }
+        });
+}

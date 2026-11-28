@@ -1,0 +1,12 @@
+node_modules/
+dist/
+src-tauri/target/
+src-tauri/gen/
+*.log
+target-build/
+releases/
+.claude/
+.codegraph/
+CLAUDE.md
+.env*
+*.key

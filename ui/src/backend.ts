@@ -1,0 +1,133 @@
+/** One activity event reported by Claude Code through its hooks. */
+export interface HookEvent {
+  session: number;
+  event: string;
+  tool?: string | null;
+  detail?: string | null;
+  /** Full path of the file a write/edit tool is working on. */
+  file?: string | null;
+  /** True when that file is being created. */
+  fresh?: boolean;
+  /** Claude's own session file (source of the usage figures). */
+  transcript?: string | null;
+}
+
+export interface SpawnOptions {
+  cols: number;
+  rows: number;
+  cwd: string;
+  /** Extra command-line arguments for claude, e.g. ["--resume", id]. */
+  args?: string[];
+  onData: (bytes: Uint8Array) => void;
+  onExit: (code: number) => void;
+}
+
+export interface Totals {
+  input: number;
+  output: number;
+  cacheWrite: number;
+  cacheRead: number;
+  /** Dollars at public API prices. */
+  cost: number;
+  unpriced: number;
+}
+
+export interface UsageReport {
+  contextTokens: number;
+  contextLimit: number;
+  model: string;
+  session: Totals;
+  project: Totals;
+  sessions: number;
+}
+
+export interface FileView {
+  kind: "text" | "image" | "binary";
+  text: string;
+  /** data: URL for images. */
+  data: string;
+  size: number;
+  truncated: boolean;
+}
+
+export interface DirEntry {
+  name: string;
+  path: string;
+  dir: boolean;
+  size: number;
+}
+
+/** One conversation Claude Code recorded for a project. */
+export interface SessionInfo {
+  id: string;
+  /** The .jsonl file it is stored in. */
+  path: string;
+  title: string;
+  /** Last change, in ms since the epoch. */
+  modified: number;
+  prompts: number;
+}
+
+export interface Turn {
+  role: "user" | "assistant" | "tool" | "note";
+  text: string;
+  time: string;
+}
+
+export interface UpdateInfo {
+  version: string;
+  current: string;
+  notes: string | null;
+  date: string | null;
+}
+
+/** Download progress, then the final stage before the app restarts. */
+export type UpdateProgress = { received: number; total: number | null } | { stage: "installing" };
+
+export interface Conversation {
+  turns: Turn[];
+  truncated: boolean;
+}
+
+/**
+ * Everything the UI needs from the outside world. The real one talks to the
+ * Rust side; the demo one fakes sessions so the skin can be previewed in a
+ * normal browser with `npm run dev`.
+ */
+export interface Backend {
+  readonly demo: boolean;
+  spawn(options: SpawnOptions): Promise<number>;
+  write(id: number, data: string): void;
+  resize(id: number, cols: number, rows: number): void;
+  kill(id: number): Promise<void>;
+  onHook(listener: (event: HookEvent) => void): void;
+  /** Files dropped on the window; x/y are CSS pixels. */
+  onFileDrop(listener: (paths: string[], x: number, y: number) => void): void;
+  defaultCwd(): Promise<string>;
+  pickFolder(start: string): Promise<string | null>;
+  usage(cwd: string, transcript: string | null): Promise<UsageReport>;
+  readFile(path: string): Promise<FileView>;
+  /** One level of a folder, folders first. */
+  listDir(path: string): Promise<DirEntry[]>;
+  /** Past conversations for a project folder, newest first. */
+  listSessions(cwd: string): Promise<SessionInfo[]>;
+  readSession(path: string): Promise<Conversation>;
+  revealFile(path: string): Promise<void>;
+  /** Store pasted image bytes in a temp file and return its path. */
+  saveImage(bytes: Uint8Array, extension: string): Promise<string>;
+  appVersion(): Promise<string>;
+  /** A newer release, or null when up to date. */
+  checkUpdate(): Promise<UpdateInfo | null>;
+  /** Download and install the update, then restart (does not return on success). */
+  installUpdate(onProgress: (progress: UpdateProgress) => void): Promise<void>;
+  minimize(): void;
+  toggleMaximize(): void;
+  close(): void;
+}
+
+export async function loadBackend(): Promise<Backend> {
+  if ("__TAURI_INTERNALS__" in window) {
+    return (await import("./backend-tauri")).createBackend();
+  }
+  return (await import("./backend-demo")).createBackend();
+}

@@ -1,0 +1,363 @@
+//! Project browsing for the UI: the files in a project folder, and the past
+//! Claude Code conversations recorded for it under
+//! `~/.claude/projects/<project>/<session-id>.jsonl`.
+
+use std::collections::HashMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use serde::Serialize;
+use serde_json::Value;
+use tauri::State;
+
+use crate::usage::project_dir;
+
+const MAX_ENTRIES: usize = 3000;
+const MAX_TURNS: usize = 800;
+const MAX_TEXT: usize = 12_000;
+
+// ---- folder listing -------------------------------------------------------
+
+#[derive(Serialize)]
+pub struct DirEntry {
+    name: String,
+    path: String,
+    dir: bool,
+    size: u64,
+}
+
+/// One level of a folder, folders first, both sorted by name.
+#[tauri::command(async)]
+pub fn list_dir(path: String) -> Result<Vec<DirEntry>, String> {
+    let entries = fs::read_dir(&path).map_err(|e| format!("Cannot open folder: {e}"))?;
+    let mut out: Vec<DirEntry> = entries
+        .flatten()
+        .filter_map(|entry| {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if name == ".git" {
+                return None;
+            }
+            let meta = entry.metadata().ok()?;
+            Some(DirEntry {
+                path: entry.path().to_string_lossy().into_owned(),
+                dir: meta.is_dir(),
+                size: if meta.is_dir() { 0 } else { meta.len() },
+                name,
+            })
+        })
+        .take(MAX_ENTRIES)
+        .collect();
+    out.sort_by(|a, b| {
+        b.dir
+            .cmp(&a.dir)
+            .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+    });
+    Ok(out)
+}
+
+// ---- session list -----------------------------------------------------------
+
+#[derive(Clone, Serialize)]
+pub struct SessionInfo {
+    id: String,
+    path: String,
+    title: String,
+    /// Milliseconds since the epoch.
+    modified: u64,
+    prompts: u32,
+}
+
+/// Last scan of each session file, with the size and time it was taken at.
+type Scan = (u64, Option<SystemTime>, Option<SessionInfo>);
+
+#[derive(Default)]
+pub struct SessionCache(Mutex<HashMap<PathBuf, Scan>>);
+
+fn millis(time: Option<SystemTime>) -> u64 {
+    time.and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
+}
+
+fn shorten(text: &str, max: usize) -> String {
+    let text = text.trim();
+    if text.chars().count() <= max {
+        return text.to_string();
+    }
+    let mut out: String = text.chars().take(max).collect();
+    out.push('…');
+    out
+}
+
+/// Remove `<tag>…</tag>` blocks (system reminders and the like).
+fn strip_block(text: &str, tag: &str) -> String {
+    let open = format!("<{tag}>");
+    let close = format!("</{tag}>");
+    let mut out = String::new();
+    let mut rest = text;
+    while let Some(start) = rest.find(&open) {
+        out.push_str(&rest[..start]);
+        match rest[start..].find(&close) {
+            Some(end) => rest = &rest[start + end + close.len()..],
+            None => {
+                rest = "";
+                break;
+            }
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+fn between<'a>(text: &'a str, tag: &str) -> Option<&'a str> {
+    let open = format!("<{tag}>");
+    let close = format!("</{tag}>");
+    let start = text.find(&open)? + open.len();
+    let end = text[start..].find(&close)? + start;
+    Some(&text[start..end])
+}
+
+/// What a user entry says, as ("user" | "note", text). None for tool results
+/// and bookkeeping entries.
+fn user_text(entry: &Value) -> Option<(&'static str, String)> {
+    if entry.get("isMeta").and_then(Value::as_bool).unwrap_or(false) {
+        return None;
+    }
+    let content = entry.get("message")?.get("content")?;
+    let raw = match content {
+        Value::String(s) => s.clone(),
+        Value::Array(blocks) => {
+            let mut parts = Vec::new();
+            for block in blocks {
+                match block.get("type").and_then(Value::as_str) {
+                    Some("text") => {
+                        if let Some(t) = block.get("text").and_then(Value::as_str) {
+                            parts.push(t.to_string());
+                        }
+                    }
+                    Some("image") => parts.push("[image]".to_string()),
+                    _ => {}
+                }
+            }
+            if parts.is_empty() {
+                return None;
+            }
+            parts.join("\n")
+        }
+        _ => return None,
+    };
+
+    if let Some(name) = between(&raw, "command-name") {
+        let args = between(&raw, "command-args").unwrap_or("").trim();
+        let name = name.trim();
+        let name = if name.starts_with('/') { name.to_string() } else { format!("/{name}") };
+        return Some(("user", if args.is_empty() { name } else { format!("{name} {args}") }));
+    }
+    if let Some(out) = between(&raw, "local-command-stdout") {
+        let out = out.trim();
+        return (!out.is_empty()).then(|| ("note", shorten(out, MAX_TEXT)));
+    }
+    let text = strip_block(&raw, "system-reminder");
+    let text = text.trim();
+    if text.is_empty() {
+        return None;
+    }
+    if text.starts_with("[Request interrupted") {
+        return Some(("note", text.to_string()));
+    }
+    Some(("user", shorten(text, MAX_TEXT)))
+}
+
+fn is_sidechain(entry: &Value) -> bool {
+    entry.get("isSidechain").and_then(Value::as_bool).unwrap_or(false)
+}
+
+fn scan_session(path: &Path, modified: Option<SystemTime>) -> Option<SessionInfo> {
+    let text = fs::read_to_string(path).ok()?;
+    let mut custom: Option<String> = None;
+    let mut ai: Option<String> = None;
+    let mut first: Option<String> = None;
+    let mut prompts = 0u32;
+    let mut replies = 0u32;
+
+    for line in text.lines() {
+        if line.contains("\"type\":\"custom-title\"") {
+            if let Ok(v) = serde_json::from_str::<Value>(line) {
+                custom = v.get("customTitle").and_then(Value::as_str).map(str::to_string);
+            }
+        } else if line.contains("\"type\":\"ai-title\"") {
+            if let Ok(v) = serde_json::from_str::<Value>(line) {
+                ai = v.get("aiTitle").and_then(Value::as_str).map(str::to_string);
+            }
+        } else if line.contains("\"type\":\"assistant\"") {
+            replies += 1;
+        } else if line.contains("\"type\":\"user\"") && !line.contains("\"tool_result\"") {
+            let Ok(v) = serde_json::from_str::<Value>(line) else {
+                continue;
+            };
+            if is_sidechain(&v) {
+                continue;
+            }
+            if let Some(("user", text)) = user_text(&v) {
+                prompts += 1;
+                if first.is_none() && !text.starts_with('/') {
+                    first = Some(shorten(&text.replace(['\n', '\r'], " "), 90));
+                }
+            }
+        }
+    }
+    if prompts == 0 && replies == 0 {
+        return None;
+    }
+    let title = custom
+        .or(ai)
+        .or(first)
+        .filter(|t| !t.trim().is_empty())
+        .unwrap_or_else(|| "(untitled session)".to_string());
+    Some(SessionInfo {
+        id: path.file_stem()?.to_string_lossy().into_owned(),
+        path: path.to_string_lossy().into_owned(),
+        title,
+        modified: millis(modified),
+        prompts,
+    })
+}
+
+/// Every recorded conversation for a project folder, newest first.
+#[tauri::command(async)]
+pub fn list_sessions(cache: State<'_, SessionCache>, cwd: String) -> Vec<SessionInfo> {
+    let Some(dir) = project_dir(&cwd) else {
+        return Vec::new();
+    };
+    let Ok(entries) = fs::read_dir(&dir) else {
+        return Vec::new();
+    };
+    let Ok(mut cache) = cache.0.lock() else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.extension().map(|e| e != "jsonl").unwrap_or(true) {
+            continue;
+        }
+        let Ok(meta) = entry.metadata() else {
+            continue;
+        };
+        let (len, modified) = (meta.len(), meta.modified().ok());
+        let info = match cache.get(&path) {
+            Some((l, m, info)) if *l == len && *m == modified => info.clone(),
+            _ => {
+                let info = scan_session(&path, modified);
+                cache.insert(path.clone(), (len, modified, info.clone()));
+                info
+            }
+        };
+        out.extend(info);
+    }
+    out.sort_by_key(|s| std::cmp::Reverse(s.modified));
+    out
+}
+
+// ---- one conversation -------------------------------------------------------
+
+#[derive(Serialize)]
+pub struct Turn {
+    /// "user", "assistant", "tool" or "note".
+    role: &'static str,
+    text: String,
+    time: String,
+}
+
+#[derive(Serialize)]
+pub struct Conversation {
+    turns: Vec<Turn>,
+    /// Older turns were left out.
+    truncated: bool,
+}
+
+fn tool_summary(block: &Value) -> String {
+    let name = block.get("name").and_then(Value::as_str).unwrap_or("tool");
+    let name = if name.starts_with("mcp__") {
+        name.rsplit("__").next().unwrap_or(name)
+    } else {
+        name
+    };
+    let input = block.get("input");
+    let detail = ["file_path", "path", "command", "pattern", "query", "url", "description", "prompt"]
+        .iter()
+        .find_map(|key| input?.get(*key)?.as_str())
+        .unwrap_or("");
+    let detail = shorten(&detail.replace(['\n', '\r'], " "), 160);
+    if detail.is_empty() {
+        name.to_string()
+    } else {
+        format!("{name}  {detail}")
+    }
+}
+
+#[tauri::command(async)]
+pub fn read_session(path: String) -> Result<Conversation, String> {
+    let text = fs::read_to_string(&path).map_err(|e| format!("Cannot read session: {e}"))?;
+    let mut turns = Vec::new();
+    for line in text.lines() {
+        let is_user = line.contains("\"type\":\"user\"");
+        if !is_user && !line.contains("\"type\":\"assistant\"") {
+            continue;
+        }
+        if is_user && line.contains("\"tool_result\"") {
+            continue;
+        }
+        let Ok(entry) = serde_json::from_str::<Value>(line) else {
+            continue;
+        };
+        if is_sidechain(&entry) {
+            continue;
+        }
+        let time = entry
+            .get("timestamp")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string();
+        if is_user {
+            if let Some((role, text)) = user_text(&entry) {
+                turns.push(Turn { role, text, time });
+            }
+            continue;
+        }
+        let Some(blocks) = entry
+            .get("message")
+            .and_then(|m| m.get("content"))
+            .and_then(Value::as_array)
+        else {
+            continue;
+        };
+        for block in blocks {
+            match block.get("type").and_then(Value::as_str) {
+                Some("text") => {
+                    let t = block.get("text").and_then(Value::as_str).unwrap_or("").trim();
+                    if !t.is_empty() {
+                        turns.push(Turn {
+                            role: "assistant",
+                            text: shorten(t, MAX_TEXT),
+                            time: time.clone(),
+                        });
+                    }
+                }
+                Some("tool_use") => turns.push(Turn {
+                    role: "tool",
+                    text: tool_summary(block),
+                    time: time.clone(),
+                }),
+                _ => {}
+            }
+        }
+    }
+    let truncated = turns.len() > MAX_TURNS;
+    if truncated {
+        turns.drain(..turns.len() - MAX_TURNS);
+    }
+    Ok(Conversation { turns, truncated })
+}

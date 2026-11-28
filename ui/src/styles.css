@@ -1,0 +1,188 @@
+:root {
+  /* Overwritten at start-up by the active theme (see theme.ts). */
+  --bg: #020503;
+  --panel: rgba(2, 7, 4, 0.86);
+  --fg: #35f070;
+  --dim: #1c8a45;
+  --line: rgba(53, 240, 112, 0.22);
+  --bright: #d5ffe1;
+  --alert: #ffb53d;
+  --mono-filter: none;
+  --font: "Cascadia Mono", Consolas, monospace;
+  --bar: 34px;
+  --gap: 10px;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--fg);
+  font: 12px/1.4 var(--font);
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+}
+button:focus-visible {
+  outline: 1px solid var(--bright);
+  outline-offset: -2px;
+}
+
+#rain {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0.8;
+}
+
+#app {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+/* ---- title bar --------------------------------------------------------- */
+#titlebar {
+  flex: none;
+  display: flex;
+  align-items: stretch;
+  height: var(--bar);
+  background: var(--panel);
+  border-bottom: 1px solid var(--line);
+}
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 1px;
+  padding: 0 14px 0 12px;
+  letter-spacing: 0.14em;
+  color: var(--bright);
+}
+.brand > * {
+  pointer-events: none;
+}
+.brand-mark {
+  margin-right: 8px;
+  color: var(--fg);
+  letter-spacing: -0.2em;
+}
+.brand-sep {
+  color: var(--dim);
+}
+.spacer {
+  flex: 1;
+}
+.toggle {
+  padding: 0 11px;
+  color: var(--dim);
+  letter-spacing: 0.1em;
+  border-left: 1px solid var(--line);
+}
+.toggle:hover {
+  color: var(--bright);
+}
+.toggle[aria-pressed="true"] {
+  color: var(--bg);
+  background: var(--fg);
+}
+.win {
+  display: flex;
+  border-left: 1px solid var(--line);
+}
+.win button {
+  width: 42px;
+  display: grid;
+  place-items: center;
+}
+.win svg {
+  width: 12px;
+  height: 12px;
+  fill: none;
+  stroke: var(--fg);
+  stroke-width: 1.2;
+}
+.win button:hover {
+  background: rgba(53, 240, 112, 0.12);
+}
+#win-close:hover {
+  background: #c8382f;
+}
+#win-close:hover svg {
+  stroke: #fff;
+}
+
+/* ---- screen effects: scanlines + vignette ------------------------------ */
+#fx {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  background:
+    repeating-linear-gradient(to bottom, rgba(0, 0, 0, 0.16) 0 1px, transparent 1px 3px),
+    radial-gradient(ellipse at center, transparent 62%, rgba(0, 0, 0, 0.5) 100%);
+}
+
+/* ---- boot sequence ----------------------------------------------------- */
+#boot {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  background: var(--bg);
+  transition: opacity 0.36s ease;
+}
+#boot.gone {
+  opacity: 0;
+  pointer-events: none;
+}
+#boot pre {
+  margin: 0;
+  font: inherit;
+}
+#boot-log {
+  width: min(52ch, 90vw);
+  min-height: 6em;
+  color: var(--dim);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+#boot-logo {
+  font-size: clamp(7px, 1.55vw, 15px) !important;
+  line-height: 1.12 !important;
+  color: var(--fg);
+  text-shadow: 0 0 14px var(--fg);
+  min-height: 6.8em;
+}
+#boot-sub {
+  min-height: 1.4em;
+  color: var(--bright);
+  letter-spacing: 0.5em;
+  text-indent: 0.5em;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #rain {
+    display: none;
+  }
+  .caret {
+    animation: none;
+  }
+}

@@ -1,0 +1,193 @@
+import type { Backend, HookEvent, SpawnOptions } from "./backend";
+
+/**
+ * Browser-only stand-in for the Rust side. Every terminal plays a short fake
+ * Claude session on a loop so themes can be designed without building the app.
+ */
+export function createBackend(): Backend {
+  const encoder = new TextEncoder();
+  let hookListener: (event: HookEvent) => void = () => {};
+  const timers = new Map<number, number[]>();
+  let nextId = 0;
+
+  const root = "C:/demo/project";
+  const reply =
+    "The expiry check compared with < instead of <=, so a token that expired exactly now " +
+    "was still accepted. I changed the comparison and added a note about it. ";
+  const script: { at: number; out?: string; hook?: Omit<HookEvent, "session"> }[] = [
+    { at: 600, out: "\x1b[1m> fix the failing login test\x1b[0m\r\n\r\n" },
+    { at: 700, hook: { event: "UserPromptSubmit" } },
+    { at: 2600, out: "\x1b[38;5;208m●\x1b[0m I'll look at the test first.\r\n\r\n" },
+    { at: 2900, hook: { event: "PreToolUse", tool: "Read", detail: `${root}/tests/login.test.ts` } },
+    { at: 3000, out: "  \x1b[2mRead\x1b[0m tests/login.test.ts\r\n" },
+    { at: 4500, hook: { event: "PostToolUse", tool: "Read" } },
+    { at: 5200, hook: { event: "PreToolUse", tool: "Grep", detail: "validateSession" } },
+    { at: 5300, out: "  \x1b[2mSearch\x1b[0m validateSession\r\n" },
+    { at: 6800, hook: { event: "PostToolUse", tool: "Grep" } },
+    {
+      at: 7300,
+      hook: {
+        event: "PreToolUse",
+        tool: "Edit",
+        detail: `${root}/src/auth/session.ts`,
+        file: `${root}/src/auth/session.ts`,
+      },
+    },
+    {
+      at: 7400,
+      out:
+        "  \x1b[2mEdit\x1b[0m src/auth/session.ts\r\n" +
+        "    \x1b[31m- if (token.expires < now) return null\x1b[0m\r\n" +
+        "    \x1b[32m+ if (token.expires <= now) return null\x1b[0m\r\n",
+    },
+    { at: 8800, hook: { event: "PostToolUse", tool: "Edit", file: `${root}/src/auth/session.ts` } },
+    {
+      at: 9000,
+      hook: {
+        event: "PreToolUse",
+        tool: "Write",
+        detail: `${root}/docs/expiry-note.md`,
+        file: `${root}/docs/expiry-note.md`,
+        fresh: true,
+      },
+    },
+    { at: 9100, out: "  \x1b[2mWrite\x1b[0m docs/expiry-note.md\r\n" },
+    { at: 10200, hook: { event: "PostToolUse", tool: "Write", file: `${root}/docs/expiry-note.md` } },
+    { at: 10600, hook: { event: "Notification", detail: "Claude needs your permission to use Bash" } },
+    { at: 10700, out: "\r\n  \x1b[33mAllow\x1b[0m npm test -- login ?  \x1b[2m(demo answers yes)\x1b[0m\r\n" },
+    { at: 13000, hook: { event: "PreToolUse", tool: "Bash", detail: "npm test -- login" } },
+    { at: 13100, out: "  \x1b[2mRun\x1b[0m npm test -- login\r\n" },
+    { at: 15200, out: "    \x1b[32m✓\x1b[0m 12 tests passed\r\n\r\n" },
+    { at: 15300, hook: { event: "PostToolUse", tool: "Bash" } },
+    { at: 16000, out: "\x1b[38;5;208m●\x1b[0m " },
+    // The reply streams in over a few seconds, like the real thing.
+    ...Array.from({ length: 30 }, (_, i) => ({
+      at: 16100 + i * 110,
+      out: reply.repeat(8).slice(i * 42, i * 42 + 42),
+    })),
+    { at: 19600, out: "\r\n\r\n" },
+    { at: 19700, hook: { event: "Stop" } },
+  ];
+  const loopLength = 26000;
+
+  function stop(id: number): void {
+    timers.get(id)?.forEach((t) => window.clearTimeout(t));
+    timers.delete(id);
+  }
+
+  function play(id: number, options: SpawnOptions): void {
+    const mine: number[] = [];
+    timers.set(id, mine);
+    for (const step of script) {
+      mine.push(
+        window.setTimeout(() => {
+          if (step.out) options.onData(encoder.encode(step.out));
+          if (step.hook) hookListener({ session: id, ...step.hook });
+        }, step.at),
+      );
+    }
+    mine.push(window.setTimeout(() => play(id, options), loopLength));
+  }
+
+  const sample: Record<string, string> = {
+    [`${root}/src/auth/session.ts`]:
+      'import { now } from "../clock";\n\nexport function validateSession(token: Token): Session | null {\n' +
+      "  if (token.expires <= now()) return null;\n  return { user: token.user };\n}\n",
+    [`${root}/docs/expiry-note.md`]:
+      "# Session expiry\n\nA token is invalid from the exact moment it expires.\n",
+  };
+
+  return {
+    demo: true,
+
+    async spawn(options) {
+      const id = ++nextId;
+      options.onData(
+        encoder.encode(
+          "\x1b[2mDEMO MODE - this is a recorded loop, not a real Claude session.\r\n" +
+            "Run the desktop app to talk to Claude.\x1b[0m\r\n\r\n",
+        ),
+      );
+      play(id, options);
+      return id;
+    },
+    write() {},
+    resize() {},
+    async kill(id) {
+      stop(id);
+    },
+    onHook(listener) {
+      hookListener = listener;
+    },
+    onFileDrop() {},
+    async defaultCwd() {
+      return root;
+    },
+    async pickFolder() {
+      return null;
+    },
+    async usage() {
+      const totals = { input: 1200, output: 48_000, cacheWrite: 210_000, cacheRead: 3_400_000, unpriced: 0 };
+      return {
+        contextTokens: 86_400,
+        contextLimit: 1_000_000,
+        model: "claude-opus-5-5",
+        session: { ...totals, cost: 0.42 },
+        project: { ...totals, cost: 12.8 },
+        sessions: 9,
+      };
+    },
+    async readFile(path) {
+      const text = sample[path] ?? "(demo file)\n";
+      return { kind: "text", text, data: "", size: text.length, truncated: false };
+    },
+    async listDir(path) {
+      const tree: Record<string, [string, boolean][]> = {
+        [root]: [["docs", true], ["src", true], ["tests", true], ["package.json", false], ["README.md", false]],
+        [`${root}/docs`]: [["expiry-note.md", false]],
+        [`${root}/src`]: [["auth", true], ["clock.ts", false], ["index.ts", false]],
+        [`${root}/src/auth`]: [["session.ts", false], ["token.ts", false]],
+        [`${root}/tests`]: [["login.test.ts", false]],
+      };
+      const key = path.replaceAll("\\", "/").replace(/\/$/, "");
+      return (tree[key] ?? []).map(([name, dir]) => ({ name, dir, path: `${key}/${name}`, size: dir ? 0 : 1200 }));
+    },
+    async listSessions() {
+      const hour = 3_600_000;
+      const now = Date.now();
+      return [
+        { id: "demo-1", path: "demo-1", title: "Fix the failing login test", modified: now - 0.2 * hour, prompts: 4 },
+        { id: "demo-2", path: "demo-2", title: "Add rate limiting to the API", modified: now - 26 * hour, prompts: 11 },
+        { id: "demo-3", path: "demo-3", title: "Write the README", modified: now - 80 * hour, prompts: 2 },
+      ];
+    },
+    async readSession() {
+      return {
+        truncated: false,
+        turns: [
+          { role: "user", text: "fix the failing login test", time: "" },
+          { role: "assistant", text: "I'll look at the test first.", time: "" },
+          { role: "tool", text: `Read  ${root}/tests/login.test.ts`, time: "" },
+          { role: "tool", text: `Edit  ${root}/src/auth/session.ts`, time: "" },
+          { role: "assistant", text: reply.trim(), time: "" },
+        ],
+      };
+    },
+    async revealFile() {},
+    async saveImage() {
+      return `${root}/pasted-image.png`;
+    },
+    async appVersion() {
+      return "demo";
+    },
+    async checkUpdate() {
+      return null;
+    },
+    async installUpdate() {
+      throw new Error("Updates only work in the desktop app.");
+    },
+    minimize() {},
+    toggleMaximize() {},
+    close() {},
+  };
+}

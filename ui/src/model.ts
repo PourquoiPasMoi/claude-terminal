@@ -1,0 +1,229 @@
+import type { HookEvent, UsageReport } from "./backend";
+import type { Activity, Theme } from "./theme";
+
+const pad = (n: number) => String(n).padStart(2, "0");
+
+export function clock(): string {
+  const now = new Date();
+  return `${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`;
+}
+
+export interface LogEntry {
+  time: string;
+  label: string;
+  detail: string;
+}
+
+export interface FileEntry {
+  path: string;
+  /** Path relative to the project folder, for display. */
+  rel: string;
+  /** Created in this session (as opposed to edited). */
+  fresh: boolean;
+  edits: number;
+  time: string;
+}
+
+/** Which part of a terminal's state changed. */
+export type Change = "activity" | "status" | "stats" | "log" | "files" | "usage";
+
+/**
+ * Everything the operator panel knows about one terminal: what Claude is
+ * doing, counters, the activity log and the files it has touched. Each
+ * terminal has its own; the panel shows the focused one.
+ */
+export class PaneModel {
+  activity: Activity = "offline";
+  status: string;
+  detail = "";
+  prompts = 0;
+  tools = 0;
+  startedAt = 0;
+  log: LogEntry[] = [];
+  files = new Map<string, FileEntry>();
+  transcript: string | null = null;
+  usage: UsageReport | null = null;
+  cwd = "";
+
+  /** Set by whoever displays this model. `pulse` asks for a ring animation. */
+  onChange: (what: Change, pulse?: boolean) => void = () => {};
+
+  private revertAt = 0;
+  private revertTo: { activity: Activity; status: string } | null = null;
+  private pendingFresh = new Set<string>();
+  private outputWindow = 0;
+  private outputChars = 0;
+  private quietWindows = 0;
+
+  constructor(private theme: Theme) {
+    this.status = theme.words.offline;
+  }
+
+  setCwd(cwd: string): void {
+    this.cwd = cwd.replace(/\\/g, "/").replace(/\/$/, "");
+  }
+
+  online(): void {
+    this.startedAt = performance.now();
+    this.prompts = 0;
+    this.tools = 0;
+    this.transcript = null;
+    this.usage = null;
+    this.files.clear();
+    this.onChange("stats");
+    this.onChange("files");
+    this.onChange("usage");
+    this.set("idle", this.theme.words.idle, "", true);
+    this.addLog("LINK", "session opened");
+  }
+
+  offline(): void {
+    this.startedAt = 0;
+    this.set("offline", this.theme.words.offline, "", false);
+    this.addLog("LINK", "session closed");
+  }
+
+  get busy(): boolean {
+    return this.activity !== "offline" && this.activity !== "idle" && this.activity !== "typing";
+  }
+
+  /** You pressed a key in this terminal. */
+  keystroke(): void {
+    if (this.activity === "idle" || this.activity === "typing") {
+      if (this.activity === "idle") this.set("typing", this.theme.words.typing, "", false);
+      this.revertTo = { activity: "idle", status: this.theme.words.idle };
+      this.revertAt = performance.now() + 900;
+    }
+  }
+
+  /**
+   * Claude printed `chars` visible characters. There is no hook for "the
+   * reply is being written", so this is a guess from how fast text arrives:
+   * a spinner trickles, a streaming reply pours.
+   */
+  output(chars: number): void {
+    if (this.activity !== "thinking" && this.activity !== "writing") return;
+    this.outputChars += chars;
+  }
+
+  handle(event: HookEvent): void {
+    const words = this.theme.words;
+    const detail = this.tidy(event.detail ?? "");
+    this.revertAt = 0;
+    if (event.transcript && event.transcript !== this.transcript) {
+      this.transcript = event.transcript;
+    }
+
+    switch (event.event) {
+      case "UserPromptSubmit":
+        this.prompts++;
+        this.onChange("stats");
+        this.set("thinking", words.thinking, "", true);
+        this.addLog("PROMPT", "received");
+        break;
+      case "PreToolUse": {
+        const tool = event.tool ?? "";
+        const short = tool.startsWith("mcp__") ? (tool.split("__").pop() ?? tool) : tool;
+        const known = this.theme.tools[tool];
+        const fallback = this.theme.tools["*"];
+        const word = known ? known.word : `${fallback.word} ${short.toUpperCase()}`;
+        this.tools++;
+        this.onChange("stats");
+        if (event.file && event.fresh) this.pendingFresh.add(event.file);
+        this.set((known ?? fallback).activity, word, detail, true);
+        this.addLog(word, detail);
+        break;
+      }
+      case "PostToolUse":
+        if (event.file) this.touch(event.file);
+        this.set("thinking", words.thinking, "", false);
+        break;
+      case "PostToolUseFailure":
+        if (event.file) this.pendingFresh.delete(event.file);
+        this.set("thinking", words.thinking, "", false);
+        this.addLog("FAILED", event.tool ?? "");
+        break;
+      case "PermissionRequest":
+      case "Notification":
+        // Permission prompts and "waiting for your input" reminders.
+        this.set("waiting", words.waiting, detail, true);
+        this.addLog(words.waiting, detail);
+        break;
+      case "PreCompact":
+        this.set("thinking", words.compacting, "", true);
+        this.addLog("MEMORY", "compacting");
+        break;
+      case "Stop":
+        this.set("idle", words.done, "", true);
+        this.addLog(words.done, "");
+        this.revertTo = { activity: "idle", status: words.idle };
+        this.revertAt = performance.now() + 2600;
+        break;
+      // SessionEnd is ignored on purpose: it also fires on /clear, and the
+      // process exit already tells us when the session is really over.
+    }
+  }
+
+  /** Called on every animation frame, for every terminal. */
+  tick(now: number): void {
+    if (this.revertAt && now > this.revertAt && this.revertTo) {
+      this.revertAt = 0;
+      this.set(this.revertTo.activity, this.revertTo.status, "", false);
+    }
+
+    // Reply detection: look at the text rate in 400 ms windows.
+    if (now - this.outputWindow >= 400) {
+      const chars = this.outputChars;
+      this.outputChars = 0;
+      this.outputWindow = now;
+      if (this.activity === "thinking" && chars >= 130) {
+        this.quietWindows = 0;
+        this.set("writing", this.theme.words.writing, "", false);
+      } else if (this.activity === "writing") {
+        this.quietWindows = chars >= 60 ? 0 : this.quietWindows + 1;
+        if (this.quietWindows >= 3) this.set("thinking", this.theme.words.thinking, "", false);
+      }
+    }
+  }
+
+  private set(activity: Activity, status: string, detail: string, pulse: boolean): void {
+    const changedActivity = activity !== this.activity;
+    const changedStatus = status !== this.status || detail !== this.detail;
+    this.activity = activity;
+    this.status = status;
+    this.detail = detail;
+    if (changedActivity || pulse) this.onChange("activity", pulse);
+    if (changedStatus) this.onChange("status");
+  }
+
+  private touch(path: string): void {
+    const key = path.replace(/\\/g, "/");
+    const existing = this.files.get(key);
+    const fresh = this.pendingFresh.delete(path) || (existing?.fresh ?? false);
+    // Re-insert so the most recently touched file is last in the map.
+    this.files.delete(key);
+    this.files.set(key, {
+      path,
+      rel: this.tidy(path),
+      fresh,
+      edits: (existing?.edits ?? 0) + 1,
+      time: clock(),
+    });
+    this.onChange("files");
+  }
+
+  /** Make paths relative to the project folder. */
+  private tidy(value: string): string {
+    const text = value.replace(/\\/g, "/");
+    if (this.cwd && text.toLowerCase().startsWith(this.cwd.toLowerCase() + "/")) {
+      return text.slice(this.cwd.length + 1);
+    }
+    return text;
+  }
+
+  private addLog(label: string, detail: string): void {
+    this.log.unshift({ time: clock(), label, detail });
+    if (this.log.length > 60) this.log.length = 60;
+    this.onChange("log");
+  }
+}
