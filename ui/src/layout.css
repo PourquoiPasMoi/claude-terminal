@@ -1485,13 +1485,18 @@ body.side-on #side {
   letter-spacing: 0.16em;
   color: var(--dim);
 }
-.ctx-menu button.checked::before {
-  content: "B8";
-  position: absolute;
-  left: 4px;
-}
-.ctx-menu button {
+/* Menus with a current choice leave room on the left for its marker. */
+.ctx-menu.has-checks button {
   position: relative;
+  padding-left: 24px;
+}
+.ctx-menu.has-checks .ctx-heading {
+  padding-left: 24px;
+}
+.ctx-menu button.checked::before {
+  content: "▸";
+  position: absolute;
+  left: 10px;
 }
 .ctx-menu button.checked {
   color: var(--bright);
@@ -1519,8 +1524,68 @@ body.side-on #side {
   background: rgba(53, 240, 112, 0.1);
 }
 .pane-pick::after {
-  content: "BE";
+  content: "▾";
   color: var(--dim);
+}
+
+/* ---- working mascot ------------------------------------------------------ */
+.mascot {
+  fill: var(--fg);
+  filter: drop-shadow(0 0 3px var(--fg));
+}
+.mascot-lid {
+  fill: transparent;
+  animation: mascot-blink 3.2s steps(1) infinite;
+}
+.mascot-leg.a {
+  animation: mascot-step 0.36s steps(1) infinite;
+}
+.mascot-leg.b {
+  animation: mascot-step 0.36s steps(1) infinite;
+  animation-delay: -0.18s;
+}
+.mascot-body {
+  animation: mascot-step 0.72s steps(1) infinite;
+}
+@keyframes mascot-step {
+  0% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(1px);
+  }
+}
+@keyframes mascot-blink {
+  0%,
+  94% {
+    fill: transparent;
+  }
+  95% {
+    fill: var(--fg);
+  }
+}
+/* In the sessions list, instead of the dot, while Claude works. */
+.sess svg.mascot {
+  flex: none;
+  width: 13px;
+  height: 7px;
+  overflow: visible;
+}
+/* In a terminal header, instead of the blinking dot. */
+.pane-mascot {
+  display: none;
+  flex: none;
+  align-self: center;
+  width: 15px;
+  height: 8px;
+  margin: 0 6px 0 8px;
+  overflow: visible;
+}
+.pane.working .pane-mascot {
+  display: block;
+}
+.pane.working .dot {
+  display: none;
 }
 .work-head button.work-follow {
   color: var(--bg);

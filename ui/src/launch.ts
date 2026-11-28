@@ -46,12 +46,17 @@ export function launchEffort(): string {
   return load("launchEffort");
 }
 
-export function setLaunch(key: "launchModel" | "launchMode" | "launchEffort" | "launchFocus", value: string): void {
+export function setLaunch(key: "launchModel" | "launchMode" | "launchEffort" | "launchFocus" | "launchLatest", value: string): void {
   try {
     localStorage.setItem(key, value);
   } catch {
     /* not persisted */
   }
+}
+
+/** Reopen the latest conversation when the app starts (on by default). */
+export function launchLatest(): boolean {
+  return load("launchLatest") !== "0";
 }
 
 /** Focus view for new sessions (on unless turned off in Settings). */

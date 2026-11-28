@@ -59,8 +59,8 @@ export class Workspace {
   }
 
   /** Open the first terminal. */
-  open(cwd: string): Pane {
-    const leaf = this.create(cwd);
+  open(cwd: string, resume: string | null = null): Pane {
+    const leaf = this.create(cwd, resume);
 
     this.container.append(leaf.pane.el);
     this.focus(leaf.pane);

@@ -83,6 +83,31 @@ export class PaneModel {
     this.addLog("LINK", "session closed");
   }
 
+  /**
+   * Fill in what an old conversation already did (prompts, tools, the log
+   * and files touched) after it is reopened, so the panel does not start
+   * from zero. `transcript` is its .jsonl file, used for the cost figures.
+   */
+  restore(transcript: string, history: { prompts: number; tools: number; log: LogEntry[]; files: FileEntry[] }): void {
+    this.transcript ??= transcript;
+    this.prompts += history.prompts;
+    this.tools += history.tools;
+    for (const file of history.files) {
+      const key = file.path.replace(/\\/g, "/");
+      if (!this.files.has(key)) this.files.set(key, file);
+    }
+    // Older entries go below what this session has logged so far.
+    this.log = [...this.log, ...history.log].slice(0, 60);
+    this.onChange("stats");
+    this.onChange("files");
+    this.onChange("log");
+  }
+
+  /** Claude is working (thinking, writing, using a tool), not waiting on you. */
+  get working(): boolean {
+    return this.busy && this.activity !== "waiting";
+  }
+
   get busy(): boolean {
     return this.activity !== "offline" && this.activity !== "idle" && this.activity !== "typing";
   }

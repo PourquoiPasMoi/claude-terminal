@@ -60,6 +60,9 @@ function open(entries: MenuEntry[], px: number, py: number, from: HTMLElement | 
   const menu = document.createElement("div");
   menu.className = "ctx-menu";
   menu.setAttribute("role", "menu");
+  if (entries.some((e) => typeof e === "object" && "label" in e && e.checked !== undefined)) {
+    menu.classList.add("has-checks");
+  }
 
   for (const entry of entries) {
     if (entry === "-") {

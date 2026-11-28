@@ -1,4 +1,5 @@
 import type { Backend, SessionInfo } from "./backend";
+import { mascot } from "./mascot";
 import { showMenu } from "./menu";
 import type { Pane } from "./pane";
 
@@ -180,7 +181,7 @@ export class Sidebar {
         for (const pane of here) {
           const id = pane.conversation;
           if (!pane.isRunning || (id && sessions?.some((s) => s.id === id))) continue;
-          const entry = this.entry("New session", "live", true, pane === active, false);
+          const entry = this.entry("New session", "live", true, pane === active, false, pane.model.working);
           entry.firstElementChild!.addEventListener("click", () => this.host.focus(pane));
           entry.addEventListener("contextmenu", (event) =>
             showMenu(event, [{ label: "Go to terminal", action: () => this.host.focus(pane) }]),
@@ -198,6 +199,7 @@ export class Sidebar {
             Boolean(pane),
             Boolean(pane && pane === active),
             shown === session.id,
+            Boolean(pane?.model.working),
           );
           const b = entry.firstElementChild as HTMLElement;
           b.title =
@@ -268,10 +270,18 @@ export class Sidebar {
     this.list.scrollTop = scroll;
   }
 
-  private entry(title: string, side: string, live: boolean, active: boolean, shown: boolean): HTMLElement {
+  private entry(
+    title: string,
+    side: string,
+    live: boolean,
+    active: boolean,
+    shown: boolean,
+    working = false,
+  ): HTMLElement {
     const li = document.createElement("li");
     const b = button(`sess${live ? " live" : ""}${active ? " active" : ""}${shown ? " shown" : ""}`);
-    const dot = document.createElement("i");
+    // A walking Claude while it works, otherwise a dot.
+    const dot = working ? mascot() : document.createElement("i");
     const name = document.createElement("b");
     name.textContent = title;
     const meta = document.createElement("span");

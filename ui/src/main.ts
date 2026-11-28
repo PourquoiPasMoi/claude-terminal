@@ -2,6 +2,7 @@ import { loadBackend } from "./backend";
 import { playBoot } from "./boot";
 import { Entity } from "./entity";
 import { Hud } from "./hud";
+import { launchLatest } from "./launch";
 import { showMenu } from "./menu";
 import type { Pane } from "./pane";
 import { Rain } from "./rain";
@@ -50,7 +51,7 @@ async function main(): Promise<void> {
     cwd: () => workspace.active.cwd,
   });
   const hud = new Hud(theme, backend, (file) => void viewer.open(file));
-  const wasOffline = new WeakMap<Pane, boolean>();
+  const wasOffline = new WeakMap<Pane, string>();
 
   /** The rain follows the busiest terminal; the operator follows the focused one. */
   function updateRain(): void {
@@ -70,9 +71,10 @@ async function main(): Promise<void> {
         pane.showActivity();
         updateRain();
         // Starting or ending a session changes what the sidebar marks as live.
-        const offline = pane.model.activity === "offline";
-        if (wasOffline.get(pane) !== offline) {
-          wasOffline.set(pane, offline);
+        // So does Claude starting or stopping work (the walking icon).
+        const state = pane.model.activity === "offline" ? "offline" : pane.model.working ? "working" : "on";
+        if (wasOffline.get(pane) !== state) {
+          wasOffline.set(pane, state);
           sidebar.render();
         }
         if (pane === workspace.active) {
@@ -245,7 +247,17 @@ async function main(): Promise<void> {
   requestAnimationFrame(loop);
 
   // --- go -----------------------------------------------------------------
-  const first = workspace.open(cwd);
+  // Reopen the most recent conversation in this folder instead of starting
+  // an empty one (unless turned off in Settings).
+  let latest: string | null = null;
+  if (launchLatest()) {
+    try {
+      latest = (await backend.listSessions(cwd))[0]?.id ?? null;
+    } catch {
+      /* start fresh */
+    }
+  }
+  const first = workspace.open(cwd, latest);
   void first.start();
   await playBoot(theme, cwd);
   first.fit();

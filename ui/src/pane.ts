@@ -1,7 +1,8 @@
 import type { Backend, HookEvent } from "./backend";
 import { EFFORTS, launchArgs, launchEffort, launchFocus, launchModel, MODELS, modelLabel } from "./launch";
+import { mascot } from "./mascot";
 import { closeMenu, menuOpenFrom, showMenuBelow } from "./menu";
-import { PaneModel } from "./model";
+import { type FileEntry, type LogEntry, PaneModel } from "./model";
 import { createTerminal, type Shortcut, type TermView } from "./term";
 import type { Theme } from "./theme";
 import { WorkPanel } from "./work";
@@ -105,7 +106,7 @@ export class Pane {
     cwdButton.addEventListener("click", () => void this.chooseFolder());
     const spacer = document.createElement("span");
     spacer.className = "spacer";
-    head.append(dot, cwdButton, spacer);
+    head.append(mascot("pane-mascot"), dot, cwdButton, spacer);
 
     this.pickButton = document.createElement("button");
     this.pickButton.type = "button";
@@ -229,6 +230,7 @@ export class Pane {
   /** Mirror the model's activity on the header dot. */
   showActivity(): void {
     this.el.dataset.activity = this.model.activity;
+    this.el.classList.toggle("working", this.model.working);
   }
 
   /** Show or hide the work panel under this terminal. */
@@ -401,6 +403,7 @@ Thinking effort: ${effort}
       this.resume = null;
       this.resumed = resume;
       this.model.online();
+      if (resume) await this.restoreHistory(resume);
       void this.refreshUsage(true);
       window.clearInterval(this.usageTimer);
       this.usageTimer = window.setInterval(() => void this.refreshUsage(false), 30_000);
@@ -435,6 +438,53 @@ Thinking effort: ${effort}
     if (event.event === "UserPromptSubmit") this.clearImages();
     if (event.event === "Stop" || event.event === "PostToolUse") {
       void this.refreshUsage(event.event === "Stop");
+    }
+  }
+
+  /** Bring back the counters, log and files of a reopened conversation. */
+  private async restoreHistory(id: string): Promise<void> {
+    const { backend, theme } = this.host;
+    try {
+      const session = (await backend.listSessions(this.cwd)).find((s) => s.id === id);
+      if (!session) return;
+      const { turns } = await backend.readSession(session.path);
+      const time = (iso: string) => {
+        const d = new Date(iso);
+        return Number.isNaN(d.getTime()) ? "" : d.toLocaleTimeString([], { hour12: false });
+      };
+      const log: LogEntry[] = [];
+      const files = new Map<string, FileEntry>();
+      let prompts = 0;
+      let tools = 0;
+      for (const turn of turns) {
+        if (turn.role === "user") {
+          prompts++;
+          log.unshift({ time: time(turn.time), label: "PROMPT", detail: "received" });
+        } else if (turn.role === "tool") {
+          tools++;
+          // "Edit  C:\path\file.ts": the tool, two spaces, then what it worked on.
+          const at = turn.text.indexOf("  ");
+          const tool = at < 0 ? turn.text : turn.text.slice(0, at);
+          const detail = at < 0 ? "" : turn.text.slice(at + 2);
+          const word = theme.tools[tool]?.word ?? `${theme.tools["*"].word} ${tool.toUpperCase()}`;
+          log.unshift({ time: time(turn.time), label: word, detail: this.model.relative(detail) });
+          if (/^(Write|Edit|MultiEdit|NotebookEdit)$/.test(tool) && detail) {
+            const key = detail.replace(/\\/g, "/");
+            const seen = files.get(key);
+            files.delete(key);
+            files.set(key, {
+              path: detail,
+              rel: this.model.relative(detail),
+              fresh: seen ? seen.fresh : tool === "Write",
+              edits: (seen?.edits ?? 0) + 1,
+              time: time(turn.time),
+            });
+          }
+        }
+      }
+      this.model.restore(session.path, { prompts, tools, log: log.slice(0, 60), files: [...files.values()] });
+    } catch (err) {
+      console.error("restore history", err);
     }
   }
 
