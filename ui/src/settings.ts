@@ -63,6 +63,8 @@ export class Settings {
 
   private update: UpdateInfo | null = null;
   private busy = false;
+  /** When GitHub was last asked, so an old answer is not shown as current. */
+  private checkedAt = 0;
 
   constructor(
     private backend: Backend,
@@ -103,10 +105,10 @@ export class Settings {
 
     void backend.appVersion().then((v) => (this.versionEl.textContent = v === "demo" ? "demo" : `v${v}`));
 
-    // Look for an update a few seconds after start, then every 6 hours.
+    // Look for an update a few seconds after start, then every hour.
     if (!backend.demo) {
       window.setTimeout(() => this.autoCheck(), 5000);
-      window.setInterval(() => this.autoCheck(), 6 * 3600 * 1000);
+      window.setInterval(() => this.autoCheck(), 3600 * 1000);
     }
   }
 
@@ -119,7 +121,8 @@ export class Settings {
     this.openButton.setAttribute("aria-pressed", "true");
     this.cmdStatus.textContent = "";
     void this.loadCustom();
-    if (!this.update && !this.busy && !this.statusEl.textContent) void this.check(false);
+    // Ask again unless the last answer is under a minute old.
+    if (!this.busy && Date.now() - this.checkedAt > 60_000) void this.check(false);
   }
 
   // ---- new sessions ----------------------------------------------------
@@ -273,6 +276,7 @@ export class Settings {
     this.status("Checking for updates…");
     try {
       this.update = await this.backend.checkUpdate();
+      this.checkedAt = Date.now();
       this.show();
     } catch (err) {
       // Silent background checks only report problems when the page is open.
