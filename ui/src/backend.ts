@@ -58,9 +58,29 @@ export interface UsageReport {
   contextTokens: number;
   contextLimit: number;
   model: string;
+  /** Thinking effort of the last turn, "" when not recorded. */
+  effort: string;
   session: Totals;
   project: Totals;
   sessions: number;
+}
+
+export interface PlanLimit {
+  label: string;
+  /** Percent used, 0-100. */
+  used: number;
+  resetsAt: string | null;
+  warn: boolean;
+}
+
+export interface PlanUsage {
+  plan: string | null;
+  limits: PlanLimit[];
+}
+
+export interface ContextInfo {
+  memory: { path: string; bytes: number }[];
+  mcp: { name: string; scope: string }[];
 }
 
 export interface FileView {
@@ -141,6 +161,10 @@ export interface Backend {
   saveImage(bytes: Uint8Array, extension: string): Promise<string>;
   /** The user's own slash commands and skills (project ones first). */
   listCommands(cwd: string): Promise<CommandInfo[]>;
+  /** 5-hour and weekly limits of the Claude plan Claude Code is signed in with. */
+  planUsage(): Promise<PlanUsage>;
+  /** Memory files and MCP servers loaded for a project folder. */
+  contextInfo(cwd: string): Promise<ContextInfo>;
   appVersion(): Promise<string>;
   /** A newer release, or null when up to date. */
   checkUpdate(): Promise<UpdateInfo | null>;

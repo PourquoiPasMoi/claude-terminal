@@ -1,3 +1,4 @@
+mod account;
 mod commands;
 mod files;
 mod hooks;
@@ -69,6 +70,8 @@ pub fn run() {
             sessions::list_sessions,
             sessions::read_session,
             sessions::delete_session,
+            account::plan_usage,
+            account::context_info,
             updater::app_version,
             updater::update_check,
             updater::update_install,

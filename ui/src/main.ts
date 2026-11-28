@@ -2,7 +2,7 @@ import { loadBackend } from "./backend";
 import { playBoot } from "./boot";
 import { Entity } from "./entity";
 import { Hud } from "./hud";
-import { launchLatest } from "./launch";
+import { inUse, launchLatest, power } from "./launch";
 import { showMenu } from "./menu";
 import type { Pane } from "./pane";
 import { Rain } from "./rain";
@@ -65,6 +65,13 @@ async function main(): Promise<void> {
     rain.set(speed, alert ? theme.colors.alert : theme.colors.bright);
   }
 
+  /** The operator figure grows with the model the focused terminal uses. */
+  function updatePower(pane: Pane): void {
+    const m = pane.model;
+    const now = inUse(m.pick, m.usage ? { model: m.usage.model, effort: m.usage.effort } : null);
+    entity.setPower(power(now.model, now.effort === "AUTO" ? "" : now.effort));
+  }
+
   function watch(pane: Pane): void {
     pane.model.onChange = (what, pulse) => {
       if (what === "activity") {
@@ -82,6 +89,7 @@ async function main(): Promise<void> {
           if (pulse) entity.pulse();
         }
       }
+      if (what === "usage" && pane === workspace.active) updatePower(pane);
       if (what === "files" && viewer.path) {
         // Reload the open preview if Claude just edited that file again.
         const file = [...pane.model.files.values()].find((f) => f.path === viewer.path);
@@ -121,6 +129,7 @@ async function main(): Promise<void> {
     (pane) => {
       hud.bind(pane.model);
       entity.setActivity(pane.model.activity);
+      updatePower(pane);
       sidebar.render();
     },
     () => {
@@ -223,6 +232,48 @@ async function main(): Promise<void> {
   toggle(el("btn-mono"), "mono", "mono", true);
   toggle(el("btn-hud"), "hud", "hud-on", true);
   toggle(el("btn-side"), "side", "side-on", true);
+
+  // --- resizable side panels ----------------------------------------------
+  const resizable = (divider: HTMLElement, panel: HTMLElement, key: string, edge: "left" | "right", min: number, max: number) => {
+    const apply = (width: number) => {
+      const w = Math.round(Math.min(max, Math.max(min, width)));
+      panel.style.width = `${w}px`;
+      return w;
+    };
+    const stored = Number(load(key));
+    if (stored) apply(stored);
+    divider.addEventListener("pointerdown", (event) => {
+      event.preventDefault();
+      divider.setPointerCapture(event.pointerId);
+      document.body.classList.add("dragging", "dragging-x");
+      const startX = event.clientX;
+      const startW = panel.getBoundingClientRect().width;
+      let width = startW;
+      const move = (e: PointerEvent) => {
+        const dx = e.clientX - startX;
+        width = apply(edge === "left" ? startW + dx : startW - dx);
+      };
+      const up = () => {
+        document.body.classList.remove("dragging", "dragging-x");
+        divider.removeEventListener("pointermove", move);
+        divider.removeEventListener("pointerup", up);
+        divider.removeEventListener("pointercancel", up);
+        save(key, String(width));
+        for (const pane of workspace.panes) pane.fit();
+      };
+      divider.addEventListener("pointermove", move);
+      divider.addEventListener("pointerup", up);
+      divider.addEventListener("pointercancel", up);
+    });
+    // Double-click puts the default width back.
+    divider.addEventListener("dblclick", () => {
+      panel.style.width = "";
+      save(key, "");
+      for (const pane of workspace.panes) pane.fit();
+    });
+  };
+  resizable(el("side-divider"), el("side"), "sideWidth", "left", 180, 520);
+  resizable(el("hud-divider"), el("hud"), "hudWidth", "right", 240, 560);
 
   el("win-min").addEventListener("click", () => backend.minimize());
   el("win-max").addEventListener("click", () => backend.toggleMaximize());

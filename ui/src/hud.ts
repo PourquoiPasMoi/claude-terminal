@@ -1,4 +1,5 @@
-import type { Backend, DirEntry } from "./backend";
+import type { Backend, CommandInfo, ContextInfo, DirEntry, PlanUsage } from "./backend";
+import { inUse } from "./launch";
 import type { Change, FileEntry, PaneModel } from "./model";
 import type { Theme } from "./theme";
 
@@ -20,6 +21,18 @@ function money(n: number): string {
   return n >= 100 ? `$${n.toFixed(0)}` : `$${n.toFixed(2)}`;
 }
 
+/** "in 2h 10m", or a weekday and time when it is further away. */
+function resetText(iso: string): string {
+  const at = new Date(iso);
+  const ms = at.getTime() - Date.now();
+  if (Number.isNaN(ms)) return "";
+  if (ms <= 0) return "now";
+  const mins = Math.round(ms / 60000);
+  if (mins < 60) return `in ${mins}m`;
+  if (mins < 24 * 60) return `in ${Math.floor(mins / 60)}h ${mins % 60}m`;
+  return at.toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" });
+}
+
 /** Context-window sizes the gauge can be measured against. 0 = from the model. */
 const LIMITS = [0, 200_000, 1_000_000];
 
@@ -32,7 +45,7 @@ export class Hud {
   private shown = 0;
   private typed = "";
   private frame = 0;
-  private tab: "log" | "files" = "log";
+  private tab: "log" | "files" | "ctx" = "log";
   private limitChoice = 0;
 
   // Project file tree for the FILES tab: listings by folder key, folders
@@ -56,6 +69,18 @@ export class Hud {
   private ctxRow = el("ctx");
   private costSession = el("cost-session");
   private costProject = el("cost-project");
+  private tabCtx = el("tab-ctx");
+  private limitsEl = el("limits");
+  private powerModel = el("power-model");
+  private powerEffort = el("power-effort");
+
+  /** Plan limits, refreshed every few minutes and after each reply. */
+  private plan: PlanUsage | { error: string } | null = null;
+  private planAt = 0;
+  private planBusy = false;
+  /** What is loaded into context for the project on screen. */
+  private ctxInfo: { cwd: string; info: ContextInfo; skills: CommandInfo[] } | null = null;
+  private ctxBusy = "";
 
   constructor(
     private theme: Theme,
@@ -64,6 +89,11 @@ export class Hud {
   ) {
     this.tabLog.addEventListener("click", () => this.setTab("log"));
     this.tabFiles.addEventListener("click", () => this.setTab("files"));
+    this.tabCtx.addEventListener("click", () => this.setTab("ctx"));
+    {
+      window.setTimeout(() => void this.loadPlan(true), 1500);
+      window.setInterval(() => void this.loadPlan(false), 60_000);
+    }
 
     try {
       this.limitChoice = Number(localStorage.getItem("ctxLimit")) || 0;
@@ -94,10 +124,12 @@ export class Hud {
     if (model === this.model) this.render(what);
   }
 
-  private setTab(tab: "log" | "files"): void {
+  private setTab(tab: "log" | "files" | "ctx"): void {
     this.tab = tab;
     this.tabLog.setAttribute("aria-selected", String(tab === "log"));
     this.tabFiles.setAttribute("aria-selected", String(tab === "files"));
+    this.tabCtx.setAttribute("aria-selected", String(tab === "ctx"));
+    if (tab === "ctx") void this.loadContext(true);
     this.renderList();
     if (tab === "files") this.reloadTree(0);
   }
@@ -130,7 +162,6 @@ export class Hud {
         if (this.tab === "log") this.renderList();
         break;
       case "files":
-        this.tabFiles.textContent = `FILES ${model.files.size || ""}`.trim();
         // Claude created or edited something: the folder listings may be stale.
         if (model.files.size) this.reloadTree(400);
         if (this.tab === "files") this.renderList();
@@ -142,6 +173,10 @@ export class Hud {
   }
 
   private renderUsage(): void {
+    this.renderPower();
+    if (this.tab === "ctx") this.renderList();
+    // A reply just landed: limits moved too (at most once a minute).
+    void this.loadPlan(false);
     const usage = this.model?.usage;
     if (!usage) {
       this.ctxFill.style.width = "0%";
@@ -182,7 +217,9 @@ export class Hud {
     if (!model) return;
     const items: HTMLElement[] = [];
 
-    if (this.tab === "log") {
+    if (this.tab === "ctx") {
+      items.push(...this.renderContext(model));
+    } else if (this.tab === "log") {
       for (const entry of model.log) {
         const item = document.createElement("li");
         const time = document.createElement("time");
@@ -196,28 +233,7 @@ export class Hud {
         items.push(item);
       }
     } else {
-      // Files Claude touched in this session, then the whole project folder.
-      const files = [...model.files.values()].reverse();
-      if (files.length) items.push(this.heading("CHANGED"));
-      for (const file of files) {
-        const item = document.createElement("li");
-        const button = document.createElement("button");
-        button.type = "button";
-        button.className = "file";
-        button.title = `${file.path}\nClick to view`;
-        const tag = document.createElement("i");
-        tag.textContent = file.fresh ? "NEW" : "EDIT";
-        if (file.fresh) tag.className = "new";
-        const name = document.createElement("b");
-        name.textContent = file.rel.split("/").pop() ?? file.rel;
-        const where = document.createElement("span");
-        const folder = file.rel.split("/").slice(0, -1).join("/");
-        where.textContent = `${folder || "."}${file.edits > 1 ? `  x${file.edits}` : ""}`;
-        button.append(tag, name, where);
-        button.addEventListener("click", () => this.onOpenFile(file));
-        item.append(button);
-        items.push(item);
-      }
+      // The project folder as a tree.
       items.push(...this.renderTree(model));
     }
     const scroll = this.listEl.scrollTop;
@@ -241,6 +257,198 @@ export class Hud {
       item.append(button);
     }
     return item;
+  }
+
+  // ---- model and effort in use ---------------------------------------------
+
+  private renderPower(): void {
+    const model = this.model;
+    if (!model) return;
+    const used = model.usage ? { model: model.usage.model, effort: model.usage.effort } : null;
+    const now = inUse(model.pick, used);
+    this.powerModel.textContent = now.model + (now.autoModel ? "  AUTO" : "");
+    this.powerEffort.textContent = now.effort + (now.autoEffort && now.effort !== "AUTO" ? "  AUTO" : "");
+    this.powerModel.title = now.autoModel ? "Picked by Claude Code (model set to Default)" : "Picked by you";
+    this.powerEffort.title = now.autoEffort ? "Picked by Claude Code (effort set to Auto)" : "Picked by you";
+  }
+
+  // ---- plan limits ------------------------------------------------------------
+
+  private async loadPlan(force: boolean): Promise<void> {
+    if (this.planBusy || (!force && Date.now() - this.planAt < 60_000)) return;
+    this.planBusy = true;
+    this.planAt = Date.now();
+    try {
+      this.plan = await this.backend.planUsage();
+    } catch (err) {
+      this.plan = { error: String(err) };
+    } finally {
+      this.planBusy = false;
+    }
+    this.renderLimits();
+  }
+
+  private renderLimits(): void {
+    const plan = this.plan;
+    if (!plan) return;
+    if ("error" in plan) {
+      const note = document.createElement("p");
+      note.className = "limits-note";
+      note.textContent = plan.error;
+      this.limitsEl.replaceChildren(note);
+      return;
+    }
+    const head = document.createElement("div");
+    head.className = "limits-head";
+    const title = document.createElement("span");
+    title.textContent = `PLAN LIMITS${plan.plan ? ` · ${plan.plan.toUpperCase()}` : ""}`;
+    head.append(title);
+    const rows = plan.limits.map((limit) => {
+      const row = document.createElement("div");
+      row.className = `limit${limit.warn || limit.used >= 80 ? " warn" : ""}`;
+      const top = document.createElement("div");
+      top.className = "row";
+      const name = document.createElement("span");
+      name.textContent = limit.label;
+      const value = document.createElement("b");
+      value.textContent = `${Math.round(limit.used)}%`;
+      top.append(name, value);
+      const bar = document.createElement("span");
+      bar.className = "bar";
+      const fill = document.createElement("span");
+      fill.style.width = `${Math.min(100, limit.used)}%`;
+      bar.append(fill);
+      const reset = document.createElement("small");
+      reset.textContent = limit.resetsAt ? `resets ${resetText(limit.resetsAt)}` : "";
+      row.append(top, bar, reset);
+      return row;
+    });
+    this.limitsEl.replaceChildren(head, ...rows);
+  }
+
+  // ---- context contents --------------------------------------------------------
+
+  private async loadContext(force: boolean): Promise<void> {
+    const cwd = this.model?.cwd;
+    if (!cwd || this.ctxBusy === cwd) return;
+    if (!force && this.ctxInfo?.cwd === cwd) return;
+    this.ctxBusy = cwd;
+    try {
+      const [info, commands] = await Promise.all([this.backend.contextInfo(cwd), this.backend.listCommands(cwd)]);
+      this.ctxInfo = { cwd, info, skills: commands };
+    } catch (err) {
+      console.error("context info", err);
+    } finally {
+      this.ctxBusy = "";
+    }
+    if (this.tab === "ctx") this.renderList();
+  }
+
+  private renderContext(model: PaneModel): HTMLElement[] {
+    const items: HTMLElement[] = [];
+    const usage = model.usage;
+    const limit = this.limitChoice || usage?.contextLimit || 0;
+    const used = usage?.contextTokens ?? 0;
+    const info = this.ctxInfo?.cwd === model.cwd ? this.ctxInfo : null;
+    if (!info) void this.loadContext(false);
+
+    // Rough sizes: about 4 characters per token.
+    const memory = info ? Math.round(info.info.memory.reduce((n, f) => n + f.bytes, 0) / 4) : 0;
+    const skills = info
+      ? Math.round(info.skills.reduce((n, c) => n + c.name.length + c.description.length + 12, 0) / 4)
+      : 0;
+    const rest = Math.max(0, used - memory - skills);
+    const free = Math.max(0, limit - used);
+
+    items.push(this.heading(limit && used ? `CONTEXT  ${Math.round((used / limit) * 100)}%` : "CONTEXT"));
+    const bar = document.createElement("li");
+    bar.className = "ctx-stack";
+    const parts: [string, number][] = [
+      ["conv", rest],
+      ["mem", memory],
+      ["skill", skills],
+    ];
+    for (const [cls, n] of parts) {
+      const seg = document.createElement("span");
+      seg.className = cls;
+      seg.style.width = limit ? `${(n / limit) * 100}%` : "0";
+      bar.append(seg);
+    }
+    items.push(bar);
+
+    const row = (cls: string, label: string, value: string, hint = "") => {
+      const li = document.createElement("li");
+      li.className = "ctx-row";
+      const dot = document.createElement("i");
+      dot.className = cls;
+      const name = document.createElement("span");
+      name.textContent = label;
+      const v = document.createElement("b");
+      v.textContent = value;
+      li.append(dot, name, v);
+      if (hint) li.title = hint;
+      items.push(li);
+    };
+    const share = (n: number) => (limit ? `${tokens(n)}  ${((n / limit) * 100).toFixed(1)}%` : tokens(n));
+    if (!used) {
+      items.push(this.treeNote("Sizes show after Claude's first reply.", 0));
+    } else {
+      row("conv", "Conversation + system", share(rest), "Messages, tool results, Claude's system prompt and tools");
+      row("mem", "Memory files", `≈ ${share(memory)}`, "CLAUDE.md files, estimated from their size");
+      row("skill", "Skills", `≈ ${share(skills)}`, "Names and descriptions of skills and commands Claude can see");
+      row("free", "Free space", share(free));
+    }
+
+    if (info) {
+      items.push(this.heading(`MEMORY FILES  ${info.info.memory.length}`));
+      if (!info.info.memory.length) items.push(this.treeNote("No CLAUDE.md files.", 0));
+      for (const file of info.info.memory) {
+        const li = document.createElement("li");
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "file";
+        button.title = `${file.path}\nClick to view`;
+        const name = document.createElement("b");
+        name.textContent = file.path.replace(/\\/g, "/").split("/").slice(-2).join("/");
+        const size = document.createElement("span");
+        size.textContent = `≈ ${tokens(Math.round(file.bytes / 4))} tokens`;
+        button.append(name, size);
+        button.addEventListener("click", () =>
+          this.onOpenFile({ path: file.path, rel: file.path, fresh: false, edits: 0, time: "" }),
+        );
+        li.append(button);
+        items.push(li);
+      }
+
+      items.push(this.heading(`SKILLS AND COMMANDS  ${info.skills.length}`));
+      if (!info.skills.length) items.push(this.treeNote("None installed.", 0));
+      for (const skill of info.skills) {
+        const li = document.createElement("li");
+        li.className = "ctx-item";
+        const name = document.createElement("b");
+        name.textContent = `/${skill.name}`;
+        const tag = document.createElement("span");
+        tag.textContent = `${skill.kind} · ${skill.scope}`;
+        li.append(name, tag);
+        li.title = skill.description;
+        items.push(li);
+      }
+
+      items.push(this.heading(`MCP SERVERS  ${info.info.mcp.length}`));
+      if (!info.info.mcp.length) items.push(this.treeNote("None set up for this project.", 0));
+      for (const server of info.info.mcp) {
+        const li = document.createElement("li");
+        li.className = "ctx-item";
+        const name = document.createElement("b");
+        name.textContent = server.name;
+        const tag = document.createElement("span");
+        tag.textContent = server.scope;
+        li.append(name, tag);
+        items.push(li);
+      }
+      items.push(this.treeNote("Plugin servers and Claude's own tools are not listed here. Run /context in the terminal for the exact breakdown.", 0));
+    }
+    return items;
   }
 
   // ---- project file tree --------------------------------------------------
@@ -291,12 +499,6 @@ export class Hud {
           button.addEventListener("click", () => this.toggleDir(entry.path));
         } else {
           const file = touched.get(key);
-          if (file) {
-            const tag = document.createElement("em");
-            tag.textContent = file.fresh ? "NEW" : "EDIT";
-            if (file.fresh) tag.className = "new";
-            button.append(tag);
-          }
           button.title = `${entry.path}\nClick to view`;
           button.addEventListener("click", () =>
             this.onOpenFile(

@@ -5,10 +5,12 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import type {
   Backend,
   CommandInfo,
+  ContextInfo,
   Conversation,
   DirEntry,
   FileView,
   HookEvent,
+  PlanUsage,
   SessionInfo,
   UpdateInfo,
   UpdateProgress,
@@ -87,6 +89,14 @@ export function createBackend(): Backend {
 
     readSession(path) {
       return invoke<Conversation>("read_session", { path });
+    },
+
+    planUsage() {
+      return invoke<PlanUsage>("plan_usage");
+    },
+
+    contextInfo(cwd) {
+      return invoke<ContextInfo>("context_info", { cwd });
     },
 
     deleteSession(cwd, id) {

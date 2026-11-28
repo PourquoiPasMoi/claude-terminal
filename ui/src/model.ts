@@ -44,6 +44,8 @@ export class PaneModel {
   transcript: string | null = null;
   usage: UsageReport | null = null;
   cwd = "";
+  /** Model and effort picked for this terminal ("" = Claude's default). */
+  pick = { model: "", effort: "" };
 
   /** Set by whoever displays this model. `pulse` asks for a ring animation. */
   onChange: (what: Change, pulse?: boolean) => void = () => {};

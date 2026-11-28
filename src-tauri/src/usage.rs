@@ -46,6 +46,8 @@ struct FileScan {
     /// Size of the conversation as of the last main-thread reply.
     context: u64,
     model: String,
+    /// Thinking effort of the last main-thread turn ("low" ... "max").
+    effort: String,
 }
 
 #[derive(Default)]
@@ -57,6 +59,7 @@ pub struct UsageReport {
     context_tokens: u64,
     context_limit: u64,
     model: String,
+    effort: String,
     session: Totals,
     project: Totals,
     sessions: usize,
@@ -110,14 +113,25 @@ fn scan_file(path: &Path) -> Option<FileScan> {
     let mut messages: HashMap<String, (String, Value)> = HashMap::new();
     let mut context = 0u64;
     let mut context_model = String::new();
+    let mut effort = String::new();
 
     for line in text.lines() {
-        if !line.contains("\"usage\"") {
+        let has_usage = line.contains("\"usage\"");
+        let has_effort = line.contains("\"effort\":\"");
+        if !has_usage && !has_effort {
             continue;
         }
         let Ok(entry) = serde_json::from_str::<Value>(line) else {
             continue;
         };
+        if has_effort && !entry.get("isSidechain").and_then(Value::as_bool).unwrap_or(false) {
+            if let Some(level) = entry.get("effort").and_then(Value::as_str) {
+                effort = level.to_string();
+            }
+        }
+        if !has_usage {
+            continue;
+        }
         if entry.get("type").and_then(Value::as_str) != Some("assistant") {
             continue;
         }
@@ -194,6 +208,7 @@ fn scan_file(path: &Path) -> Option<FileScan> {
         totals,
         context,
         model: context_model,
+        effort,
     })
 }
 
@@ -247,6 +262,7 @@ pub fn project_usage(
         context_tokens: 0,
         context_limit: 0,
         model: String::new(),
+        effort: String::new(),
         session: Totals::default(),
         project: Totals::default(),
         sessions: 0,
@@ -298,6 +314,7 @@ pub fn project_usage(
             report.context_tokens = scan.context;
             report.context_limit = context_limit(&scan.model);
             report.model = scan.model;
+            report.effort = scan.effort;
         }
     }
     #[cfg(debug_assertions)]

@@ -37,11 +37,14 @@ function savePref(key: string, value: string): void {
   }
 }
 
+// Header buttons: a small drawing plus a word, so they explain themselves.
+// The words hide when the terminal is narrow.
 const ICONS = {
-  work: '<svg viewBox="0 0 12 12"><path d="M1.5 2.5h9v7h-9zM1.5 7h9M3.5 8.2h2"/></svg>',
-  right: '<svg viewBox="0 0 12 12"><path d="M1.5 2.5h9v7h-9zM6 2.5v7"/></svg>',
-  down: '<svg viewBox="0 0 12 12"><path d="M1.5 2.5h9v7h-9zM1.5 6h9"/></svg>',
-  close: '<svg viewBox="0 0 12 12"><path d="M3 3l6 6M9 3l-6 6"/></svg>',
+  work: '<svg viewBox="0 0 14 12"><path d="M1.5 1.5h11v9h-11zM1.5 7h11"/><path class="fill" d="M2.5 8h9v1.5h-9z"/></svg><span>WORK</span>',
+  right:
+    '<svg viewBox="0 0 14 12"><path d="M1.5 1.5h11v9h-11zM7 1.5v9"/><path class="fill" d="M8 2.5h3.5v7H8z"/></svg><span>SPLIT RIGHT</span>',
+  down: '<svg viewBox="0 0 14 12"><path d="M1.5 1.5h11v9h-11zM1.5 6h11"/><path class="fill" d="M2.5 7h9v2.5h-9z"/></svg><span>SPLIT DOWN</span>',
+  close: '<svg viewBox="0 0 14 12"><path d="M4 2.5l6 7M10 2.5l-6 7"/></svg><span>CLOSE</span>',
 };
 
 // Escape sequences and control characters, removed before counting text.
@@ -114,6 +117,7 @@ export class Pane {
     this.pickButton.setAttribute("aria-haspopup", "menu");
     this.pickButton.addEventListener("click", () => this.openPicker());
     head.append(this.pickButton);
+    this.model.pick = { ...this.pick };
     this.drawPick();
 
     const button = (icon: string, label: string, action: () => void) => {
@@ -346,6 +350,8 @@ Thinking effort: ${effort}
   /** Switch the running conversation now; either way it is kept for restarts. */
   private choose(what: "model" | "effort", id: string): void {
     this.pick = { ...this.pick, [what]: id };
+    this.model.pick = { ...this.pick };
+    this.model.onChange("usage");
     this.drawPick();
     if (!this.running) {
       this.focus();

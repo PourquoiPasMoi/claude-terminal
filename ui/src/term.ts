@@ -2,6 +2,7 @@ import { FitAddon } from "@xterm/addon-fit";
 import { WebglAddon } from "@xterm/addon-webgl";
 import { Terminal } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
+import { mascot } from "./mascot";
 import { showMenu } from "./menu";
 import type { Theme } from "./theme";
 
@@ -262,6 +263,50 @@ export function createTerminal(host: HTMLElement, theme: Theme, handlers: TermHa
     },
     true,
   );
+
+  // While Claude works it shows a spinner line like "✻ Zesting… (2m 35s)".
+  // A walking Claude is laid over the spinning star.
+  const walker = document.createElement("div");
+  walker.className = "term-walker";
+  walker.hidden = true;
+  walker.append(mascot());
+  host.append(walker);
+  const SPINNER = /^(\s*)[·✢✳✶✻✽*●](?=\s+\S+…)/;
+  let walkQueued = false;
+  const placeWalker = () => {
+    walkQueued = false;
+    const buf = term.buffer.active;
+    const screen = host.querySelector(".xterm-screen") as HTMLElement | null;
+    let found = -1;
+    let col = 0;
+    for (let row = term.rows - 1; row >= 0; row--) {
+      const line = buf.getLine(buf.viewportY + row)?.translateToString(true) ?? "";
+      const m = SPINNER.exec(line);
+      if (m) {
+        found = row;
+        col = m[1].length;
+        break;
+      }
+    }
+    if (found < 0 || !screen || !term.cols) {
+      walker.hidden = true;
+      return;
+    }
+    const box = screen.getBoundingClientRect();
+    const hostBox = host.getBoundingClientRect();
+    const cw = box.width / term.cols;
+    const ch = box.height / term.rows;
+    walker.style.left = `${box.left - hostBox.left + col * cw - 1}px`;
+    walker.style.top = `${box.top - hostBox.top + found * ch}px`;
+    walker.style.width = `${cw * 2}px`;
+    walker.style.height = `${ch}px`;
+    walker.hidden = false;
+  };
+  term.onRender(() => {
+    if (walkQueued) return;
+    walkQueued = true;
+    requestAnimationFrame(placeWalker);
+  });
 
   let queued = false;
   const fit = () => {

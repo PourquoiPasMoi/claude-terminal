@@ -188,6 +188,7 @@ export function createBackend(): Backend {
         contextTokens: 86_400,
         contextLimit: 1_000_000,
         model: "claude-opus-5-5",
+        effort: "medium",
         session: { ...totals, cost: 0.42 },
         project: { ...totals, cost: 12.8 },
         sessions: 9,
@@ -216,6 +217,23 @@ export function createBackend(): Backend {
         { id: "demo-2", path: "demo-2", title: "Add rate limiting to the API", modified: now - 26 * hour, prompts: 11 },
         { id: "demo-3", path: "demo-3", title: "Write the README", modified: now - 80 * hour, prompts: 2 },
       ];
+    },
+    async planUsage() {
+      const day = 86_400_000;
+      return {
+        plan: "max",
+        limits: [
+          { label: "5-hour limit", used: 26, resetsAt: new Date(Date.now() + 0.1 * day).toISOString(), warn: false },
+          { label: "Weekly · all models", used: 71, resetsAt: new Date(Date.now() + 2 * day).toISOString(), warn: false },
+          { label: "Weekly · Fable", used: 87, resetsAt: new Date(Date.now() + 2 * day).toISOString(), warn: true },
+        ],
+      };
+    },
+    async contextInfo() {
+      return {
+        memory: [{ path: "~/.claude/CLAUDE.md", bytes: 2400 }],
+        mcp: [{ name: "codegraph", scope: "user" }],
+      };
     },
     async deleteSession() {
       /* nothing on disk in the demo */

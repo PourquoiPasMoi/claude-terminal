@@ -1,14 +1,15 @@
 import type { Activity, ActivityStyle, Form, Theme } from "./theme";
 
-const POINTS = 160;
+/** Most glyphs the figure can have; how many it uses depends on the model. */
+const POINTS = 260;
 const GOLDEN = Math.PI * (3 - Math.sqrt(5));
 const frac = (n: number) => n - Math.floor(n);
 
 type Vec = [number, number, number];
 
 /** Where glyph number `i` sits in each shape at time `t` (seconds). */
-function place(form: Form, i: number, t: number): Vec {
-  const s = i / (POINTS - 1);
+function place(form: Form, i: number, t: number, count = POINTS): Vec {
+  const s = Math.min(1, i / (count - 1));
   switch (form) {
     case "sphere": {
       const y = 1 - s * 2;
@@ -80,6 +81,10 @@ export class Entity {
   private kick = 0;
   private rings: { r: number; a: number }[] = [];
   private size = { w: 0, h: 0 };
+  /** How strong the model is, about 1 (Haiku, low effort) to 5 (Fable, max). */
+  private power = 3;
+  private shown = 3;
+  private bolts: { pts: [number, number][]; a: number }[] = [];
 
   constructor(
     canvas: HTMLCanvasElement,
@@ -103,6 +108,14 @@ export class Entity {
   private pick(): string {
     const glyphs = this.theme.rain.glyphs;
     return glyphs[(Math.random() * glyphs.length) | 0];
+  }
+
+  /**
+   * Set the model's strength. Stronger models get more glyphs, faster
+   * motion, a brighter glow, orbiting rings and, at the top, lightning.
+   */
+  setPower(power: number): void {
+    this.power = Math.max(0.5, Math.min(5, power));
   }
 
   setActivity(activity: Activity): void {
@@ -133,6 +146,9 @@ export class Entity {
     this.now.radius += (goal.radius - this.now.radius) * ease;
     this.now.alpha += (goal.alpha - this.now.alpha) * ease;
     this.kick *= 0.86;
+    this.shown += (this.power - this.shown) * 0.04;
+    const power = this.shown;
+    const count = Math.round(Math.min(POINTS, 70 + power * 38));
 
     if (goal.sway) {
       const target = Math.sin(time * goal.spin * 2) * 0.55;
@@ -140,7 +156,7 @@ export class Entity {
       const base = Math.round(this.angle / (Math.PI * 2)) * Math.PI * 2;
       this.angle += (base + target - this.angle) * 0.08;
     } else {
-      this.angle += this.now.spin * dt;
+      this.angle += this.now.spin * (0.55 + power * 0.18) * dt;
     }
 
     const color = goal.alert ? theme.colors.alert : theme.colors.fg;
@@ -156,7 +172,7 @@ export class Entity {
     const glow = ctx.createRadialGradient(cx, cy, 0, cx, cy, base);
     glow.addColorStop(0, color);
     glow.addColorStop(1, "transparent");
-    ctx.globalAlpha = (0.08 + this.kick * 0.5) * this.now.alpha;
+    ctx.globalAlpha = (0.03 + power * 0.025 + this.kick * 0.5) * this.now.alpha;
     ctx.fillStyle = glow;
     ctx.fillRect(0, 0, w, h);
 
@@ -172,9 +188,25 @@ export class Entity {
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
 
+    const project = (v: Vec): [number, number, number] => {
+      const x = v[0] * cosY + v[2] * sinY;
+      const z0 = -v[0] * sinY + v[2] * cosY;
+      const y = v[1] * cosX - z0 * sinX;
+      const z = v[1] * sinX + z0 * cosX;
+      return [cx + x * radius, cy + y * radius, Math.min(1, Math.max(0, (z + 1) / 2))];
+    };
+    const screen: [number, number][] = [];
+
     for (let i = 0; i < POINTS; i++) {
       const p = this.points[i];
-      const to = place(goal.form, i, time);
+      // Glyphs past the model's count gather in the middle, unseen.
+      if (i >= count) {
+        p.pos[0] *= 0.9;
+        p.pos[1] *= 0.9;
+        p.pos[2] *= 0.9;
+        continue;
+      }
+      const to = place(goal.form, i, time, count);
       p.pos[0] += (to[0] - p.pos[0]) * 0.14;
       p.pos[1] += (to[1] - p.pos[1]) * 0.14;
       p.pos[2] += (to[2] - p.pos[2]) * 0.14;
@@ -189,7 +221,51 @@ export class Entity {
       ctx.globalAlpha = (lit ? 1 : 0.14 + 0.86 * depth * depth) * this.now.alpha;
       ctx.fillStyle = lit || depth > 0.9 ? bright : color;
       ctx.fillText(p.glyph, cx + x * radius, cy + y * radius);
+      if (depth > 0.5) screen.push([cx + x * radius, cy + y * radius]);
     }
+
+    // Orbits: one ring of glyphs from Sonnet up, two for Opus, three for Fable.
+    const orbits = Math.max(0, Math.floor(power - 1));
+    for (let k = 0; k < orbits; k++) {
+      const glyphs = 10 + k * 4;
+      const tiltA = 0.9 + k * 0.75;
+      const speed = (0.5 + power * 0.22) * (k % 2 ? -1 : 1);
+      const ring = 1.18 + k * 0.12;
+      for (let j = 0; j < glyphs; j++) {
+        const a = time * speed + (j / glyphs) * Math.PI * 2;
+        const v: Vec = [Math.cos(a) * ring, Math.sin(a) * ring * Math.sin(tiltA), Math.sin(a) * ring * Math.cos(tiltA)];
+        const [sx, sy, depth] = project(v);
+        ctx.globalAlpha = (0.12 + 0.6 * depth) * this.now.alpha * Math.min(1, power - 1 - k);
+        ctx.fillStyle = depth > 0.75 ? bright : color;
+        ctx.fillText(this.points[(j * 7 + k * 13) % count].glyph, sx, sy);
+      }
+    }
+
+    // Lightning between glyphs for the strongest models.
+    if (power > 3.4 && screen.length > 2 && Math.random() < (power - 3.4) * 0.05 * (0.6 + this.now.spin)) {
+      const from = screen[(Math.random() * screen.length) | 0];
+      const to = screen[(Math.random() * screen.length) | 0];
+      const pts: [number, number][] = [from];
+      for (let s = 1; s < 5; s++) {
+        const f = s / 5;
+        pts.push([
+          from[0] + (to[0] - from[0]) * f + (Math.random() - 0.5) * 14,
+          from[1] + (to[1] - from[1]) * f + (Math.random() - 0.5) * 14,
+        ]);
+      }
+      pts.push(to);
+      this.bolts.push({ pts, a: 1 });
+    }
+    ctx.strokeStyle = bright;
+    ctx.lineWidth = 1;
+    for (const bolt of this.bolts) {
+      ctx.globalAlpha = bolt.a * 0.8 * this.now.alpha;
+      ctx.beginPath();
+      bolt.pts.forEach(([x, y], n) => (n ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+      ctx.stroke();
+      bolt.a -= dt * 6;
+    }
+    this.bolts = this.bolts.filter((bolt) => bolt.a > 0);
 
     ctx.strokeStyle = color;
     ctx.lineWidth = 1;
