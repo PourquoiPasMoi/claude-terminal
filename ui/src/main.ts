@@ -214,5 +214,7 @@ async function main(): Promise<void> {
 
 main().catch((err) => {
   console.error(err);
+  // The boot screen covers the page; remove it so the message can be read.
+  document.getElementById("boot")?.remove();
   document.body.append(`Claude Terminal failed to start: ${String(err)}`);
 });

@@ -159,7 +159,6 @@ export class Pane {
     this.el.append(head, body);
     this.applyWorkRatio(Number(loadPref("workRatio", "0.36")) || 0.36);
     this.makeWorkResizable(body, divider);
-    this.toggleWork(loadPref("workPanel", "1") === "1", false);
 
     // Focus follows the mouse press, before the terminal handles it.
     this.el.addEventListener("pointerdown", () => this.host.focus(this), true);
@@ -181,6 +180,9 @@ export class Pane {
       image: (file) => void this.pasteImage(file),
     });
     this.view.term.textarea?.addEventListener("focus", () => this.host.focus(this));
+
+    // Needs the terminal to exist: showing or hiding the panel refits it.
+    this.toggleWork(loadPref("workPanel", "1") === "1", false);
 
     this.showCwd();
   }
