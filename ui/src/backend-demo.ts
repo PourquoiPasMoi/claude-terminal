@@ -316,8 +316,9 @@ export function createBackend(): Backend {
       return "demo";
     },
     async checkUpdate() {
-      return null;
+      return { update: null, newest: "demo", current: "demo" };
     },
+    async openReleases() {},
     async installUpdate() {
       throw new Error("Updates only work in the desktop app.");
     },

@@ -15,7 +15,7 @@ import type {
   PlanUsage,
   SearchHit,
   SessionInfo,
-  UpdateInfo,
+  UpdateCheck,
   UpdateProgress,
   UsageReport,
 } from "./backend";
@@ -160,7 +160,11 @@ export function createBackend(): Backend {
     },
 
     checkUpdate() {
-      return invoke<UpdateInfo | null>("update_check");
+      return invoke<UpdateCheck>("update_check");
+    },
+
+    openReleases() {
+      return invoke<void>("open_releases");
     },
 
     installUpdate(onProgress) {

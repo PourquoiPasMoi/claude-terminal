@@ -67,6 +67,7 @@ export class Settings {
   private customEl = el("set-custom");
 
   private update: UpdateInfo | null = null;
+  private newest: string | null = null;
   private busy = false;
   /** When GitHub was last asked, so an old answer is not shown as current. */
   private checkedAt = 0;
@@ -120,6 +121,11 @@ export class Settings {
     });
     this.checkButton.addEventListener("click", () => void this.check(true));
     this.installButton.addEventListener("click", () => void this.install());
+    el("set-releases").addEventListener("click", () => void backend.openReleases().catch(() => {}));
+    // Coming back to the app after a while also looks for an update.
+    window.addEventListener("focus", () => {
+      if (!backend.demo && Date.now() - this.checkedAt > 10 * 60_000) this.autoCheck();
+    });
 
     this.autoBox.checked = load("autoUpdate") !== "0";
     this.autoBox.addEventListener("change", () => save("autoUpdate", this.autoBox.checked ? "1" : "0"));
@@ -138,10 +144,10 @@ export class Settings {
 
     void backend.appVersion().then((v) => (this.versionEl.textContent = v === "demo" ? "demo" : `v${v}`));
 
-    // Look for an update a few seconds after start, then every hour.
+    // Look for an update a few seconds after start, then every 15 minutes.
     if (!backend.demo) {
       window.setTimeout(() => this.autoCheck(), 5000);
-      window.setInterval(() => this.autoCheck(), 3600 * 1000);
+      window.setInterval(() => this.autoCheck(), 15 * 60 * 1000);
     }
   }
 
@@ -154,8 +160,8 @@ export class Settings {
     this.openButton.setAttribute("aria-pressed", "true");
     this.cmdStatus.textContent = "";
     void this.loadCustom();
-    // Ask again unless the last answer is under a minute old.
-    if (!this.busy && Date.now() - this.checkedAt > 60_000) void this.check(false);
+    // Always ask again when the page opens: an old answer must never be shown as current.
+    if (!this.busy) void this.check(false);
   }
 
   /** Open Settings scrolled to the saved prompts. */
@@ -391,7 +397,9 @@ export class Settings {
     this.checkButton.disabled = true;
     this.status("Checking for updates…");
     try {
-      this.update = await this.backend.checkUpdate();
+      const result = await this.backend.checkUpdate();
+      this.update = result.update;
+      this.newest = result.newest;
       this.checkedAt = Date.now();
       this.show();
     } catch (err) {
@@ -408,8 +416,10 @@ export class Settings {
     const update = this.update;
     this.openButton.classList.toggle("has-update", Boolean(update));
     this.installButton.hidden = !update;
+    const at = new Date(this.checkedAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
     if (!update) {
-      this.status("You have the latest version.");
+      const newest = this.newest ? ` Newest on GitHub: v${this.newest}.` : "";
+      this.status(`You have the latest version.${newest} Checked at ${at}.`);
       this.notesEl.hidden = true;
       return;
     }

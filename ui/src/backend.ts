@@ -169,6 +169,12 @@ export interface UpdateInfo {
   date: string | null;
 }
 
+export interface UpdateCheck {
+  update: UpdateInfo | null;
+  newest: string | null;
+  current: string;
+}
+
 /** Download progress, then the final stage before the app restarts. */
 export type UpdateProgress = { received: number; total: number | null } | { stage: "installing" };
 
@@ -228,8 +234,10 @@ export interface Backend {
   /** Flash the taskbar button and, with `toast`, show a Windows notification. */
   attention(title: string, body: string, toast: boolean, sound: boolean): Promise<void>;
   appVersion(): Promise<string>;
-  /** A newer release, or null when up to date. */
-  checkUpdate(): Promise<UpdateInfo | null>;
+  /** A newer release (or null) and the newest version GitHub lists. */
+  checkUpdate(): Promise<UpdateCheck>;
+  /** Open the GitHub releases page in the browser. */
+  openReleases(): Promise<void>;
   /** Download and install the update, then restart (does not return on success). */
   installUpdate(onProgress: (progress: UpdateProgress) => void): Promise<void>;
   minimize(): void;

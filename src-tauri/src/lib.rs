@@ -88,6 +88,7 @@ pub fn run() {
             updater::app_version,
             updater::update_check,
             updater::update_install,
+            updater::open_releases,
         ])
         .build(tauri::generate_context!())
         .expect("error while building Claude Terminal")

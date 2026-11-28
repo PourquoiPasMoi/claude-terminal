@@ -6,10 +6,11 @@
 //! push an update.
 
 use std::sync::Mutex;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde::Serialize;
 use tauri::ipc::Channel;
-use tauri::{AppHandle, Manager, State};
+use tauri::{AppHandle, Manager, State, Url};
 use tauri_plugin_updater::{Update, UpdaterExt};
 
 use crate::pty::PtyState;
@@ -21,6 +22,106 @@ pub struct UpdateInfo {
     current: String,
     notes: Option<String>,
     date: Option<String>,
+}
+
+/// What a check found: the update (if any) and the newest version GitHub
+/// lists, so the page can say exactly what it compared against.
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CheckResult {
+    update: Option<UpdateInfo>,
+    /// Newest release on GitHub ("0.8.1"), when it could be read.
+    newest: Option<String>,
+    current: String,
+}
+
+const REPO: &str = "PourquoiPasMoi/claude-terminal";
+
+/// Tag of the newest release, straight from the GitHub API ("v0.8.1").
+async fn newest_tag() -> Option<String> {
+    let response = reqwest::Client::new()
+        .get(format!("https://api.github.com/repos/{REPO}/releases/latest"))
+        .header("User-Agent", "claude-terminal")
+        .header("Accept", "application/vnd.github+json")
+        .header("Cache-Control", "no-cache")
+        .timeout(Duration::from_secs(10))
+        .send()
+        .await
+        .ok()?;
+    if !response.status().is_success() {
+        return None;
+    }
+    let body: serde_json::Value = response.json().await.ok()?;
+    body.get("tag_name")?.as_str().map(str::to_string)
+}
+
+/// Where to read latest.json from, most reliable first: the newest release's
+/// own copy (its URL never changes, so nothing on the way can serve an old
+/// one), then the "latest release" link with a cache-busting query.
+async fn endpoints() -> Vec<Url> {
+    let mut list = Vec::new();
+    if let Some(tag) = newest_tag().await {
+        if let Ok(url) = Url::parse(&format!("https://github.com/{REPO}/releases/download/{tag}/latest.json")) {
+            list.push(url);
+        }
+    }
+    let stamp = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+    if let Ok(url) = Url::parse(&format!("https://github.com/{REPO}/releases/latest/download/latest.json?t={stamp}")) {
+        list.push(url);
+    }
+    list
+}
+
+/// Check every source and keep the newest update any of them offers.
+async fn find_update(app: &AppHandle) -> Result<(Option<Update>, Option<String>), String> {
+    let mut best: Option<Update> = None;
+    let mut newest: Option<String> = None;
+    let mut last_error = None;
+    for url in endpoints().await {
+        let updater = app
+            .updater_builder()
+            .endpoints(vec![url])
+            .and_then(|b| b.header("Cache-Control", "no-cache"))
+            .map(|b| b.timeout(Duration::from_secs(20)))
+            .and_then(|b| b.build());
+        let updater = match updater {
+            Ok(u) => u,
+            Err(e) => {
+                last_error = Some(friendly(e));
+                continue;
+            }
+        };
+        match updater.check().await {
+            Ok(Some(update)) => {
+                let newer = best
+                    .as_ref()
+                    .map(|b| newer_than(&update.version, &b.version))
+                    .unwrap_or(true);
+                if newest.as_ref().map(|n| newer_than(&update.version, n)).unwrap_or(true) {
+                    newest = Some(update.version.clone());
+                }
+                if newer {
+                    best = Some(update);
+                }
+            }
+            Ok(None) => {
+                if newest.is_none() {
+                    newest = Some(app.package_info().version.to_string());
+                }
+            }
+            Err(e) => last_error = Some(friendly(e)),
+        }
+    }
+    if best.is_none() && newest.is_none() {
+        return Err(last_error.unwrap_or_else(|| "Could not reach GitHub. Check your connection and try again.".into()));
+    }
+    Ok((best, newest))
+}
+
+/// "0.10.0" is newer than "0.9.2".
+fn newer_than(a: &str, b: &str) -> bool {
+    let parts = |v: &str| -> Vec<u64> { v.trim_start_matches('v').split('.').map(|p| p.parse().unwrap_or(0)).collect() };
+    parts(a) > parts(b)
 }
 
 /// Update found by the last check, kept so "install" does not ask GitHub again.
@@ -49,8 +150,8 @@ pub fn app_version(app: AppHandle) -> String {
 
 /// Ask GitHub whether a newer version exists.
 #[tauri::command]
-pub async fn update_check(app: AppHandle, pending: State<'_, Pending>) -> Result<Option<UpdateInfo>, String> {
-    let update = app.updater().map_err(friendly)?.check().await.map_err(friendly)?;
+pub async fn update_check(app: AppHandle, pending: State<'_, Pending>) -> Result<CheckResult, String> {
+    let (update, newest) = find_update(&app).await?;
     let info = update.as_ref().map(|u| UpdateInfo {
         version: u.version.clone(),
         current: u.current_version.clone(),
@@ -58,7 +159,17 @@ pub async fn update_check(app: AppHandle, pending: State<'_, Pending>) -> Result
         date: u.date.map(|d| d.to_string()),
     });
     *pending.0.lock().map_err(|_| "poisoned")? = update;
-    Ok(info)
+    Ok(CheckResult { update: info, newest, current: app.package_info().version.to_string() })
+}
+
+/// Open the releases page in the browser, for installing by hand.
+#[tauri::command]
+pub fn open_releases() -> Result<(), String> {
+    std::process::Command::new("explorer")
+        .arg(format!("https://github.com/{REPO}/releases/latest"))
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| e.to_string())
 }
 
 /// Download, verify and install the update, then restart. Progress goes to
@@ -72,13 +183,7 @@ pub async fn update_install(
     let stored = pending.0.lock().map_err(|_| "poisoned")?.take();
     let update = match stored {
         Some(update) => update,
-        None => app
-            .updater()
-            .map_err(friendly)?
-            .check()
-            .await
-            .map_err(friendly)?
-            .ok_or("You already have the latest version.")?,
+        None => find_update(&app).await?.0.ok_or("You already have the latest version.")?,
     };
 
     let mut received = 0u64;
@@ -99,4 +204,16 @@ pub async fn update_install(
     app.state::<PtyState>().kill_all();
     update.install(bytes).map_err(friendly)?;
     app.restart();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::newer_than;
+
+    #[test]
+    fn versions() {
+        assert!(newer_than("0.8.1", "0.8.0"));
+        assert!(newer_than("0.10.0", "0.9.9"));
+        assert!(!newer_than("0.8.0", "0.8.0"));
+    }
 }
