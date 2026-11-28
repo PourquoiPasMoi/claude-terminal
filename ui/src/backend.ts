@@ -10,6 +10,26 @@ export interface HookEvent {
   fresh?: boolean;
   /** Claude's own session file (source of the usage figures). */
   transcript?: string | null;
+  /** Claude's id for the tool call, shared by its Pre and Post events. */
+  id?: string | null;
+  /** Code, edit, command or output carried by the tool call. */
+  work?: Work | null;
+}
+
+/** What a tool call contains, shown in a terminal's work panel. */
+export type Work =
+  | { kind: "write"; text: string; clipped?: boolean }
+  | { kind: "edit"; edits: { old: string; new: string }[]; clipped?: boolean }
+  | { kind: "bash"; text: string }
+  | { kind: "todos"; items: { text: string; status: string }[] }
+  | { kind: "output"; text: string; clipped?: boolean };
+
+/** A slash command or skill the user added to Claude Code. */
+export interface CommandInfo {
+  name: string;
+  description: string;
+  scope: "project" | "user";
+  kind: "command" | "skill";
 }
 
 export interface SpawnOptions {
@@ -115,6 +135,8 @@ export interface Backend {
   revealFile(path: string): Promise<void>;
   /** Store pasted image bytes in a temp file and return its path. */
   saveImage(bytes: Uint8Array, extension: string): Promise<string>;
+  /** The user's own slash commands and skills (project ones first). */
+  listCommands(cwd: string): Promise<CommandInfo[]>;
   appVersion(): Promise<string>;
   /** A newer release, or null when up to date. */
   checkUpdate(): Promise<UpdateInfo | null>;

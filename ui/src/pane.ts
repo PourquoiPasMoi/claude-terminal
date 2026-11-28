@@ -1,7 +1,9 @@
 import type { Backend, HookEvent } from "./backend";
+import { launchArgs } from "./launch";
 import { PaneModel } from "./model";
 import { createTerminal, type Shortcut, type TermView } from "./term";
 import type { Theme } from "./theme";
+import { WorkPanel } from "./work";
 
 export interface PaneHost {
   backend: Backend;
@@ -10,9 +12,31 @@ export interface PaneHost {
   shortcut(pane: Pane, which: Shortcut): void;
   keystroke(pane: Pane): void;
   cwdChanged(pane: Pane): void;
+  /** Show a file in the viewer. */
+  openFile(pane: Pane, path: string): void;
+  /** Show a pasted image full size. */
+  openImage(src: string, title: string, path: string): void;
+}
+
+const IMAGE_FILE = /\.(png|jpe?g|gif|webp|bmp)$/i;
+
+function loadPref(key: string, fallback: string): string {
+  try {
+    return localStorage.getItem(key) ?? fallback;
+  } catch {
+    return fallback;
+  }
+}
+function savePref(key: string, value: string): void {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    /* not persisted */
+  }
 }
 
 const ICONS = {
+  work: '<svg viewBox="0 0 12 12"><path d="M1.5 2.5h9v7h-9zM1.5 7h9M3.5 8.2h2"/></svg>',
   right: '<svg viewBox="0 0 12 12"><path d="M1.5 2.5h9v7h-9zM6 2.5v7"/></svg>',
   down: '<svg viewBox="0 0 12 12"><path d="M1.5 2.5h9v7h-9zM1.5 6h9"/></svg>',
   close: '<svg viewBox="0 0 12 12"><path d="M3 3l6 6M9 3l-6 6"/></svg>',
@@ -32,6 +56,12 @@ export class Pane {
   cwd: string;
 
   private view: TermView;
+  private work: WorkPanel;
+  private termBox: HTMLElement;
+  private workRatio = 0.36;
+  private tray: HTMLElement;
+  private trayList: HTMLElement;
+  private images: { url: string; path: string; own: boolean }[] = [];
   private cwdLabel: HTMLElement;
   private sessionId = 0;
   private generation = 0;
@@ -73,26 +103,63 @@ export class Pane {
     spacer.className = "spacer";
     head.append(dot, cwdButton, spacer);
 
-    const button = (icon: string, label: string, which: Shortcut) => {
+    const button = (icon: string, label: string, action: () => void) => {
       const b = document.createElement("button");
       b.type = "button";
       b.className = "pane-btn";
       b.title = label;
       b.setAttribute("aria-label", label);
       b.innerHTML = icon;
-      b.addEventListener("click", () => this.host.shortcut(this, which));
+      b.addEventListener("click", action);
       head.append(b);
+      return b;
     };
-    button(ICONS.right, "Split right (Ctrl+Shift+D)", "split-right");
-    button(ICONS.down, "Split down (Ctrl+Shift+E)", "split-down");
-    button(ICONS.close, "Close terminal (Ctrl+Shift+W)", "close");
+    const workButton = button(ICONS.work, "Show or hide the work panel (Ctrl+Shift+J)", () => this.toggleWork());
+    workButton.classList.add("pane-work-btn");
+    button(ICONS.right, "Split right (Ctrl+Shift+D)", () => this.host.shortcut(this, "split-right"));
+    button(ICONS.down, "Split down (Ctrl+Shift+E)", () => this.host.shortcut(this, "split-down"));
+    button(ICONS.close, "Close terminal (Ctrl+Shift+W)", () => this.host.shortcut(this, "close"));
 
     const body = document.createElement("div");
     body.className = "pane-body";
+    const termBox = document.createElement("div");
+    termBox.className = "term-box";
+    this.termBox = termBox;
     const termHost = document.createElement("div");
     termHost.className = "term";
-    body.append(termHost);
+    termBox.append(termHost);
+
+    // Images pasted or dropped since the last prompt, as thumbnails.
+    this.tray = document.createElement("div");
+    this.tray.className = "attach";
+    this.tray.hidden = true;
+    const trayLabel = document.createElement("span");
+    trayLabel.className = "attach-label";
+    trayLabel.textContent = "ATTACHED";
+    this.trayList = document.createElement("div");
+    this.trayList.className = "attach-list";
+    const trayClear = document.createElement("button");
+    trayClear.type = "button";
+    trayClear.className = "attach-clear";
+    trayClear.textContent = "HIDE";
+    trayClear.title = "Hide these previews (the images stay in your prompt)";
+    trayClear.addEventListener("click", () => this.clearImages());
+    this.tray.append(trayLabel, this.trayList, trayClear);
+
+    const divider = document.createElement("div");
+    divider.className = "work-divider";
+    this.work = new WorkPanel(
+      {
+        openFile: (path) => this.host.openFile(this, path),
+        relative: (path) => this.model.relative(path),
+      },
+      () => this.toggleWork(false),
+    );
+    body.append(termBox, this.tray, divider, this.work.el);
     this.el.append(head, body);
+    this.applyWorkRatio(Number(loadPref("workRatio", "0.36")) || 0.36);
+    this.makeWorkResizable(body, divider);
+    this.toggleWork(loadPref("workPanel", "1") === "1", false);
 
     // Focus follows the mouse press, before the terminal handles it.
     this.el.addEventListener("pointerdown", () => this.host.focus(this), true);
@@ -110,7 +177,7 @@ export class Pane {
       resize: (cols, rows) => {
         if (this.running) this.host.backend.resize(this.sessionId, cols, rows);
       },
-      shortcut: (which) => this.host.shortcut(this, which),
+      shortcut: (which) => (which === "work" ? this.toggleWork() : this.host.shortcut(this, which)),
       image: (file) => void this.pasteImage(file),
     });
     this.view.term.textarea?.addEventListener("focus", () => this.host.focus(this));
@@ -150,6 +217,58 @@ export class Pane {
     this.el.dataset.activity = this.model.activity;
   }
 
+  /** Show or hide the work panel under this terminal. */
+  toggleWork(on = !this.el.classList.contains("work-on"), remember = true): void {
+    this.el.classList.toggle("work-on", on);
+    this.el.querySelector(".pane-work-btn")?.setAttribute("aria-pressed", String(on));
+    if (remember) savePref("workPanel", on ? "1" : "0");
+    this.fit();
+  }
+
+  private applyWorkRatio(ratio: number): void {
+    const r = Math.min(0.8, Math.max(0.12, ratio));
+    this.workRatio = r;
+    this.termBox.style.flex = `${1 - r} 1 0`;
+    this.work.el.style.flex = `${r} 1 0`;
+  }
+
+  private makeWorkResizable(body: HTMLElement, divider: HTMLElement): void {
+    divider.addEventListener("pointerdown", (down) => {
+      down.preventDefault();
+      divider.setPointerCapture(down.pointerId);
+      document.body.classList.add("dragging-work");
+      let ratio = this.workRatio;
+      const move = (event: PointerEvent) => {
+        const box = body.getBoundingClientRect();
+        ratio = (box.bottom - event.clientY) / box.height;
+        this.applyWorkRatio(ratio);
+      };
+      const up = () => {
+        document.body.classList.remove("dragging-work");
+        savePref("workRatio", String(Math.min(0.8, Math.max(0.12, ratio))));
+        divider.removeEventListener("pointermove", move);
+        divider.removeEventListener("pointerup", up);
+        divider.removeEventListener("pointercancel", up);
+      };
+      divider.addEventListener("pointermove", move);
+      divider.addEventListener("pointerup", up);
+      divider.addEventListener("pointercancel", up);
+    });
+  }
+
+  /** Type a slash command (or any line) into Claude's prompt and send it. */
+  command(text: string): boolean {
+    if (!this.running) return false;
+    const id = this.sessionId;
+    this.host.backend.write(id, text);
+    // A separate Enter, so the "/" menu has seen the whole command first.
+    window.setTimeout(() => {
+      if (this.running && this.sessionId === id) this.host.backend.write(id, "\r");
+    }, 150);
+    this.focus();
+    return true;
+  }
+
   private showCwd(): void {
     this.cwdLabel.textContent = this.cwd;
     this.cwdLabel.parentElement!.title = `${this.cwd}\nClick to change the project folder`;
@@ -167,7 +286,7 @@ export class Pane {
         cols: term.cols,
         rows: term.rows,
         cwd: this.cwd,
-        args: resume ? ["--resume", resume] : undefined,
+        args: [...launchArgs(), ...(resume ? ["--resume", resume] : [])],
         onData: (bytes) => {
           if (mine !== this.generation) return;
           term.write(bytes);
@@ -215,12 +334,16 @@ export class Pane {
   async dispose(): Promise<void> {
     this.disposed = true;
     await this.stop();
+    this.clearImages();
     this.view.dispose();
     this.el.remove();
   }
 
   handleHook(event: HookEvent): void {
     this.model.handle(event);
+    this.work.handle(event);
+    // The prompt went out with its images: the previews are done.
+    if (event.event === "UserPromptSubmit") this.clearImages();
     if (event.event === "Stop" || event.event === "PostToolUse") {
       void this.refreshUsage(event.event === "Stop");
     }
@@ -256,6 +379,14 @@ export class Pane {
     if (!this.running || !paths.length) return;
     this.view.term.paste(paths.map(quote).join(" "));
     this.focus();
+    for (const path of paths.filter((p) => IMAGE_FILE.test(p))) {
+      this.host.backend
+        .readFile(path)
+        .then((view) => {
+          if (view.kind === "image") this.addImage(view.data, path, false);
+        })
+        .catch(() => {});
+    }
   }
 
   private async pasteImage(file: File): Promise<void> {
@@ -265,8 +396,42 @@ export class Pane {
       const extension = (file.type.split("/")[1] || "png").replace("jpeg", "jpg").replace("+xml", "");
       const path = await this.host.backend.saveImage(bytes, extension);
       this.view.term.paste(quote(path));
+      this.addImage(URL.createObjectURL(file), path, true);
     } catch (err) {
       console.error("paste image", err);
     }
+  }
+
+  /** Add a thumbnail to the tray under the terminal. */
+  private addImage(url: string, path: string, own: boolean): void {
+    const index = this.images.length + 1;
+    this.images.push({ url, path, own });
+    const title = `Image ${index}`;
+    const thumb = document.createElement("button");
+    thumb.type = "button";
+    thumb.className = "attach-thumb";
+    thumb.title = `${title}\n${path}\nClick to view`;
+    const img = document.createElement("img");
+    img.src = url;
+    img.alt = title;
+    const label = document.createElement("span");
+    label.textContent = `IMG ${index}`;
+    thumb.append(img, label);
+    thumb.addEventListener("click", () => this.host.openImage(url, title, path));
+    this.trayList.append(thumb);
+    const wasHidden = this.tray.hidden;
+    this.tray.hidden = false;
+    if (wasHidden) this.fit();
+  }
+
+  private clearImages(): void {
+    if (!this.images.length) return;
+    // Pasted images use blob URLs; the viewer may still show one, so wait a moment.
+    const urls = this.images.filter((i) => i.own).map((i) => i.url);
+    window.setTimeout(() => urls.forEach((u) => URL.revokeObjectURL(u)), 60_000);
+    this.images = [];
+    this.trayList.replaceChildren();
+    this.tray.hidden = true;
+    this.fit();
   }
 }

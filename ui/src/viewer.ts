@@ -16,6 +16,7 @@ function when(ms: number): string {
 
 type Shown =
   | { kind: "file"; file: FileEntry }
+  | { kind: "image"; path: string }
   | { kind: "chat"; session: SessionInfo; cwd: string; resume: () => void };
 
 /**
@@ -38,7 +39,8 @@ export class Viewer {
     el("viewer-reveal").addEventListener("click", () => {
       const shown = this.current;
       if (!shown) return;
-      const path = shown.kind === "file" ? shown.file.path : shown.session.path;
+      const path =
+        shown.kind === "file" ? shown.file.path : shown.kind === "image" ? shown.path : shown.session.path;
       this.backend.revealFile(path).catch((err) => console.error(err));
     });
     this.resumeButton.addEventListener("click", () => {
@@ -116,6 +118,20 @@ export class Viewer {
     } catch (err) {
       this.fail(err);
     }
+  }
+
+  /** Show an image that is already loaded (a pasted one), full size. */
+  openImage(src: string, title: string, path: string): void {
+    const shown: Shown = { kind: "image", path };
+    this.show(shown, title, path);
+    const image = document.createElement("img");
+    image.alt = title;
+    image.addEventListener("load", () => {
+      if (this.current === shown) this.meta.textContent = `${image.naturalWidth} x ${image.naturalHeight}`;
+    });
+    image.src = src;
+    this.body.className = "image";
+    this.body.replaceChildren(image);
   }
 
   /** Show a recorded conversation; RESUME calls `resume`. */

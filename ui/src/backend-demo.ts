@@ -31,6 +31,21 @@ export function createBackend(): Backend {
         tool: "Edit",
         detail: `${root}/src/auth/session.ts`,
         file: `${root}/src/auth/session.ts`,
+        id: "t1",
+        work: {
+          kind: "edit",
+          edits: [
+            {
+              old: `export function validateSession(token: Token): Session | null {
+  if (token.expires < now()) return null;
+  return { user: token.user };`,
+              new: `export function validateSession(token: Token): Session | null {
+  // Expired from the exact moment it expires.
+  if (token.expires <= now()) return null;
+  return { user: token.user };`,
+            },
+          ],
+        },
       },
     },
     {
@@ -40,7 +55,7 @@ export function createBackend(): Backend {
         "    \x1b[31m- if (token.expires < now) return null\x1b[0m\r\n" +
         "    \x1b[32m+ if (token.expires <= now) return null\x1b[0m\r\n",
     },
-    { at: 8800, hook: { event: "PostToolUse", tool: "Edit", file: `${root}/src/auth/session.ts` } },
+    { at: 8800, hook: { event: "PostToolUse", tool: "Edit", file: `${root}/src/auth/session.ts`, id: "t1" } },
     {
       at: 9000,
       hook: {
@@ -49,16 +64,57 @@ export function createBackend(): Backend {
         detail: `${root}/docs/expiry-note.md`,
         file: `${root}/docs/expiry-note.md`,
         fresh: true,
+        id: "t2",
+        work: {
+          kind: "write",
+          text: [
+            "# Session expiry",
+            "",
+            "A token is invalid from the exact moment it expires.",
+            "",
+            "- `expires` is compared with `<=`",
+            "- the login test covers the edge case",
+            "",
+          ].join("\n"),
+        },
       },
     },
     { at: 9100, out: "  \x1b[2mWrite\x1b[0m docs/expiry-note.md\r\n" },
-    { at: 10200, hook: { event: "PostToolUse", tool: "Write", file: `${root}/docs/expiry-note.md` } },
+    { at: 10200, hook: { event: "PostToolUse", tool: "Write", file: `${root}/docs/expiry-note.md`, id: "t2" } },
     { at: 10600, hook: { event: "Notification", detail: "Claude needs your permission to use Bash" } },
     { at: 10700, out: "\r\n  \x1b[33mAllow\x1b[0m npm test -- login ?  \x1b[2m(demo answers yes)\x1b[0m\r\n" },
-    { at: 13000, hook: { event: "PreToolUse", tool: "Bash", detail: "npm test -- login" } },
+    {
+      at: 13000,
+      hook: {
+        event: "PreToolUse",
+        tool: "Bash",
+        detail: "npm test -- login",
+        id: "t3",
+        work: { kind: "bash", text: "npm test -- login" },
+      },
+    },
     { at: 13100, out: "  \x1b[2mRun\x1b[0m npm test -- login\r\n" },
     { at: 15200, out: "    \x1b[32m✓\x1b[0m 12 tests passed\r\n\r\n" },
-    { at: 15300, hook: { event: "PostToolUse", tool: "Bash" } },
+    {
+      at: 15300,
+      hook: {
+        event: "PostToolUse",
+        tool: "Bash",
+        id: "t3",
+        work: {
+          kind: "output",
+          text: [
+            "> demo@1.0.0 test",
+            "> vitest run login",
+            "",
+            " ✓ tests/login.test.ts (12)",
+            "",
+            " Test Files  1 passed (1)",
+            "      Tests  12 passed (12)",
+          ].join("\n"),
+        },
+      },
+    },
     { at: 16000, out: "\x1b[38;5;208m●\x1b[0m " },
     // The reply streams in over a few seconds, like the real thing.
     ...Array.from({ length: 30 }, (_, i) => ({
@@ -176,6 +232,12 @@ export function createBackend(): Backend {
     async revealFile() {},
     async saveImage() {
       return `${root}/pasted-image.png`;
+    },
+    async listCommands() {
+      return [
+        { name: "deploy", description: "Build and deploy the site to staging", scope: "project", kind: "command" },
+        { name: "humanizer", description: "Rewrite text so it reads like a person wrote it", scope: "user", kind: "skill" },
+      ];
     },
     async appVersion() {
       return "demo";

@@ -4,6 +4,7 @@ import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import type {
   Backend,
+  CommandInfo,
   Conversation,
   DirEntry,
   FileView,
@@ -94,6 +95,10 @@ export function createBackend(): Backend {
 
     saveImage(bytes, extension) {
       return invoke<string>("save_image", bytes, { headers: { "x-ext": extension } });
+    },
+
+    listCommands(cwd) {
+      return invoke<CommandInfo[]>("list_commands", { cwd });
     },
 
     appVersion() {

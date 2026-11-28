@@ -108,7 +108,7 @@ export class PaneModel {
 
   handle(event: HookEvent): void {
     const words = this.theme.words;
-    const detail = this.tidy(event.detail ?? "");
+    const detail = this.relative(event.detail ?? "");
     this.revertAt = 0;
     if (event.transcript && event.transcript !== this.transcript) {
       this.transcript = event.transcript;
@@ -204,7 +204,7 @@ export class PaneModel {
     this.files.delete(key);
     this.files.set(key, {
       path,
-      rel: this.tidy(path),
+      rel: this.relative(path),
       fresh,
       edits: (existing?.edits ?? 0) + 1,
       time: clock(),
@@ -213,7 +213,7 @@ export class PaneModel {
   }
 
   /** Make paths relative to the project folder. */
-  private tidy(value: string): string {
+  relative(value: string): string {
     const text = value.replace(/\\/g, "/");
     if (this.cwd && text.toLowerCase().startsWith(this.cwd.toLowerCase() + "/")) {
       return text.slice(this.cwd.length + 1);

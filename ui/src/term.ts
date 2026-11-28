@@ -4,7 +4,7 @@ import { Terminal } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
 import type { Theme } from "./theme";
 
-export type Shortcut = "split-right" | "split-down" | "close";
+export type Shortcut = "split-right" | "split-down" | "close" | "work";
 
 export interface TermHandlers {
   /** Everything the user types. */
@@ -54,7 +54,15 @@ export function createTerminal(host: HTMLElement, theme: Theme, handlers: TermHa
 
     if (ctrl && event.shiftKey) {
       const shortcut: Shortcut | null =
-        event.code === "KeyD" ? "split-right" : event.code === "KeyE" ? "split-down" : event.code === "KeyW" ? "close" : null;
+        event.code === "KeyD"
+          ? "split-right"
+          : event.code === "KeyE"
+            ? "split-down"
+            : event.code === "KeyW"
+              ? "close"
+              : event.code === "KeyJ"
+                ? "work"
+                : null;
       if (shortcut) {
         event.preventDefault();
         handlers.shortcut(shortcut);

@@ -41,7 +41,13 @@ async function main(): Promise<void> {
     workspace.active.focus();
     sidebar.render();
   });
-  new Settings(backend, () => workspace.active.focus());
+  new Settings(backend, () => workspace.active.focus(), {
+    run: (command) => {
+      viewer.close();
+      return workspace.active.command(command);
+    },
+    cwd: () => workspace.active.cwd,
+  });
   const hud = new Hud(theme, backend, (file) => void viewer.open(file));
   const wasOffline = new WeakMap<Pane, boolean>();
 
@@ -91,6 +97,18 @@ async function main(): Promise<void> {
       keystroke: (pane) => {
         if (pane === workspace.active) entity.poke();
       },
+      openFile: (pane, path) => {
+        const key = path.replace(/\\/g, "/");
+        const file = pane.model.files.get(key) ?? {
+          path,
+          rel: pane.model.relative(path),
+          fresh: false,
+          edits: 0,
+          time: "",
+        };
+        void viewer.open(file);
+      },
+      openImage: (src, title, path) => viewer.openImage(src, title, path),
       cwdChanged: (pane) => {
         save("cwd", pane.cwd);
         if (pane === workspace.active) hud.bind(pane.model);

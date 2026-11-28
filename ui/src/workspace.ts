@@ -45,6 +45,7 @@ export class Workspace {
         focus: (p) => this.focus(p),
         shortcut: (p, which) => {
           if (which === "close") void this.close(p);
+          else if (which === "work") p.toggleWork();
           else this.split(p, which === "split-right" ? "row" : "col");
         },
       },

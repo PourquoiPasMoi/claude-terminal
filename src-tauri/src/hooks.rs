@@ -49,6 +49,11 @@ struct HookEvent {
     fresh: bool,
     /// Claude's own session file, used for the usage figures.
     transcript: Option<String>,
+    /// Claude's id for one tool call, shared by its Pre and Post events.
+    id: Option<String>,
+    /// What the tool call contains, for the work panel: code written, an
+    /// edit, a command or its output. Stays on this machine (UI only).
+    work: Option<Value>,
 }
 
 fn random_token() -> String {
@@ -182,8 +187,9 @@ fn handle(mut stream: TcpStream, app: &AppHandle, token: &str) -> io::Result<()>
     Ok(())
 }
 
-/// Keep only what the UI shows: event name, tool name and one short line
-/// (file, command, pattern...). File contents and prompts stay out of it.
+/// Keep only what the UI shows: event name, tool name, one short line
+/// (file, command, pattern...) and, for the work panel, the code or output
+/// of the tool call. Prompts stay out of it.
 fn summarize(session: u32, payload: &Value) -> HookEvent {
     let text = |v: &Value, key: &str| v.get(key).and_then(Value::as_str).map(str::to_string);
     let event = text(payload, "hook_event_name").unwrap_or_default();
@@ -223,6 +229,7 @@ fn summarize(session: u32, payload: &Value) -> HookEvent {
             .map(|f| !std::path::Path::new(f).exists())
             .unwrap_or(false);
 
+    let work = work(&event, tool.as_deref(), payload);
     HookEvent {
         session,
         event,
@@ -231,6 +238,120 @@ fn summarize(session: u32, payload: &Value) -> HookEvent {
         file,
         fresh,
         transcript: text(payload, "transcript_path"),
+        id: text(payload, "tool_use_id"),
+        work,
+    }
+}
+
+/// Largest piece of code or output passed on, per field.
+const MAX_WORK: usize = 48 * 1024;
+const MAX_OUTPUT: usize = 16 * 1024;
+
+/// The first `max` bytes of `value`, cut on a character boundary.
+fn head(value: &str, max: usize) -> (String, bool) {
+    if value.len() <= max {
+        return (value.to_string(), false);
+    }
+    let mut cut = max;
+    while !value.is_char_boundary(cut) {
+        cut -= 1;
+    }
+    (value[..cut].to_string(), true)
+}
+
+/// The last `max` bytes of `value` (the end of a command's output matters most).
+fn tail(value: &str, max: usize) -> (String, bool) {
+    if value.len() <= max {
+        return (value.to_string(), false);
+    }
+    let mut cut = value.len() - max;
+    while !value.is_char_boundary(cut) {
+        cut += 1;
+    }
+    (value[cut..].to_string(), true)
+}
+
+fn work(event: &str, tool: Option<&str>, payload: &Value) -> Option<Value> {
+    let str_of = |v: &Value, key: &str| v.get(key).and_then(Value::as_str).map(str::to_string);
+    match event {
+        "PreToolUse" => {
+            let input = payload.get("tool_input")?;
+            match tool? {
+                "Write" => {
+                    let (text, clipped) = head(&str_of(input, "content")?, MAX_WORK);
+                    Some(json!({ "kind": "write", "text": text, "clipped": clipped }))
+                }
+                "NotebookEdit" => {
+                    let (text, clipped) = head(&str_of(input, "new_source")?, MAX_WORK);
+                    Some(json!({ "kind": "write", "text": text, "clipped": clipped }))
+                }
+                "Edit" | "MultiEdit" => {
+                    let list: Vec<Value> = match input.get("edits").and_then(Value::as_array) {
+                        Some(edits) => edits.clone(),
+                        None => vec![input.clone()],
+                    };
+                    let mut budget = MAX_WORK;
+                    let mut clipped = false;
+                    let mut edits = Vec::new();
+                    for edit in &list {
+                        let (old, a) = head(&str_of(edit, "old_string").unwrap_or_default(), budget / 2);
+                        let (new, b) = head(&str_of(edit, "new_string").unwrap_or_default(), budget / 2);
+                        budget = budget.saturating_sub(old.len() + new.len());
+                        clipped |= a || b;
+                        edits.push(json!({ "old": old, "new": new }));
+                        if budget < 256 {
+                            clipped |= edits.len() < list.len();
+                            break;
+                        }
+                    }
+                    Some(json!({ "kind": "edit", "edits": edits, "clipped": clipped }))
+                }
+                "Bash" | "PowerShell" => {
+                    let (text, _) = head(&str_of(input, "command")?, MAX_OUTPUT);
+                    Some(json!({ "kind": "bash", "text": text }))
+                }
+                "TodoWrite" => {
+                    let items: Vec<Value> = input
+                        .get("todos")?
+                        .as_array()?
+                        .iter()
+                        .map(|t| {
+                            json!({
+                                "text": str_of(t, "content").unwrap_or_default(),
+                                "status": str_of(t, "status").unwrap_or_default(),
+                            })
+                        })
+                        .collect();
+                    Some(json!({ "kind": "todos", "items": items }))
+                }
+                _ => None,
+            }
+        }
+        "PostToolUse" | "PostToolUseFailure" => {
+            let response = payload.get("tool_response");
+            let output = match response {
+                Some(Value::String(s)) => s.clone(),
+                Some(r) if r.get("stdout").is_some() || r.get("stderr").is_some() => {
+                    let out = str_of(r, "stdout").unwrap_or_default();
+                    let err = str_of(r, "stderr").unwrap_or_default();
+                    match (out.trim().is_empty(), err.trim().is_empty()) {
+                        (_, true) => out,
+                        (true, false) => err,
+                        (false, false) => format!("{out}\n{err}"),
+                    }
+                }
+                _ => str_of(payload, "error").unwrap_or_default(),
+            };
+            // Only commands and failures have output worth showing; a Read
+            // returns the whole file, which the viewer already covers.
+            let shell = matches!(tool, Some("Bash" | "PowerShell"));
+            if output.trim().is_empty() || !(shell || event == "PostToolUseFailure") {
+                return None;
+            }
+            let (text, clipped) = tail(output.trim_end(), MAX_OUTPUT);
+            Some(json!({ "kind": "output", "text": text, "clipped": clipped }))
+        }
+        _ => None,
     }
 }
 
@@ -241,5 +362,23 @@ fn shorten(value: &str, max: usize) -> String {
     } else {
         let cut: String = line.chars().take(max).collect();
         format!("{cut}...")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn work_payloads() {
+        let pre = json!({"tool_input": {"command": "npm test"}});
+        assert_eq!(work("PreToolUse", Some("Bash"), &pre).unwrap()["text"], "npm test");
+        let post = json!({"tool_response": {"stdout": "ok", "stderr": ""}});
+        assert_eq!(work("PostToolUse", Some("Bash"), &post).unwrap()["text"], "ok");
+        assert!(work("PostToolUse", Some("Read"), &post).is_none());
+        let edit = json!({"tool_input": {"old_string": "a", "new_string": "b"}});
+        assert_eq!(work("PreToolUse", Some("Edit"), &edit).unwrap()["edits"][0]["new"], "b");
+        let (t, clipped) = tail("héllo", 4);
+        assert!(clipped && t == "llo");
     }
 }

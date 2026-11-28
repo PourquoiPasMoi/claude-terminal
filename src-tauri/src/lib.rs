@@ -1,3 +1,4 @@
+mod commands;
 mod files;
 mod hooks;
 mod pty;
@@ -60,6 +61,7 @@ pub fn run() {
             pick_folder,
             default_cwd,
             usage::project_usage,
+            commands::list_commands,
             files::read_file,
             files::reveal_file,
             files::save_image,

@@ -141,11 +141,354 @@ body:not(.multi) .pane-btn:last-child {
 .pane-body {
   flex: 1;
   min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.term-box {
+  flex: 1 1 0;
+  min-height: 60px;
   padding: 8px 4px 6px 12px;
+}
+.pane:not(.work-on) .term-box {
+  flex: 1 1 0 !important;
 }
 .term {
   width: 100%;
   height: 100%;
+}
+.pane-btn[aria-pressed="true"] svg {
+  stroke: var(--fg);
+}
+
+/* ---- pasted images, under the prompt ------------------------------------ */
+.attach {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 10px;
+  border-top: 1px solid var(--line);
+}
+.attach[hidden] {
+  display: none;
+}
+.attach-label {
+  flex: none;
+  font-size: 10px;
+  letter-spacing: 0.14em;
+  color: var(--dim);
+}
+.attach-list {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--dim) transparent;
+}
+.attach-thumb {
+  position: relative;
+  flex: none;
+  width: 72px;
+  height: 52px;
+  padding: 0;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  overflow: hidden;
+}
+.attach-thumb img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0.85;
+  transition: opacity 0.12s;
+}
+.attach-thumb span {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  padding: 1px 4px;
+  font-size: 9px;
+  letter-spacing: 0.1em;
+  color: var(--bg);
+  background: var(--fg);
+}
+.attach-thumb:hover {
+  border-color: var(--fg);
+}
+.attach-thumb:hover img {
+  opacity: 1;
+}
+.attach-clear {
+  flex: none;
+  align-self: stretch;
+  padding: 0 8px;
+  font-size: 10px;
+  letter-spacing: 0.1em;
+  color: var(--dim);
+}
+.attach-clear:hover {
+  color: var(--bright);
+}
+
+/* ---- work panel: what Claude is doing in this terminal ------------------ */
+.work-divider {
+  flex: none;
+  height: 5px;
+  cursor: row-resize;
+  border-top: 1px solid var(--line);
+}
+body.dragging-work {
+  cursor: row-resize;
+}
+body.dragging-work .term-box,
+body.dragging-work .work-list {
+  pointer-events: none;
+}
+.work-divider:hover {
+  background: var(--line);
+}
+.work {
+  flex: 0.36 1 0;
+  min-height: 70px;
+  display: flex;
+  flex-direction: column;
+}
+.pane:not(.work-on) .work,
+.pane:not(.work-on) .work-divider {
+  display: none;
+}
+.work-head {
+  flex: none;
+  display: flex;
+  align-items: stretch;
+  height: 22px;
+  border-bottom: 1px solid var(--line);
+  font-size: 10px;
+  letter-spacing: 0.14em;
+}
+.work-title {
+  align-self: center;
+  padding-left: 12px;
+  color: var(--bright);
+}
+.work-count {
+  align-self: center;
+  padding-left: 8px;
+  color: var(--dim);
+}
+.work-head button {
+  padding: 0 10px;
+  letter-spacing: 0.1em;
+  color: var(--dim);
+  border-left: 1px solid var(--line);
+}
+.work-head button:hover {
+  color: var(--bg);
+  background: var(--fg);
+}
+.work-list {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  padding: 6px 8px 10px;
+  list-style: none;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--dim) transparent;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.work-empty {
+  padding: 8px 4px;
+  color: var(--dim);
+}
+.wk-sep {
+  margin: 10px 0 6px;
+  padding-bottom: 3px;
+  font-size: 10px;
+  letter-spacing: 0.14em;
+  color: var(--dim);
+  border-bottom: 1px dashed var(--line);
+}
+.wk-sep:first-child {
+  margin-top: 2px;
+}
+.wk {
+  margin-bottom: 4px;
+}
+.wk.has-body {
+  margin-bottom: 8px;
+  border: 1px solid var(--line);
+}
+.wk-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  padding: 2px 6px;
+  white-space: nowrap;
+}
+.wk.has-body .wk-head {
+  cursor: pointer;
+  border-bottom: 1px solid var(--line);
+}
+.wk.has-body.folded .wk-head {
+  border-bottom: 0;
+}
+.wk-head time {
+  flex: none;
+  color: var(--dim);
+}
+.wk-head b {
+  flex: none;
+  font-weight: normal;
+  letter-spacing: 0.08em;
+  color: var(--bright);
+}
+.wk-target {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--fg);
+}
+button.wk-target:hover {
+  color: var(--bright);
+  text-decoration: underline;
+}
+.wk-state {
+  flex: none;
+  margin-left: auto;
+  font-style: normal;
+  font-size: 10px;
+  letter-spacing: 0.1em;
+  color: var(--fg);
+  animation: blink 1s steps(1) infinite;
+}
+.wk.done .wk-state {
+  color: var(--dim);
+  animation: none;
+}
+.wk.failed .wk-state {
+  color: var(--alert);
+  animation: none;
+}
+.wk-body {
+  max-height: 340px;
+  overflow: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--dim) transparent;
+}
+.wk.folded .wk-body {
+  display: none;
+}
+.wk-body pre,
+.wk-diff {
+  margin: 0;
+  font: 12px/1.45 var(--font);
+  tab-size: 4;
+}
+.wk-code {
+  display: flex;
+  align-items: flex-start;
+}
+.wk-gutter {
+  flex: none;
+  position: sticky;
+  left: 0;
+  padding: 6px 8px;
+  text-align: right;
+  color: var(--dim);
+  background: var(--bg);
+  border-right: 1px solid var(--line);
+  user-select: none;
+  -webkit-user-select: none;
+}
+.wk-text {
+  padding: 6px 12px 6px 10px;
+  color: var(--fg);
+}
+.wk-diff {
+  padding: 4px 0;
+  white-space: pre;
+}
+.wk-diff + .wk-diff {
+  border-top: 1px dashed var(--line);
+}
+.wk-diff > div {
+  padding: 0 12px 0 8px;
+  min-width: max-content;
+}
+.wk-diff .ctx {
+  color: var(--dim);
+}
+.wk-diff .del {
+  color: var(--alert);
+  background: color-mix(in srgb, var(--alert) 10%, transparent);
+}
+.wk-diff .add {
+  color: var(--bright);
+  background: color-mix(in srgb, var(--fg) 14%, transparent);
+}
+.wk-cmd {
+  padding: 6px 10px;
+  color: var(--bright);
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+.wk-cmd::before {
+  content: "$ ";
+  color: var(--dim);
+}
+.wk-out {
+  padding: 6px 10px;
+  color: var(--fg);
+  white-space: pre-wrap;
+  word-break: break-word;
+  border-top: 1px dashed var(--line);
+}
+.wk-out:first-child {
+  border-top: 0;
+}
+.wk-out.failed {
+  color: var(--alert);
+}
+.wk-note {
+  margin: 0;
+  padding: 4px 10px;
+  color: var(--dim);
+  border-top: 1px dashed var(--line);
+}
+.wk-todos {
+  margin: 0;
+  padding: 5px 10px;
+  list-style: none;
+}
+.wk-todos li {
+  display: flex;
+  gap: 8px;
+  color: var(--fg);
+}
+.wk-todos i {
+  flex: none;
+  font-style: normal;
+  white-space: pre;
+  color: var(--dim);
+}
+.wk-todos i::before {
+  content: "[";
+}
+.wk-todos i::after {
+  content: "]";
+}
+.wk-todos .in_progress {
+  color: var(--bright);
+}
+.wk-todos .completed span {
+  color: var(--dim);
+  text-decoration: line-through;
 }
 body.mono .term {
   filter: var(--mono-filter);
@@ -917,6 +1260,125 @@ body.side-on #side {
 .set-hint {
   margin: 8px 0 0;
   color: var(--dim);
+}
+.set-group.wide {
+  max-width: 980px;
+}
+.set-hint.first {
+  margin: 0 0 12px;
+}
+.set-field {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  margin-bottom: 10px;
+}
+.set-field > span {
+  width: 120px;
+  color: var(--fg);
+}
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.chip {
+  padding: 4px 10px;
+  letter-spacing: 0.1em;
+  color: var(--fg);
+  border: 1px solid var(--line);
+}
+.chip:hover {
+  border-color: var(--fg);
+  color: var(--bright);
+}
+.chip[aria-pressed="true"] {
+  color: var(--bg);
+  background: var(--fg);
+  border-color: var(--fg);
+}
+.chip.risky[aria-pressed="true"] {
+  background: var(--alert);
+  border-color: var(--alert);
+}
+.set-hint.warn {
+  color: var(--alert);
+}
+.set-status:empty {
+  display: none;
+}
+.cmd-group {
+  margin-top: 16px;
+}
+.cmd-group[hidden] {
+  display: none;
+}
+.cmd-group h3 {
+  margin: 0 0 8px;
+  font: inherit;
+  font-size: 10px;
+  letter-spacing: 0.14em;
+  color: var(--dim);
+}
+.cmd-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 6px;
+}
+.cmd {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  transition: border-color 0.12s;
+}
+.cmd:hover,
+.cmd:focus-within {
+  border-color: var(--fg);
+}
+.cmd-main {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 8px 10px;
+  text-align: left;
+}
+.cmd-main b {
+  font-weight: normal;
+  color: var(--bright);
+}
+.cmd-main span {
+  color: var(--dim);
+  line-height: 1.35;
+}
+.cmd-main:hover span {
+  color: var(--fg);
+}
+.cmd-main i {
+  margin-top: 2px;
+  font-style: normal;
+  font-size: 9px;
+  letter-spacing: 0.12em;
+  color: var(--dim);
+}
+.cmd-arg {
+  margin: 0 10px 8px;
+  padding: 4px 6px;
+  font: inherit;
+  color: var(--bright);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  outline: none;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.cmd-arg::placeholder {
+  color: var(--dim);
+}
+.cmd-arg:focus {
+  border-color: var(--fg);
 }
 #btn-settings.has-update::after {
   content: "";
