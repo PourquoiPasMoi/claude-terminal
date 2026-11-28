@@ -39,7 +39,7 @@ interface Card {
 }
 
 /** Lines of an edit: unchanged context around the part that changed. */
-function diffLines(before: string, after: string): { sign: " " | "-" | "+"; text: string }[] {
+export function diffLines(before: string, after: string): { sign: " " | "-" | "+"; text: string }[] {
   const a = before.split("\n");
   const b = after.split("\n");
   let start = 0;

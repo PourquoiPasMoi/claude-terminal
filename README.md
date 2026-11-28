@@ -6,6 +6,7 @@ Built with Tauri 2, Rust and TypeScript. The installer is about 3 MB.
 
 ## Features
 
+- Chat view: each terminal shows the conversation as a chat in the terminal's style, with Claude's replies formatted, edits as diffs, commands with their output, and buttons for permission questions. Claude keeps running in the real terminal behind it; Ctrl+Shift+T switches between the two, and Settings turns the chat view off.
 - Split terminals right or down as often as you like and drag the dividers. Each one can work in a different project folder, with its own model and thinking effort, picked from the button in its header.
 - A dashboard opens when the app starts. It charts cost per day and shows totals for the last 7, 30 or 90 days or all time, the time worked per project and per conversation, your plan limits, cost by project and by model, and the latest conversations. It updates while Claude works. DASHBOARD in the title bar brings it back, and clicking a project's name in the sessions panel shows that project's dashboard.
 - The sessions panel on the left lists your project folders and every past conversation in each one. Click a conversation to read it, then resume it in a terminal with one click. Running sessions are marked live, and a small walking Claude shows which ones are busy.
@@ -38,6 +39,7 @@ Download `ClaudeTerminal_<version>_x64-setup.exe` from the [latest release](http
 | Ctrl+Shift+D | Split the terminal to the right |
 | Ctrl+Shift+E | Split the terminal down |
 | Ctrl+Shift+W | Close the terminal |
+| Ctrl+Shift+T | Switch between the chat view and the terminal |
 | Ctrl+Shift+J | Show or hide the work panel |
 | Ctrl+Shift+K | Saved prompts and commands |
 | Ctrl+Shift+F | Search past conversations |

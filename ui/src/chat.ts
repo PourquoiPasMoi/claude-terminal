@@ -1,0 +1,647 @@
+import type { ChatChunk, ChatEntry, HookEvent } from "./backend";
+import { mascot } from "./mascot";
+import type { PaneModel } from "./model";
+import { diffLines } from "./work";
+
+/**
+ * The chat view of a terminal. Claude still runs in the real terminal,
+ * hidden behind it; this shows the conversation as Claude Code records
+ * it (your prompts, Claude's replies, every tool call with its diff or
+ * output), with a prompt box that types into the hidden terminal.
+ */
+export interface ChatHost {
+  /** Send a prompt (multi-line text is pasted, then Enter). False if no session runs. */
+  send(text: string): boolean;
+  /** Raw keys for the hidden terminal (Enter, Esc, arrows). */
+  keys(data: string): void;
+  /** Show the real terminal instead. */
+  showTerminal(): void;
+  openFile(path: string): void;
+  relative(path: string): string;
+  /** Save a pasted image and return its path. */
+  pasteImage(file: File): Promise<string | null>;
+  readChat(path: string, offset: number): Promise<ChatChunk>;
+  /** The toggle shortcuts (Ctrl+Shift+T etc.) pressed in the prompt box. */
+  shortcut(event: KeyboardEvent): boolean;
+}
+
+/** Verbs shown on tool lines, like the WORK panel. */
+const VERBS: Record<string, string> = {
+  Write: "WRITE",
+  Edit: "EDIT",
+  MultiEdit: "EDIT",
+  NotebookEdit: "NOTEBOOK",
+  Read: "READ",
+  Bash: "RUN",
+  PowerShell: "RUN",
+  Grep: "SEARCH",
+  Glob: "FIND",
+  WebFetch: "FETCH",
+  WebSearch: "WEB",
+  Task: "AGENT",
+  Agent: "AGENT",
+  TodoWrite: "PLAN",
+  Skill: "SKILL",
+  AskUserQuestion: "QUESTION",
+  ExitPlanMode: "PLAN",
+};
+
+/** Slash commands that open a picker or a dialog: they need the real terminal. */
+const INTERACTIVE = new Set([
+  "model", "config", "resume", "permissions", "mcp", "agents", "hooks", "plugin", "plugins",
+  "login", "logout", "rewind", "memory", "status", "doctor", "help", "theme", "ide", "add-dir",
+  "export", "usage", "context", "cost", "release-notes", "terminal-setup", "vim", "output-style",
+]);
+
+const MAX_ENTRIES = 1500;
+
+function el<K extends keyof HTMLElementTagNameMap>(tag: K, className = "", text = ""): HTMLElementTagNameMap[K] {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text) node.textContent = text;
+  return node;
+}
+
+const str = (v: unknown) => (typeof v === "string" ? v : "");
+
+// ---- a small, safe Markdown renderer (text nodes only, no links that navigate) ----
+
+function inline(text: string, into: HTMLElement): void {
+  // `code`, **bold**, *italic*, [label](url)
+  const re = /(`[^`\n]+`)|(\*\*[^*\n]+\*\*)|(\*[^*\n]+\*)|(\[[^\]\n]+\]\([^)\s]+\))/g;
+  let last = 0;
+  for (const m of text.matchAll(re)) {
+    const at = m.index ?? 0;
+    if (at > last) into.append(text.slice(last, at));
+    const token = m[0];
+    if (m[1]) into.append(el("code", "", token.slice(1, -1)));
+    else if (m[2]) into.append(el("strong", "", token.slice(2, -2)));
+    else if (m[3]) into.append(el("em", "", token.slice(1, -1)));
+    else {
+      const label = token.slice(1, token.indexOf("]"));
+      const url = token.slice(token.indexOf("(") + 1, -1);
+      const span = el("span", "ch-link", label);
+      span.title = url;
+      into.append(span);
+    }
+    last = at + token.length;
+  }
+  if (last < text.length) into.append(text.slice(last));
+}
+
+export function markdown(source: string): HTMLElement {
+  const root = el("div", "md");
+  const lines = source.replace(/\r\n/g, "\n").split("\n");
+  let i = 0;
+  let list: HTMLElement | null = null;
+  let para: string[] = [];
+  const flush = () => {
+    if (para.length) {
+      const p = el("p");
+      para.forEach((line, n) => {
+        if (n) p.append(el("br"));
+        inline(line, p);
+      });
+      root.append(p);
+      para = [];
+    }
+  };
+  while (i < lines.length) {
+    const line = lines[i];
+    const fence = /^\s*```(\S*)/.exec(line);
+    if (fence) {
+      flush();
+      list = null;
+      const code: string[] = [];
+      i++;
+      while (i < lines.length && !/^\s*```/.test(lines[i])) code.push(lines[i++]);
+      i++;
+      const pre = el("pre", "md-code");
+      if (fence[1]) pre.dataset.lang = fence[1];
+      pre.textContent = code.join("\n");
+      root.append(pre);
+      continue;
+    }
+    if (/^\s*\|.*\|\s*$/.test(line)) {
+      flush();
+      list = null;
+      const rows: string[] = [];
+      while (i < lines.length && /^\s*\|.*\|\s*$/.test(lines[i])) rows.push(lines[i++]);
+      root.append(el("pre", "md-table", rows.join("\n")));
+      continue;
+    }
+    const heading = /^(#{1,4})\s+(.*)$/.exec(line);
+    if (heading) {
+      flush();
+      list = null;
+      const h = el("div", `md-h md-h${heading[1].length}`);
+      inline(heading[2], h);
+      root.append(h);
+      i++;
+      continue;
+    }
+    const item = /^(\s*)([-*•]|\d+[.)])\s+(.*)$/.exec(line);
+    if (item) {
+      flush();
+      const ordered = /\d/.test(item[2]);
+      if (!list || list.tagName !== (ordered ? "OL" : "UL")) {
+        list = el(ordered ? "ol" : "ul");
+        root.append(list);
+      }
+      const li = el("li");
+      if (item[1].length >= 2) li.classList.add("nested");
+      inline(item[3], li);
+      list.append(li);
+      i++;
+      continue;
+    }
+    if (/^\s*>\s?/.test(line)) {
+      flush();
+      list = null;
+      const q = el("blockquote");
+      inline(line.replace(/^\s*>\s?/, ""), q);
+      root.append(q);
+      i++;
+      continue;
+    }
+    if (/^\s*(---|\*\*\*)\s*$/.test(line)) {
+      flush();
+      list = null;
+      root.append(el("hr"));
+      i++;
+      continue;
+    }
+    if (!line.trim()) {
+      flush();
+      list = null;
+      i++;
+      continue;
+    }
+    list = null;
+    para.push(line);
+    i++;
+  }
+  flush();
+  return root;
+}
+
+// ---- the view ---------------------------------------------------------------------
+
+interface ToolCard {
+  el: HTMLElement;
+  name: string;
+  input: Record<string, unknown>;
+  state: HTMLElement;
+  body: HTMLElement;
+  done: boolean;
+}
+
+export class ChatView {
+  readonly el: HTMLElement;
+  private list: HTMLElement;
+  private input: HTMLTextAreaElement;
+  private status: HTMLElement;
+  private statusText: HTMLElement;
+  private waitBox: HTMLElement;
+  private askBox: HTMLElement;
+  private followButton: HTMLButtonElement;
+
+  private path: string | null = null;
+  private offset = 0;
+  private seen = new Set<string>();
+  private tools = new Map<string, ToolCard>();
+  private reading = false;
+  private follow = true;
+  private history: string[] = [];
+  private historyAt = -1;
+  private lastHook: HookEvent | null = null;
+  private workStart = 0;
+
+  constructor(private host: ChatHost) {
+    this.el = el("div", "chat");
+    this.list = el("div", "ch-list");
+    this.list.addEventListener("scroll", () => {
+      const bottom = this.list.scrollHeight - this.list.scrollTop - this.list.clientHeight < 40;
+      this.follow = bottom;
+      this.followButton.hidden = bottom;
+    });
+    this.followButton = el("button", "ch-follow", "↓ LATEST");
+    this.followButton.type = "button";
+    this.followButton.hidden = true;
+    this.followButton.addEventListener("click", () => this.toBottom(true));
+
+    this.status = el("div", "ch-status");
+    this.status.hidden = true;
+    this.statusText = el("span");
+    const stop = el("button", "ch-stop", "ESC  STOP");
+    stop.type = "button";
+    stop.title = "Interrupt Claude (Esc)";
+    stop.addEventListener("click", () => this.host.keys("\x1b"));
+    this.status.append(mascot("ch-walker"), this.statusText, stop);
+
+    this.waitBox = el("div", "ch-wait");
+    this.waitBox.hidden = true;
+    this.askBox = el("div", "ch-wait ch-ask");
+    this.askBox.hidden = true;
+    const askText = el("span", "ch-wait-title", "THE TERMINAL IS ASKING YOU SOMETHING");
+    const askRow = el("div", "ch-wait-actions");
+    const show = el("button", "primary", "SHOW TERMINAL");
+    show.type = "button";
+    show.addEventListener("click", () => this.host.showTerminal());
+    askRow.append(show);
+    this.askBox.append(askText, askRow);
+
+    const box = el("div", "ch-input");
+    const glyph = el("span", "ch-glyph", "❯");
+    this.input = el("textarea");
+    this.input.rows = 1;
+    this.input.spellcheck = false;
+    this.input.placeholder = "Talk to Claude   ·   Enter sends   ·   Shift+Enter new line   ·   Esc stops";
+    this.input.addEventListener("input", () => this.grow());
+    this.input.addEventListener("keydown", (event) => this.key(event));
+    this.input.addEventListener("paste", (event) => void this.paste(event));
+    box.append(glyph, this.input);
+
+    this.el.append(this.list, this.followButton, this.status, this.waitBox, this.askBox, box);
+    this.empty();
+  }
+
+  focus(): void {
+    this.input.focus({ preventScroll: true });
+  }
+
+  /** The conversation file changed (new session, /clear, a resume). */
+  setTranscript(path: string | null): void {
+    if (path === this.path) return;
+    this.path = path;
+    this.offset = 0;
+    this.seen.clear();
+    this.tools.clear();
+    this.list.replaceChildren();
+    this.empty();
+    void this.poll();
+  }
+
+  /** Read whatever Claude Code has written since last time. */
+  async poll(): Promise<void> {
+    const path = this.path;
+    if (!path || this.reading) return;
+    this.reading = true;
+    try {
+      const chunk = await this.host.readChat(path, this.offset);
+      if (path !== this.path) return;
+      if (chunk.skipped && this.offset === 0) this.list.append(el("div", "ch-note", "Older messages are not shown."));
+      this.offset = chunk.offset;
+      if (chunk.entries.length) {
+        this.list.querySelector(".ch-empty")?.remove();
+        for (const entry of chunk.entries) this.add(entry);
+        this.trim();
+        if (this.follow) this.toBottom(false);
+      }
+    } catch {
+      /* the file may not exist yet */
+    } finally {
+      this.reading = false;
+    }
+  }
+
+  /** A hook event: used for the "Claude needs you" card. */
+  hook(event: HookEvent): void {
+    if (event.event === "PermissionRequest" || (event.event === "Notification" && /permission/i.test(event.detail ?? ""))) {
+      this.lastHook = event;
+    } else if (event.event !== "Notification") {
+      this.lastHook = null;
+    }
+    void this.poll();
+  }
+
+  /** Follow the terminal's state: working line and the waiting card. */
+  update(model: PaneModel): void {
+    const working = model.working;
+    if (working && !this.workStart) this.workStart = performance.now();
+    if (!working) this.workStart = 0;
+    this.status.hidden = !working;
+    if (working) {
+      const secs = Math.floor((performance.now() - this.workStart) / 1000);
+      const what = model.detail && !/^[\s\S]{0,2}$/.test(model.detail) ? `  ${model.relative(model.detail)}` : "";
+      this.statusText.textContent = `${model.status}${what}  ·  ${secs}s`;
+    }
+    const waiting = model.activity === "waiting" && this.lastHook !== null;
+    if (waiting !== !this.waitBox.hidden) this.drawWait(waiting ? this.lastHook : null);
+    this.input.disabled = model.activity === "offline";
+    this.input.placeholder =
+      model.activity === "offline"
+        ? "No session running. Press Enter in the terminal (Ctrl+Shift+T) to start one."
+        : "Talk to Claude   ·   Enter sends   ·   Shift+Enter new line   ·   Esc stops";
+  }
+
+  /** A menu or question is up in the hidden terminal (and no card covers it). */
+  terminalAsks(on: boolean): void {
+    this.askBox.hidden = !on || !this.waitBox.hidden;
+  }
+
+  // ---- input -------------------------------------------------------------------
+
+  private grow(): void {
+    this.input.style.height = "auto";
+    this.input.style.height = `${Math.min(220, this.input.scrollHeight)}px`;
+  }
+
+  private key(event: KeyboardEvent): void {
+    if (this.host.shortcut(event)) {
+      event.preventDefault();
+      return;
+    }
+    if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
+      event.preventDefault();
+      this.submit();
+    } else if (event.key === "Escape") {
+      event.preventDefault();
+      this.host.keys("\x1b");
+    } else if (event.key === "ArrowUp" && !this.input.value.includes("\n") && this.input.selectionStart === 0 && this.history.length) {
+      event.preventDefault();
+      this.historyAt = Math.min(this.history.length - 1, this.historyAt + 1);
+      this.input.value = this.history[this.history.length - 1 - this.historyAt];
+      this.grow();
+    } else if (event.key === "ArrowDown" && this.historyAt >= 0 && !this.input.value.includes("\n")) {
+      event.preventDefault();
+      this.historyAt--;
+      this.input.value = this.historyAt >= 0 ? this.history[this.history.length - 1 - this.historyAt] : "";
+      this.grow();
+    }
+  }
+
+  private submit(): void {
+    const text = this.input.value.trim();
+    if (!text) return;
+    if (!this.host.send(text)) return;
+    this.history.push(text);
+    if (this.history.length > 100) this.history.shift();
+    this.historyAt = -1;
+    this.input.value = "";
+    this.grow();
+    this.follow = true;
+    this.toBottom(true);
+    // Pickers and dialogs only work in the real terminal.
+    const command = /^\/([\w:-]+)\s*$/.exec(text)?.[1];
+    if (command && INTERACTIVE.has(command)) window.setTimeout(() => this.host.showTerminal(), 250);
+  }
+
+  private async paste(event: ClipboardEvent): Promise<void> {
+    const image = Array.from(event.clipboardData?.files ?? []).find((f) => f.type.startsWith("image/"));
+    if (!image) return;
+    event.preventDefault();
+    const path = await this.host.pasteImage(image);
+    if (!path) return;
+    const at = this.input.selectionStart ?? this.input.value.length;
+    const text = (/\s/.test(path) ? `"${path}"` : path) + " ";
+    this.input.value = this.input.value.slice(0, at) + text + this.input.value.slice(at);
+    this.input.selectionStart = this.input.selectionEnd = at + text.length;
+    this.grow();
+  }
+
+  // ---- the waiting card ------------------------------------------------------------
+
+  private drawWait(event: HookEvent | null): void {
+    this.waitBox.hidden = !event;
+    if (!event) {
+      this.waitBox.replaceChildren();
+      return;
+    }
+    const title = el("div", "ch-wait-title", "CLAUDE NEEDS YOUR PERMISSION");
+    const what = el("div", "ch-wait-what");
+    what.textContent = event.tool
+      ? `${event.tool}${event.detail ? `  ${this.host.relative(event.detail)}` : ""}`
+      : event.detail ?? "";
+    const row = el("div", "ch-wait-actions");
+    const button = (label: string, title: string, keys: string[], cls = "") => {
+      const b = el("button", cls, label);
+      b.type = "button";
+      b.title = title;
+      b.addEventListener("click", () => {
+        keys.forEach((k, i) => window.setTimeout(() => this.host.keys(k), i * 120));
+        this.lastHook = null;
+        this.drawWait(null);
+        this.focus();
+      });
+      row.append(b);
+    };
+    button("YES", "Allow this once (Enter)", ["\r"], "primary");
+    button("YES, DON'T ASK AGAIN", "Allow it from now on in this project", ["\x1b[B", "\r"]);
+    button("NO", "Refuse, then tell Claude what to do instead (Esc)", ["\x1b"], "danger");
+    const term = el("button", "", "SHOW TERMINAL");
+    term.type = "button";
+    term.title = "See the full question in the terminal (Ctrl+Shift+T)";
+    term.addEventListener("click", () => this.host.showTerminal());
+    row.append(term);
+    this.waitBox.replaceChildren(title, what, row);
+  }
+
+  // ---- entries -----------------------------------------------------------------
+
+  private empty(): void {
+    if (this.list.children.length) return;
+    const note = el("div", "ch-empty");
+    note.append(
+      el("b", "", "CHAT VIEW"),
+      el(
+        "p",
+        "",
+        "Claude runs in the terminal behind this view. Its replies, the files it changes and the commands it runs show up here as it works.",
+      ),
+      el("p", "", "Ctrl+Shift+T switches to the real terminal and back, for pickers like /model or anything this view can't show."),
+    );
+    this.list.append(note);
+  }
+
+  private trim(): void {
+    while (this.list.children.length > MAX_ENTRIES) this.list.firstElementChild?.remove();
+  }
+
+  private toBottom(smooth: boolean): void {
+    this.list.scrollTo({ top: this.list.scrollHeight, behavior: smooth ? "smooth" : "auto" });
+    this.followButton.hidden = true;
+  }
+
+  private add(entry: ChatEntry): void {
+    if (this.seen.has(entry.uuid)) return;
+    this.seen.add(entry.uuid);
+    switch (entry.kind) {
+      case "user": {
+        const row = el("div", "ch-user");
+        row.append(el("span", "ch-glyph", "❯"), el("span", "ch-user-text", entry.text));
+        if (entry.time) row.title = new Date(entry.time).toLocaleString();
+        this.list.append(row);
+        break;
+      }
+      case "text": {
+        const row = el("div", "ch-text");
+        row.append(el("span", "ch-dot", "●"), markdown(entry.text));
+        this.list.append(row);
+        break;
+      }
+      case "note":
+        this.list.append(el("div", "ch-note", entry.text));
+        break;
+      case "tool":
+        this.addTool(entry);
+        break;
+      case "result":
+        this.addResult(entry);
+        break;
+    }
+  }
+
+  private target(name: string, input: Record<string, unknown>): string {
+    const file = str(input.file_path) || str(input.notebook_path) || str(input.path);
+    if (file) return this.host.relative(file);
+    return (
+      str(input.command) ||
+      str(input.pattern) ||
+      str(input.description) ||
+      str(input.url) ||
+      str(input.query) ||
+      str(input.skill) ||
+      (name === "TodoWrite" ? "to-do list" : "")
+    )
+      .split("\n")[0]
+      .slice(0, 160);
+  }
+
+  private addTool(entry: ChatEntry): void {
+    const input = (entry.input ?? {}) as Record<string, unknown>;
+    const short = entry.name.startsWith("mcp__") ? entry.name.split("__").pop() ?? entry.name : entry.name;
+    const card = el("div", "ch-tool");
+    const head = el("div", "ch-tool-head");
+    const verb = el("b", "", VERBS[entry.name] ?? short.toUpperCase());
+    const target = this.target(entry.name, input);
+    const file = str(input.file_path) || str(input.notebook_path);
+    const what = el(file ? "button" : "span", "ch-target", target);
+    if (file) {
+      (what as HTMLButtonElement).type = "button";
+      what.title = `${file}\nClick to open`;
+      what.addEventListener("click", () => this.host.openFile(file));
+    } else if (target) {
+      what.title = target;
+    }
+    const state = el("i", "ch-state", "…");
+    head.append(el("span", "ch-tool-dot", "▸"), verb, what, state);
+    const body = el("div", "ch-tool-body");
+    card.append(head, body);
+
+    // What the call contains: a diff, the code written, the command, the plan.
+    const name = entry.name;
+    if (name === "Edit" || name === "MultiEdit") {
+      const edits = Array.isArray(input.edits)
+        ? (input.edits as Record<string, unknown>[])
+        : [{ old_string: input.old_string, new_string: input.new_string }];
+      let added = 0;
+      let removed = 0;
+      for (const edit of edits.slice(0, 20)) {
+        const diff = el("div", "ch-diff");
+        for (const line of diffLines(str(edit.old_string), str(edit.new_string)).slice(0, 400)) {
+          if (line.sign === "+") added++;
+          if (line.sign === "-") removed++;
+          const row = el("div", line.sign === "+" ? "add" : line.sign === "-" ? "del" : "ctx");
+          row.textContent = `${line.sign} ${line.text}`;
+          diff.append(row);
+        }
+        body.append(diff);
+      }
+      head.insertBefore(el("span", "ch-counts", `+${added} -${removed}`), state);
+    } else if (name === "Write" || name === "NotebookEdit") {
+      const text = str(input.content) || str(input.new_source);
+      const lines = text.split("\n");
+      const pre = el("pre", "ch-code");
+      pre.textContent = lines.slice(0, 14).join("\n");
+      body.append(pre);
+      head.insertBefore(el("span", "ch-counts", `${lines.length} lines`), state);
+      if (lines.length > 14) {
+        const more = el("button", "ch-more", `show all ${lines.length} lines`);
+        more.type = "button";
+        more.addEventListener("click", () => {
+          pre.textContent = text;
+          more.remove();
+        });
+        body.append(more);
+      }
+    } else if (name === "Bash" || name === "PowerShell") {
+      body.append(el("pre", "ch-cmd", str(input.command)));
+    } else if (name === "TodoWrite" && Array.isArray(input.todos)) {
+      const list = el("ul", "ch-todos");
+      for (const todo of input.todos as Record<string, unknown>[]) {
+        const li = el("li", str(todo.status));
+        li.append(el("i"), el("span", "", str(todo.content)));
+        list.append(li);
+      }
+      body.append(list);
+    } else if (name === "AskUserQuestion" && Array.isArray(input.questions)) {
+      for (const q of (input.questions as Record<string, unknown>[]).slice(0, 4)) {
+        const block = el("div", "ch-question");
+        block.append(el("p", "", str(q.question)));
+        const options = Array.isArray(q.options) ? (q.options as Record<string, unknown>[]) : [];
+        const single = (input.questions as unknown[]).length === 1 && !q.multiSelect;
+        options.forEach((option, index) => {
+          const b = el("button", "ch-option", str(option.label));
+          b.type = "button";
+          b.title = str(option.description) || "Answer with this";
+          b.disabled = !single;
+          b.addEventListener("click", () => {
+            const keys = [...Array(index).fill("\x1b[B"), "\r"];
+            keys.forEach((k, i) => window.setTimeout(() => this.host.keys(k), i * 90));
+            block.querySelectorAll("button").forEach((x) => ((x as HTMLButtonElement).disabled = true));
+            b.classList.add("picked");
+          });
+          block.append(b);
+        });
+        if (!single) block.append(el("p", "ch-hint", "Answer in the terminal (Ctrl+Shift+T)."));
+        body.append(block);
+      }
+    } else if (name === "ExitPlanMode" && str(input.plan)) {
+      body.append(markdown(str(input.plan)));
+    } else if ((name === "Task" || name === "Agent") && str(input.prompt)) {
+      const p = el("div", "ch-agent", str(input.prompt).split("\n").slice(0, 3).join(" ").slice(0, 300));
+      body.append(p);
+    }
+    if (!body.childElementCount) body.remove();
+    this.tools.set(entry.toolId, { el: card, name, input, state, body, done: false });
+    this.list.append(card);
+  }
+
+  private addResult(entry: ChatEntry): void {
+    const card = this.tools.get(entry.toolId);
+    if (!card) return;
+    card.done = true;
+    card.el.classList.add(entry.error ? "failed" : "done");
+    card.state.textContent = entry.error ? "✗" : "✓";
+    const text = entry.text.replace(/\s+$/, "");
+    const shell = card.name === "Bash" || card.name === "PowerShell";
+    const lines = text ? text.split("\n") : [];
+    if (card.name === "Read") {
+      card.state.textContent = entry.error ? "✗" : `${lines.length} lines ✓`;
+    } else if (card.name === "Grep" || card.name === "Glob") {
+      card.state.textContent = entry.error ? "✗" : `${lines.filter(Boolean).length} found ✓`;
+    }
+    // Show output for commands and failures, folded when long.
+    if ((shell || entry.error) && text) {
+      if (!card.body.isConnected) card.el.append(card.body);
+      const pre = el("pre", `ch-out${entry.error ? " failed" : ""}`);
+      const keep = 12;
+      pre.textContent = lines.length > keep ? lines.slice(-keep).join("\n") : text;
+      card.body.append(pre);
+      if (lines.length > keep) {
+        const more = el("button", "ch-more", `show all ${lines.length} lines`);
+        more.type = "button";
+        more.addEventListener("click", () => {
+          pre.textContent = text;
+          more.remove();
+        });
+        card.body.insertBefore(more, pre);
+      }
+    }
+    if (card.name === "AskUserQuestion") {
+      card.body.querySelectorAll("button").forEach((b) => ((b as HTMLButtonElement).disabled = true));
+      if (text) card.body.append(el("p", "ch-hint", text.split("\n")[0].slice(0, 200)));
+    }
+  }
+}

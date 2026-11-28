@@ -190,6 +190,24 @@ export interface HistoryRow {
   output: number;
 }
 
+/** One piece of a conversation, for the chat view. */
+export interface ChatEntry {
+  kind: "user" | "text" | "tool" | "result" | "note";
+  uuid: string;
+  time: string;
+  text: string;
+  name: string;
+  toolId: string;
+  input: Record<string, unknown> | null;
+  error: boolean;
+}
+
+export interface ChatChunk {
+  entries: ChatEntry[];
+  offset: number;
+  skipped: boolean;
+}
+
 export interface UpdateInfo {
   version: string;
   current: string;
@@ -234,6 +252,8 @@ export interface Backend {
   /** Past conversations for a project folder, newest first. */
   listSessions(cwd: string): Promise<SessionInfo[]>;
   readSession(path: string): Promise<Conversation>;
+  /** What was added to a conversation file since byte `offset`. */
+  chatSince(path: string, offset: number): Promise<ChatChunk>;
   /** Delete a past conversation's files for good. */
   deleteSession(cwd: string, id: string): Promise<void>;
   revealFile(path: string): Promise<void>;

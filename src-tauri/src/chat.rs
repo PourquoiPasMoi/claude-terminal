@@ -1,0 +1,218 @@
+//! The chat view: what Claude and you said, the tools it used and their
+//! results, read from the conversation file Claude Code writes as it works.
+//! The UI asks for whatever was added since its last read (by byte offset).
+
+use std::fs::File;
+use std::io::{Read, Seek, SeekFrom};
+
+use serde::Serialize;
+use serde_json::{json, Value};
+
+use crate::sessions::user_entry;
+
+/// Longest text passed on per field (code written, a command's output...).
+const MAX_FIELD: usize = 48 * 1024;
+const MAX_RESULT: usize = 12 * 1024;
+/// A first read of a long conversation starts this far from the end.
+const MAX_FIRST_READ: u64 = 6 * 1024 * 1024;
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChatEntry {
+    /// "user", "text", "tool", "result" or "note".
+    kind: &'static str,
+    /// Entry id, so nothing is shown twice.
+    uuid: String,
+    time: String,
+    text: String,
+    /// Tool name, for "tool".
+    name: String,
+    /// Tool call id, linking a "tool" to its "result".
+    tool_id: String,
+    /// Tool input, long strings cut down, for "tool".
+    input: Value,
+    /// For "result": the tool failed.
+    error: bool,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChatChunk {
+    entries: Vec<ChatEntry>,
+    /// Where the next read starts.
+    offset: u64,
+    /// The first read skipped the start of a very long conversation.
+    skipped: bool,
+}
+
+fn cut(text: &str, max: usize) -> String {
+    if text.len() <= max {
+        return text.to_string();
+    }
+    let mut end = max;
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    format!("{}\n… (cut short)", &text[..end])
+}
+
+/// The input of a tool call with long strings shortened.
+fn trim(value: &Value) -> Value {
+    match value {
+        Value::String(s) => Value::String(cut(s, MAX_FIELD)),
+        Value::Array(items) => Value::Array(items.iter().take(200).map(trim).collect()),
+        Value::Object(map) => Value::Object(map.iter().map(|(k, v)| (k.clone(), trim(v))).collect()),
+        other => other.clone(),
+    }
+}
+
+fn result_text(block: &Value) -> String {
+    match block.get("content") {
+        Some(Value::String(s)) => s.clone(),
+        Some(Value::Array(parts)) => parts
+            .iter()
+            .filter_map(|p| match p.get("type").and_then(Value::as_str) {
+                Some("text") => p.get("text").and_then(Value::as_str).map(str::to_string),
+                Some("image") => Some("[image]".to_string()),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+            .join("\n"),
+        _ => String::new(),
+    }
+}
+
+fn entry(kind: &'static str, uuid: String, time: &str) -> ChatEntry {
+    ChatEntry {
+        kind,
+        uuid,
+        time: time.to_string(),
+        text: String::new(),
+        name: String::new(),
+        tool_id: String::new(),
+        input: Value::Null,
+        error: false,
+    }
+}
+
+fn parse_line(line: &str, out: &mut Vec<ChatEntry>) {
+    let is_user = line.contains("\"type\":\"user\"");
+    if !is_user && !line.contains("\"type\":\"assistant\"") {
+        return;
+    }
+    let Ok(v) = serde_json::from_str::<Value>(line) else { return };
+    if v.get("isSidechain").and_then(Value::as_bool).unwrap_or(false) {
+        return;
+    }
+    let uuid = v.get("uuid").and_then(Value::as_str).unwrap_or("").to_string();
+    let time = v.get("timestamp").and_then(Value::as_str).unwrap_or("");
+    let content = v.pointer("/message/content");
+
+    if is_user {
+        // Tool results come back as user entries.
+        if let Some(Value::Array(blocks)) = content {
+            let mut any = false;
+            for (i, block) in blocks.iter().enumerate() {
+                if block.get("type").and_then(Value::as_str) != Some("tool_result") {
+                    continue;
+                }
+                any = true;
+                let mut e = entry("result", format!("{uuid}:{i}"), time);
+                e.tool_id = block.get("tool_use_id").and_then(Value::as_str).unwrap_or("").to_string();
+                e.error = block.get("is_error").and_then(Value::as_bool).unwrap_or(false);
+                e.text = cut(&result_text(block), MAX_RESULT);
+                out.push(e);
+            }
+            if any {
+                return;
+            }
+        }
+        if let Some((role, text)) = user_entry(&v) {
+            let mut e = entry(if role == "user" { "user" } else { "note" }, uuid, time);
+            e.text = text;
+            out.push(e);
+        }
+        return;
+    }
+
+    let Some(Value::Array(blocks)) = content else { return };
+    for (i, block) in blocks.iter().enumerate() {
+        match block.get("type").and_then(Value::as_str) {
+            Some("text") => {
+                let text = block.get("text").and_then(Value::as_str).unwrap_or("").trim();
+                if text.is_empty() {
+                    continue;
+                }
+                let mut e = entry("text", format!("{uuid}:{i}"), time);
+                e.text = cut(text, MAX_FIELD);
+                out.push(e);
+            }
+            Some("tool_use") => {
+                let mut e = entry("tool", format!("{uuid}:{i}"), time);
+                e.name = block.get("name").and_then(Value::as_str).unwrap_or("tool").to_string();
+                e.tool_id = block.get("id").and_then(Value::as_str).unwrap_or("").to_string();
+                e.input = trim(block.get("input").unwrap_or(&json!({})));
+                out.push(e);
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Everything added to a conversation file since `offset`. Only whole lines
+/// are read; a line still being written is picked up next time.
+#[tauri::command(async)]
+pub fn chat_since(path: String, offset: u64) -> Result<ChatChunk, String> {
+    let mut file = File::open(&path).map_err(|e| format!("Cannot open the conversation: {e}"))?;
+    let len = file.metadata().map_err(|e| e.to_string())?.len();
+    if offset >= len {
+        return Ok(ChatChunk { entries: Vec::new(), offset: offset.min(len), skipped: false });
+    }
+    let mut start = offset;
+    let mut skipped = false;
+    if offset == 0 && len > MAX_FIRST_READ {
+        start = len - MAX_FIRST_READ;
+        skipped = true;
+    }
+    file.seek(SeekFrom::Start(start)).map_err(|e| e.to_string())?;
+    let mut bytes = Vec::with_capacity((len - start) as usize);
+    file.take(len - start).read_to_end(&mut bytes).map_err(|e| e.to_string())?;
+    // Skip a partial first line after jumping ahead.
+    let mut from = 0;
+    if skipped {
+        from = bytes.iter().position(|&b| b == b'\n').map(|p| p + 1).unwrap_or(bytes.len());
+    }
+    let end = bytes.iter().rposition(|&b| b == b'\n').map(|p| p + 1).unwrap_or(0);
+    if end <= from {
+        return Ok(ChatChunk { entries: Vec::new(), offset: start + from as u64, skipped });
+    }
+    let text = String::from_utf8_lossy(&bytes[from..end]);
+    let mut entries = Vec::new();
+    for line in text.lines() {
+        parse_line(line, &mut entries);
+    }
+    Ok(ChatChunk { entries, offset: start + end as u64, skipped })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_line;
+
+    #[test]
+    fn lines() {
+        let mut out = Vec::new();
+        parse_line(r#"{"type":"user","uuid":"u1","timestamp":"t","message":{"content":"fix it"}}"#, &mut out);
+        parse_line(
+            r#"{"type":"assistant","uuid":"a1","timestamp":"t","message":{"content":[{"type":"text","text":"Sure."},{"type":"tool_use","id":"x","name":"Bash","input":{"command":"ls"}}]}}"#,
+            &mut out,
+        );
+        parse_line(
+            r#"{"type":"user","uuid":"u2","timestamp":"t","message":{"content":[{"type":"tool_result","tool_use_id":"x","content":"a.txt"}]}}"#,
+            &mut out,
+        );
+        let kinds: Vec<_> = out.iter().map(|e| e.kind).collect();
+        assert_eq!(kinds, ["user", "text", "tool", "result"]);
+        assert_eq!(out[3].tool_id, "x");
+        assert_eq!(out[3].text, "a.txt");
+    }
+}

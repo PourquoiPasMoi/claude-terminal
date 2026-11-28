@@ -172,6 +172,11 @@ fn user_text(entry: &Value) -> Option<(&'static str, String)> {
     Some(("user", shorten(text, MAX_TEXT)))
 }
 
+/// What a user entry says, for the chat view: ("user" | "note", text).
+pub(crate) fn user_entry(entry: &Value) -> Option<(&'static str, String)> {
+    user_text(entry)
+}
+
 fn is_sidechain(entry: &Value) -> bool {
     entry.get("isSidechain").and_then(Value::as_bool).unwrap_or(false)
 }

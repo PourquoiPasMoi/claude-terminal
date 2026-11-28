@@ -253,6 +253,27 @@ export function createBackend(): Backend {
         ],
       };
     },
+    async chatSince(_path, offset) {
+      if (offset > 0) return { entries: [], offset, skipped: false };
+      const e = (kind: "user" | "text" | "tool" | "result", uuid: string, extra: object) => ({
+        kind, uuid, time: "", text: "", name: "", toolId: "", input: null, error: false, ...extra,
+      });
+      return {
+        offset: 1,
+        skipped: false,
+        entries: [
+          e("user", "1", { text: "fix the failing login test" }),
+          e("text", "2", { text: "I'll look at the test first, then the **session** check in `session.ts`." }),
+          e("tool", "3", { name: "Read", toolId: "r1", input: { file_path: `${root}/tests/login.test.ts` } }),
+          e("result", "4", { toolId: "r1", text: "1	test('expired token', ...)" }),
+          e("tool", "5", { name: "Edit", toolId: "e1", input: { file_path: `${root}/src/auth/session.ts`, old_string: "  if (token.expires < now()) return null;", new_string: "  if (token.expires <= now()) return null;" } }),
+          e("result", "6", { toolId: "e1", text: "ok" }),
+          e("tool", "7", { name: "Bash", toolId: "b1", input: { command: "npm test" } }),
+          e("result", "8", { toolId: "b1", text: "PASS tests/login.test.ts\n  4 passed" }),
+          e("text", "9", { text: "Fixed. The check used `<` where an expired token needs `<=`.\n\n- one line changed\n- all 4 tests pass" }),
+        ],
+      };
+    },
     async revealFile() {},
     async openPath() {},
     async openTerminal() {},

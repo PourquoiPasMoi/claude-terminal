@@ -1,4 +1,5 @@
 import type { Backend, HookEvent } from "./backend";
+import { ChatView } from "./chat";
 import { EFFORTS, launchArgs, launchEffort, launchFocus, launchModel, MODELS, modelLabel } from "./launch";
 import { mascot } from "./mascot";
 import { closeMenu, menuOpenFrom, showMenuBelow } from "./menu";
@@ -41,7 +42,13 @@ function savePref(key: string, value: string): void {
 
 // Header buttons: a small drawing plus a word, so they explain themselves.
 // The words hide when the terminal is narrow.
+/** Chat view for new terminals: on unless turned off in Settings. */
+export function chatDefault(): boolean {
+  return loadPref("chatView", "1") === "1";
+}
+
 const ICONS = {
+  chat: '<svg viewBox="0 0 14 12"><path d="M1.5 1.5h11v7h-6l-3 2.5v-2.5h-2z"/></svg><span>TERMINAL</span>',
   work: '<svg viewBox="0 0 14 12"><path d="M1.5 1.5h11v9h-11zM1.5 7h11"/><path class="fill" d="M2.5 8h9v1.5h-9z"/></svg><span>WORK</span>',
   right:
     '<svg viewBox="0 0 14 12"><path d="M1.5 1.5h11v9h-11zM7 1.5v9"/><path class="fill" d="M8 2.5h3.5v7H8z"/></svg><span>SPLIT RIGHT</span>',
@@ -80,6 +87,9 @@ export class Pane {
   private decoder = new TextDecoder();
   private lastUsage = 0;
   private usageTimer = 0;
+  private chat: ChatView;
+  private chatButton: HTMLButtonElement;
+  private chatTimer = 0;
 
   /** Session id to reopen on the next start (`claude --resume`). */
   private resume: string | null;
@@ -133,6 +143,10 @@ export class Pane {
       head.append(b);
       return b;
     };
+    this.chatButton = button(ICONS.chat, "Switch between the chat view and the real terminal (Ctrl+Shift+T)", () =>
+      this.setChat(!this.el.classList.contains("chat-on")),
+    );
+    this.chatButton.classList.add("pane-chat-btn");
     const workButton = button(ICONS.work, "Show or hide the work panel (Ctrl+Shift+J)", () => this.toggleWork());
     workButton.classList.add("pane-work-btn");
     button(ICONS.right, "Split right (Ctrl+Shift+D)", () => this.host.shortcut(this, "split-right"));
@@ -174,7 +188,19 @@ export class Pane {
       },
       () => this.toggleWork(false),
     );
-    body.append(termBox, this.tray, divider, this.work.el);
+    this.chat = new ChatView({
+      send: (text) => this.say(text),
+      keys: (data) => {
+        if (this.running) this.host.backend.write(this.sessionId, data);
+      },
+      showTerminal: () => this.setChat(false),
+      openFile: (path) => this.host.openFile(this, path),
+      relative: (path) => this.model.relative(path),
+      pasteImage: (file) => this.saveImage(file),
+      readChat: (path, offset) => this.host.backend.chatSince(path, offset),
+      shortcut: (event) => this.chatShortcut(event),
+    });
+    body.append(termBox, this.chat.el, this.tray, divider, this.work.el);
     this.el.append(head, body);
     this.applyWorkRatio(Number(loadPref("workRatio", "0.36")) || 0.36);
     this.makeWorkResizable(body, divider);
@@ -195,7 +221,8 @@ export class Pane {
       resize: (cols, rows) => {
         if (this.running) this.host.backend.resize(this.sessionId, cols, rows);
       },
-      shortcut: (which) => (which === "work" ? this.toggleWork() : this.host.shortcut(this, which)),
+      shortcut: (which) =>
+        which === "work" ? this.toggleWork() : which === "chat" ? this.setChat(true) : this.host.shortcut(this, which),
       image: (file) => void this.pasteImage(file),
     });
     this.view.term.textarea?.addEventListener("focus", () => this.host.focus(this));
@@ -204,6 +231,70 @@ export class Pane {
     this.toggleWork(loadPref("workPanel", "1") === "1", false);
 
     this.showCwd();
+    this.setChat(chatDefault(), false);
+    // The chat view follows the conversation file and the terminal's state.
+    this.chatTimer = window.setInterval(() => {
+      if (!this.el.classList.contains("chat-on")) return;
+      this.chat.setTranscript(this.model.transcript);
+      void this.chat.poll();
+      this.chat.update(this.model);
+      // A question only the terminal shows (trust this folder?, a picker):
+      // point at it instead of looking stuck.
+      const screen = this.running && !this.model.working ? this.view.screenText(14) : "";
+      this.chat.terminalAsks(/Enter to confirm|Esc to cancel|Do you trust|\(y\/n\)|❯ 1\./i.test(screen));
+    }, 600);
+  }
+
+  /** Show the chat view (Claude's terminal keeps running hidden behind it) or the terminal. */
+  setChat(on: boolean, focus = true): void {
+    this.el.classList.toggle("chat-on", on);
+    this.chatButton.setAttribute("aria-pressed", String(!on));
+    const label = this.chatButton.querySelector("span");
+    if (label) label.textContent = on ? "TERMINAL" : "CHAT";
+    this.chatButton.title = on
+      ? "Show the real terminal (Ctrl+Shift+T)"
+      : "Back to the chat view (Ctrl+Shift+T)";
+    if (on) {
+      this.chat.setTranscript(this.model.transcript);
+      this.chat.update(this.model);
+      void this.chat.poll();
+    }
+    this.fit();
+    if (focus) this.focus();
+  }
+
+  /** Shortcuts pressed in the chat's prompt box. */
+  private chatShortcut(event: KeyboardEvent): boolean {
+    if (!event.ctrlKey || event.altKey || !event.shiftKey) return false;
+    const map: Record<string, () => void> = {
+      KeyT: () => this.setChat(false),
+      KeyD: () => this.host.shortcut(this, "split-right"),
+      KeyE: () => this.host.shortcut(this, "split-down"),
+      KeyW: () => this.host.shortcut(this, "close"),
+      KeyJ: () => this.toggleWork(),
+      KeyK: () => this.host.appShortcut("prompts"),
+      KeyF: () => this.host.appShortcut("search"),
+    };
+    const run = map[event.code];
+    if (!run) return false;
+    run();
+    return true;
+  }
+
+  /**
+   * Send a prompt typed in the chat view. Slash commands are typed as they
+   * are; other text is pasted (so several lines stay one prompt), then Enter.
+   */
+  private say(text: string): boolean {
+    if (!this.running) return false;
+    if (/^\/\S+( [^\n]*)?$/.test(text)) return this.command(text);
+    const id = this.sessionId;
+    this.host.backend.write(id, `\x1b[200~${text}\x1b[201~`);
+    window.setTimeout(() => {
+      if (this.running && this.sessionId === id) this.host.backend.write(id, "\r");
+    }, 150);
+    this.model.keystroke();
+    return true;
   }
 
   get id(): number {
@@ -222,7 +313,8 @@ export class Pane {
   }
 
   focus(): void {
-    this.view.term.focus();
+    if (this.el.classList.contains("chat-on")) this.chat.focus();
+    else this.view.term.focus();
   }
 
   fit(): void {
@@ -446,6 +538,7 @@ Thinking effort: ${effort}
 
   async dispose(): Promise<void> {
     this.disposed = true;
+    window.clearInterval(this.chatTimer);
     await this.stop();
     this.clearImages();
     this.view.dispose();
@@ -454,6 +547,7 @@ Thinking effort: ${effort}
 
   handleHook(event: HookEvent): void {
     this.model.handle(event);
+    this.chat.hook(event);
     this.work.handle(event);
     // The prompt went out with its images: the previews are done.
     if (event.event === "UserPromptSubmit") this.clearImages();
@@ -551,15 +645,22 @@ Thinking effort: ${effort}
   }
 
   private async pasteImage(file: File): Promise<void> {
-    if (!this.running) return;
+    const path = await this.saveImage(file);
+    if (path) this.view.term.paste(quote(path));
+  }
+
+  /** Store a pasted image in a temp file, show its thumbnail, return its path. */
+  private async saveImage(file: File): Promise<string | null> {
+    if (!this.running) return null;
     try {
       const bytes = new Uint8Array(await file.arrayBuffer());
       const extension = (file.type.split("/")[1] || "png").replace("jpeg", "jpg").replace("+xml", "");
       const path = await this.host.backend.saveImage(bytes, extension);
-      this.view.term.paste(quote(path));
       this.addImage(URL.createObjectURL(file), path, true);
+      return path;
     } catch (err) {
       console.error("paste image", err);
+      return null;
     }
   }
 

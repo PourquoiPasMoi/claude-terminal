@@ -16,7 +16,8 @@ export type Shortcut =
   | "zoom-out"
   | "zoom-reset"
   | "prompts"
-  | "search";
+  | "search"
+  | "chat";
 
 export interface TermHandlers {
   /** Everything the user types. */
@@ -30,6 +31,8 @@ export interface TermHandlers {
 export interface TermView {
   term: Terminal;
   fit(): void;
+  /** The last lines on screen, as text. */
+  screenText(lines: number): string;
   /** Re-read the theme colours and the font settings. */
   restyle(theme: Theme): void;
   dispose(): void;
@@ -219,7 +222,9 @@ export function createTerminal(host: HTMLElement, theme: Theme, handlers: TermHa
                   ? "prompts"
                   : event.code === "KeyF"
                     ? "search"
-                    : null;
+                    : event.code === "KeyT"
+                      ? "chat"
+                      : null;
       if (shortcut) {
         event.preventDefault();
         handlers.shortcut(shortcut);
@@ -288,6 +293,7 @@ export function createTerminal(host: HTMLElement, theme: Theme, handlers: TermHa
         "-",
         { label: "Split right", hint: "Ctrl+Shift+D", action: () => handlers.shortcut("split-right") },
         { label: "Split down", hint: "Ctrl+Shift+E", action: () => handlers.shortcut("split-down") },
+        { label: "Chat view", hint: "Ctrl+Shift+T", action: () => handlers.shortcut("chat") },
         { label: "Work panel", hint: "Ctrl+Shift+J", action: () => handlers.shortcut("work") },
         { label: "Prompts and commands", hint: "Ctrl+Shift+K", action: () => handlers.shortcut("prompts") },
         "-",
@@ -357,6 +363,13 @@ export function createTerminal(host: HTMLElement, theme: Theme, handlers: TermHa
   return {
     term,
     fit,
+    screenText(lines) {
+      const buf = term.buffer.active;
+      const out: string[] = [];
+      const end = buf.baseY + term.rows;
+      for (let y = Math.max(0, end - lines); y < end; y++) out.push(buf.getLine(y)?.translateToString(true) ?? "");
+      return out.join("\n");
+    },
     restyle(theme) {
       term.options.theme = theme.terminal.palette;
       term.options.fontFamily = fontFamily() || theme.terminal.fontFamily;

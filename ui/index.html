@@ -7,6 +7,7 @@
     <link rel="stylesheet" href="/src/styles.css" />
     <link rel="stylesheet" href="/src/layout.css" />
     <link rel="stylesheet" href="/src/features.css" />
+    <link rel="stylesheet" href="/src/chat.css" />
   </head>
   <body>
     <canvas id="rain" aria-hidden="true"></canvas>
@@ -131,6 +132,8 @@
               <p id="set-mode-hint" class="set-hint"></p>
               <label class="set-check"><input id="set-latest" type="checkbox" /> On start, reopen the latest conversation</label>
               <p class="set-hint">Instead of an empty session, the app resumes the most recent conversation in the last project folder.</p>
+              <label class="set-check"><input id="set-chat" type="checkbox" /> Chat view: show the conversation instead of the terminal</label>
+              <p class="set-hint">Claude keeps running in the terminal, hidden. You see its replies, the files it changes and the commands it runs as a chat, and type into a prompt box. Ctrl+Shift+T or the TERMINAL button in a terminal's header switches between the two.</p>
               <label class="set-check"><input id="set-focus" type="checkbox" /> Focus view: keep code out of the terminal</label>
               <p class="set-hint">The terminal shows only your prompt, Claude's summary and its reply. Code it writes, edits and commands go to the WORK panel under it.</p>
               <p class="set-hint">Used when a new terminal starts. To change a running one, use the model button in its header.</p>

@@ -4,6 +4,7 @@ import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import type {
   Backend,
+  ChatChunk,
   CommandInfo,
   ContextInfo,
   Conversation,
@@ -89,6 +90,10 @@ export function createBackend(): Backend {
 
     listSessions(cwd) {
       return invoke<SessionInfo[]>("list_sessions", { cwd });
+    },
+
+    chatSince(path, offset) {
+      return invoke<ChatChunk>("chat_since", { path, offset });
     },
 
     readSession(path) {

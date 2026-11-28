@@ -95,6 +95,7 @@ export class Settings {
       box.addEventListener("change", () => setPref(key, box.checked ? "1" : "0"));
     };
     check("set-dash-start", "dashStart", () => pref("dashStart") !== "0");
+    check("set-chat", "chatView", () => pref("chatView") !== "0");
     check("set-notify-needs", "notifyNeeds", notifyNeeds);
     check("set-notify-done", "notifyDone", notifyDone);
     check("set-notify-sound", "notifySound", notifySound);

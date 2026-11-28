@@ -1,4 +1,5 @@
 mod account;
+mod chat;
 mod commands;
 mod files;
 mod git;
@@ -78,6 +79,7 @@ pub fn run() {
             git::git_discard,
             notify::attention,
             sessions::search_sessions,
+            chat::chat_since,
             usage::usage_history,
             usage::project_stats,
             sessions::list_dir,

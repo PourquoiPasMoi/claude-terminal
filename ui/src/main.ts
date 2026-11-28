@@ -293,6 +293,10 @@ async function main(): Promise<void> {
     if (key === "theme" || key === "fontSize" || key === "fontFamily") {
       for (const pane of workspace.panes) pane.restyle();
     }
+    // Turning the chat view on or off in Settings applies to every terminal.
+    if (key === "chatView") {
+      for (const pane of workspace.panes) pane.setChat(pref("chatView") !== "0", pane === workspace.active);
+    }
   });
 
   el("btn-prompts").addEventListener("click", () => palette.toggle());
@@ -306,7 +310,7 @@ async function main(): Promise<void> {
   window.addEventListener(
     "keydown",
     (event) => {
-      const inTerminal = (event.target as HTMLElement | null)?.closest?.(".xterm");
+      const inTerminal = (event.target as HTMLElement | null)?.closest?.(".xterm, .ch-input");
       if (inTerminal && viewer.panel?.startsWith("dash:") && !event.ctrlKey && !event.altKey && event.key.length === 1) {
         viewer.close();
       }
