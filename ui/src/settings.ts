@@ -87,7 +87,7 @@ export class Settings {
     this.renderCommands();
     this.renderLook();
     watchPrefs((key) => {
-      if (key === "theme" || key === "fontSize" || key === "fontFamily") this.renderLook();
+      if (key === "theme" || key === "fontSize" || key === "fontFamily" || key === "operator") this.renderLook();
     });
     const check = (id: string, key: string, on: () => boolean) => {
       const box = el<HTMLInputElement>(id);
@@ -197,6 +197,11 @@ export class Settings {
     const bigger = chip("A+", "Bigger text (Ctrl+=)", false, () => zoom(1, base));
     bigger.disabled = size >= FONT_MAX;
     el("set-size").replaceChildren(smaller, now, bigger);
+    const operator = pref("operator") === "orb" ? "orb" : "claude";
+    el("set-operator").replaceChildren(
+      chip("CLAUDE", "The pixel Claude acting out what it is doing", operator === "claude", () => setPref("operator", "claude")),
+      chip("ORB", "The spinning glyph orb", operator === "orb", () => setPref("operator", "orb")),
+    );
   }
 
   // ---- saved prompts -------------------------------------------------------

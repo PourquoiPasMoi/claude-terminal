@@ -1,6 +1,7 @@
 import { loadBackend } from "./backend";
 import { playBoot } from "./boot";
 import { Dashboard } from "./dashboard";
+import { Character } from "./character";
 import { Entity } from "./entity";
 import { fileName, toHtml, toMarkdown } from "./export";
 import { Hud } from "./hud";
@@ -46,7 +47,17 @@ async function main(): Promise<void> {
   const cwd = load("cwd") || (await backend.defaultCwd());
 
   const rain = new Rain(el<HTMLCanvasElement>("rain"), theme);
-  const entity = new Entity(el<HTMLCanvasElement>("entity"), theme);
+  // The operator figure: the pixel Claude acting out what it does, or the
+  // glyph orb (Settings > Appearance). Both get every event; one is drawn.
+  const orb = new Entity(el<HTMLCanvasElement>("entity"), theme);
+  const character = new Character(el<HTMLCanvasElement>("entity"), theme);
+  const entity = {
+    setPower: (p: number) => (orb.setPower(p), character.setPower(p)),
+    setActivity: (a: Parameters<Entity["setActivity"]>[0]) => (orb.setActivity(a), character.setActivity(a)),
+    pulse: () => (orb.pulse(), character.pulse()),
+    poke: () => (orb.poke(), character.poke()),
+    draw: (time: number, dt: number) => (pref("operator") === "orb" ? orb : character).draw(time, dt),
+  };
   const viewer = new Viewer(
     backend,
     () => {
