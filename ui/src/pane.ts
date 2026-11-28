@@ -198,6 +198,7 @@ export class Pane {
       relative: (path) => this.model.relative(path),
       pasteImage: (file) => this.saveImage(file),
       readChat: (path, offset) => this.host.backend.chatSince(path, offset),
+      glyphs: () => this.host.theme.rain.glyphs,
       shortcut: (event) => this.chatShortcut(event),
     });
     body.append(termBox, this.chat.el, this.tray, divider, this.work.el);

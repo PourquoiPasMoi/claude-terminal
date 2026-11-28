@@ -1,5 +1,6 @@
 import type { ChatChunk, ChatEntry, HookEvent } from "./backend";
 import { mascot } from "./mascot";
+import { animationsOn, decode, TypingFx } from "./scramble";
 import type { PaneModel } from "./model";
 import { diffLines } from "./work";
 
@@ -21,6 +22,8 @@ export interface ChatHost {
   /** Save a pasted image and return its path. */
   pasteImage(file: File): Promise<string | null>;
   readChat(path: string, offset: number): Promise<ChatChunk>;
+  /** Glyphs of the theme, for the scramble effects. */
+  glyphs(): string;
   /** The toggle shortcuts (Ctrl+Shift+T etc.) pressed in the prompt box. */
   shortcut(event: KeyboardEvent): boolean;
 }
@@ -216,6 +219,9 @@ export class ChatView {
   private historyAt = -1;
   private lastHook: HookEvent | null = null;
   private workStart = 0;
+  private fx: TypingFx;
+  /** Finishes the reply being decoded, if any. */
+  private finishDecode: (() => void) | null = null;
 
   constructor(private host: ChatHost) {
     this.el = el("div", "chat");
@@ -260,7 +266,10 @@ export class ChatView {
     this.input.addEventListener("input", () => this.grow());
     this.input.addEventListener("keydown", (event) => this.key(event));
     this.input.addEventListener("paste", (event) => void this.paste(event));
-    box.append(glyph, this.input);
+    const field = el("div", "ch-field");
+    field.append(this.input);
+    box.append(glyph, field);
+    this.fx = new TypingFx(this.input, () => this.host.glyphs());
 
     this.el.append(this.list, this.followButton, this.status, this.waitBox, this.askBox, box);
     this.empty();
@@ -291,10 +300,12 @@ export class ChatView {
       const chunk = await this.host.readChat(path, this.offset);
       if (path !== this.path) return;
       if (chunk.skipped && this.offset === 0) this.list.append(el("div", "ch-note", "Older messages are not shown."));
+      // New lines while you watch are animated; loading history is not.
+      const live = this.offset > 0 && chunk.entries.length <= 12 && animationsOn();
       this.offset = chunk.offset;
       if (chunk.entries.length) {
         this.list.querySelector(".ch-empty")?.remove();
-        for (const entry of chunk.entries) this.add(entry);
+        for (const entry of chunk.entries) this.add(entry, live);
         this.trim();
         if (this.follow) this.toBottom(false);
       }
@@ -362,11 +373,13 @@ export class ChatView {
       event.preventDefault();
       this.historyAt = Math.min(this.history.length - 1, this.historyAt + 1);
       this.input.value = this.history[this.history.length - 1 - this.historyAt];
+      this.fx.reset();
       this.grow();
     } else if (event.key === "ArrowDown" && this.historyAt >= 0 && !this.input.value.includes("\n")) {
       event.preventDefault();
       this.historyAt--;
       this.input.value = this.historyAt >= 0 ? this.history[this.history.length - 1 - this.historyAt] : "";
+      this.fx.reset();
       this.grow();
     }
   }
@@ -379,6 +392,7 @@ export class ChatView {
     if (this.history.length > 100) this.history.shift();
     this.historyAt = -1;
     this.input.value = "";
+    this.fx.reset();
     this.grow();
     this.follow = true;
     this.toBottom(true);
@@ -396,6 +410,7 @@ export class ChatView {
     const at = this.input.selectionStart ?? this.input.value.length;
     const text = (/\s/.test(path) ? `"${path}"` : path) + " ";
     this.input.value = this.input.value.slice(0, at) + text + this.input.value.slice(at);
+    this.fx.reset();
     this.input.selectionStart = this.input.selectionEnd = at + text.length;
     this.grow();
   }
@@ -463,21 +478,37 @@ export class ChatView {
     this.followButton.hidden = true;
   }
 
-  private add(entry: ChatEntry): void {
+  /** Decode `node` onto the screen, after finishing whatever was decoding. */
+  private reveal(node: HTMLElement): void {
+    this.finishDecode?.();
+    const finish = decode(node, () => {
+      if (this.follow) this.toBottom(false);
+    });
+    this.finishDecode = () => {
+      finish();
+      this.finishDecode = null;
+    };
+  }
+
+  private add(entry: ChatEntry, live = false): void {
     if (this.seen.has(entry.uuid)) return;
     this.seen.add(entry.uuid);
     switch (entry.kind) {
       case "user": {
         const row = el("div", "ch-user");
-        row.append(el("span", "ch-glyph", "❯"), el("span", "ch-user-text", entry.text));
+        const said = el("span", "ch-user-text", entry.text);
+        row.append(el("span", "ch-glyph", "❯"), said);
         if (entry.time) row.title = new Date(entry.time).toLocaleString();
         this.list.append(row);
+        if (live) this.reveal(said);
         break;
       }
       case "text": {
         const row = el("div", "ch-text");
-        row.append(el("span", "ch-dot", "●"), markdown(entry.text));
+        const body = markdown(entry.text);
+        row.append(el("span", "ch-dot", "●"), body);
         this.list.append(row);
+        if (live) this.reveal(body);
         break;
       }
       case "note":

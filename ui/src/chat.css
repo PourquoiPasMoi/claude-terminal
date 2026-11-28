@@ -469,8 +469,41 @@ button.ch-target:hover {
   color: var(--bright);
   text-shadow: 0 0 6px var(--fg);
 }
+.ch-field {
+  flex: 1;
+  min-width: 0;
+  position: relative;
+  display: flex;
+}
+/* The overlay that draws the typed text (so new letters can scramble). It
+   must lay text out exactly like the textarea under it. */
+.ch-mirror {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  font: 13px/20px var(--font);
+  color: var(--bright);
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  word-break: normal;
+}
+.ch-mirror .scr {
+  color: var(--fg);
+  text-shadow: 0 0 8px var(--fg);
+}
+.ch-input textarea.fx {
+  color: transparent;
+}
+.ch-input textarea.fx::selection {
+  color: transparent;
+  background: rgba(var(--fg-rgb), 0.35);
+}
 .ch-input textarea {
   flex: 1;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  word-break: normal;
   min-height: 20px;
   max-height: 220px;
   padding: 0;
@@ -485,6 +518,9 @@ button.ch-target:hover {
   outline: none;
   user-select: text;
   -webkit-user-select: text;
+}
+.ch-input textarea.fx::placeholder {
+  color: var(--dim);
 }
 .ch-input textarea::placeholder {
   white-space: nowrap;
