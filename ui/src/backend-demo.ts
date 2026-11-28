@@ -251,6 +251,8 @@ export function createBackend(): Backend {
       };
     },
     async revealFile() {},
+    async openPath() {},
+    async openTerminal() {},
     async saveImage() {
       return `${root}/pasted-image.png`;
     },
@@ -260,6 +262,53 @@ export function createBackend(): Backend {
         { name: "humanizer", description: "Rewrite text so it reads like a person wrote it", scope: "user", kind: "skill" },
       ];
     },
+    async searchSessions(_cwds, query) {
+      const q = query.toLowerCase();
+      const all = await this.listSessions(root);
+      return all
+        .filter((s) => s.title.toLowerCase().includes(q) || "the login test was failing".includes(q))
+        .map((session) => {
+          const snippet = `…we found why the login test was failing: ${session.title.toLowerCase()}`;
+          const at = snippet.toLowerCase().indexOf(q);
+          return { cwd: root, session, snippet, start: Math.max(0, at), end: at < 0 ? 0 : at + q.length, matches: 1 };
+        });
+    },
+    async gitStatus() {
+      return {
+        repo: true,
+        root,
+        branch: "main",
+        upstream: "origin/main",
+        ahead: 1,
+        behind: 0,
+        files: [
+          { path: "src/auth/session.ts", full: `${root}/src/auth/session.ts`, orig: null, index: " ", work: "M" },
+          { path: "docs/expiry-note.md", full: `${root}/docs/expiry-note.md`, orig: null, index: "?", work: "?" },
+        ],
+      };
+    },
+    async gitDiff(_root, path) {
+      return `diff --git a/${path} b/${path}\n@@ -1,4 +1,4 @@\n export function validateSession(token: Token): Session | null {\n-  if (token.expires < now()) return null;\n+  if (token.expires <= now()) return null;\n   return { user: token.user };\n }\n`;
+    },
+    async gitCommit() {
+      return "[main 1a2b3c4] demo commit";
+    },
+    async gitDiscard() {},
+    async usageHistory() {
+      const rows = [];
+      const now = Date.now();
+      for (let d = 0; d < 40; d++) {
+        const hour = new Date(now - d * 86_400_000).toISOString().slice(0, 13);
+        rows.push({ cwd: root, hour, model: "claude-opus-5-5", cost: Math.abs(Math.sin(d)) * 6, output: 40_000 });
+        if (d % 3 === 0)
+          rows.push({ cwd: "C:/projects/site", hour, model: "claude-sonnet-5-5", cost: Math.abs(Math.cos(d)) * 3, output: 9000 });
+      }
+      return rows;
+    },
+    async saveText() {
+      return null;
+    },
+    async attention() {},
     async appVersion() {
       return "demo";
     },

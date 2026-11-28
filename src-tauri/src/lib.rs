@@ -1,7 +1,9 @@
 mod account;
 mod commands;
 mod files;
+mod git;
 mod hooks;
+mod notify;
 mod pty;
 mod sessions;
 mod updater;
@@ -41,6 +43,7 @@ pub fn run() {
         .manage(pty::PtyState::default())
         .manage(usage::UsageCache::default())
         .manage(sessions::SessionCache::default())
+        .manage(sessions::SearchCache::default())
         .manage(updater::Pending::default())
         .setup(|app| {
             let server = hooks::start(app.handle().clone())?;
@@ -66,6 +69,16 @@ pub fn run() {
             files::read_file,
             files::reveal_file,
             files::save_image,
+            files::save_text,
+            files::open_path,
+            files::open_terminal,
+            git::git_status,
+            git::git_diff,
+            git::git_commit,
+            git::git_discard,
+            notify::attention,
+            sessions::search_sessions,
+            usage::usage_history,
             sessions::list_dir,
             sessions::list_sessions,
             sessions::read_session,

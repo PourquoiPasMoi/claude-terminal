@@ -27,6 +27,12 @@ export class Rain {
     window.addEventListener("resize", () => this.resize());
   }
 
+  /** Start over in the current theme's colours and glyphs. */
+  repaint(): void {
+    this.head = this.theme.colors.bright;
+    this.resize();
+  }
+
   /** How fast the rain falls (1 = full speed) and the colour of the leading glyph. */
   set(intensity: number, headColor: string): void {
     this.target = intensity;

@@ -1,5 +1,7 @@
 import type { Backend, CommandInfo, ContextInfo, DirEntry, PlanUsage } from "./backend";
+import { GitView } from "./git";
 import { inUse } from "./launch";
+import { type MenuEntry, showMenu } from "./menu";
 import type { Change, FileEntry, PaneModel } from "./model";
 import type { Theme } from "./theme";
 
@@ -33,6 +35,21 @@ function resetText(iso: string): string {
   return at.toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" });
 }
 
+type Tab = "files" | "git" | "log" | "ctx";
+const TABS: Tab[] = ["files", "git", "log", "ctx"];
+
+/** What the operator panel can ask the rest of the app to do. */
+export interface HudActions {
+  openFile(file: FileEntry): void;
+  /** Type text into the focused terminal's prompt. */
+  insert(text: string): void;
+  /** Start a new conversation in a folder. */
+  newSession(dir: string): void;
+  showDiff(title: string, path: string, text: string, meta: string): void;
+  /** Open the dashboard for a project folder. */
+  dashboard(cwd: string): void;
+}
+
 /** Context-window sizes the gauge can be measured against. 0 = from the model. */
 const LIMITS = [0, 200_000, 1_000_000];
 
@@ -45,7 +62,10 @@ export class Hud {
   private shown = 0;
   private typed = "";
   private frame = 0;
-  private tab: "log" | "files" | "ctx" = "log";
+  private tab: Tab = "files";
+  private git: GitView;
+  /** Some terminal has Claude working: plan limits refresh faster. */
+  private working = false;
   private limitChoice = 0;
 
   // Project file tree for the FILES tab: listings by folder key, folders
@@ -70,6 +90,7 @@ export class Hud {
   private costSession = el("cost-session");
   private costProject = el("cost-project");
   private tabCtx = el("tab-ctx");
+  private tabGit = el("tab-git");
   private limitsEl = el("limits");
   private powerModel = el("power-model");
   private powerEffort = el("power-effort");
@@ -82,18 +103,48 @@ export class Hud {
   private ctxInfo: { cwd: string; info: ContextInfo; skills: CommandInfo[] } | null = null;
   private ctxBusy = "";
 
+  private onOpenFile: (file: FileEntry) => void;
+
   constructor(
     private theme: Theme,
     private backend: Backend,
-    private onOpenFile: (file: FileEntry) => void,
+    private actions: HudActions,
   ) {
+    this.onOpenFile = (file) => actions.openFile(file);
+    this.git = new GitView({
+      backend,
+      showDiff: (title, path, text, meta) => actions.showDiff(title, path, text, meta),
+      openFile: (path, rel) => actions.openFile({ path, rel, fresh: false, edits: 0, time: "" }),
+      redraw: () => {
+        if (this.tab === "git") this.renderList();
+      },
+    });
     this.tabLog.addEventListener("click", () => this.setTab("log"));
     this.tabFiles.addEventListener("click", () => this.setTab("files"));
+    this.tabGit.addEventListener("click", () => this.setTab("git"));
     this.tabCtx.addEventListener("click", () => this.setTab("ctx"));
-    {
-      window.setTimeout(() => void this.loadPlan(true), 1500);
-      window.setInterval(() => void this.loadPlan(false), 60_000);
+    try {
+      const saved = localStorage.getItem("hudTab") as Tab | null;
+      if (saved && TABS.includes(saved)) this.tab = saved;
+    } catch {
+      /* default */
     }
+    this.markTabs();
+    // Plan limits: soon after start, then every 20 s while Claude works and
+    // every minute otherwise (see tick), and after every reply.
+    window.setTimeout(() => void this.loadPlan(true), 1500);
+
+    const cost = el("cost");
+    const openDash = () => {
+      if (this.model?.cwd) actions.dashboard(this.model.cwd);
+    };
+    cost.addEventListener("click", openDash);
+    cost.addEventListener("keydown", (event) => {
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        openDash();
+      }
+    });
 
     try {
       this.limitChoice = Number(localStorage.getItem("ctxLimit")) || 0;
@@ -124,12 +175,34 @@ export class Hud {
     if (model === this.model) this.render(what);
   }
 
-  private setTab(tab: "log" | "files" | "ctx"): void {
+  /** Claude started or stopped working in some terminal. */
+  setWorking(working: boolean): void {
+    this.working = working;
+  }
+
+  /** A reply or tool call finished: limits and git status may have moved. */
+  pulse(): void {
+    void this.loadPlan(false, 15_000);
+    if (this.tab === "git" && this.model) this.git.refresh(this.model.cwd, 600);
+  }
+
+  private markTabs(): void {
+    this.tabLog.setAttribute("aria-selected", String(this.tab === "log"));
+    this.tabFiles.setAttribute("aria-selected", String(this.tab === "files"));
+    this.tabGit.setAttribute("aria-selected", String(this.tab === "git"));
+    this.tabCtx.setAttribute("aria-selected", String(this.tab === "ctx"));
+  }
+
+  private setTab(tab: Tab): void {
     this.tab = tab;
-    this.tabLog.setAttribute("aria-selected", String(tab === "log"));
-    this.tabFiles.setAttribute("aria-selected", String(tab === "files"));
-    this.tabCtx.setAttribute("aria-selected", String(tab === "ctx"));
+    try {
+      localStorage.setItem("hudTab", tab);
+    } catch {
+      /* not kept */
+    }
+    this.markTabs();
     if (tab === "ctx") void this.loadContext(true);
+    if (tab === "git" && this.model) this.git.refresh(this.model.cwd);
     this.renderList();
     if (tab === "files") this.reloadTree(0);
   }
@@ -165,6 +238,7 @@ export class Hud {
         // Claude created or edited something: the folder listings may be stale.
         if (model.files.size) this.reloadTree(400);
         if (this.tab === "files") this.renderList();
+        if (this.tab === "git") this.git.refresh(model.cwd, 800);
         break;
       case "usage":
         this.renderUsage();
@@ -219,6 +293,8 @@ export class Hud {
 
     if (this.tab === "ctx") {
       items.push(...this.renderContext(model));
+    } else if (this.tab === "git") {
+      items.push(...this.git.render(model.cwd));
     } else if (this.tab === "log") {
       for (const entry of model.log) {
         const item = document.createElement("li");
@@ -237,9 +313,13 @@ export class Hud {
       items.push(...this.renderTree(model));
     }
     const scroll = this.listEl.scrollTop;
+    const box = this.git.messageBox;
+    const typing = document.activeElement === box;
+    const [start, end] = [box.selectionStart, box.selectionEnd];
     this.listEl.className = this.tab;
     this.listEl.replaceChildren(...items);
     this.listEl.scrollTop = scroll;
+    this.git.restoreFocus(typing, start, end);
   }
 
   private heading(text: string, refresh = false): HTMLElement {
@@ -274,8 +354,8 @@ export class Hud {
 
   // ---- plan limits ------------------------------------------------------------
 
-  private async loadPlan(force: boolean): Promise<void> {
-    if (this.planBusy || (!force && Date.now() - this.planAt < 60_000)) return;
+  private async loadPlan(force: boolean, minAge = 60_000): Promise<void> {
+    if (this.planBusy || (!force && Date.now() - this.planAt < minAge)) return;
     this.planBusy = true;
     this.planAt = Date.now();
     try {
@@ -302,29 +382,48 @@ export class Hud {
     head.className = "limits-head";
     const title = document.createElement("span");
     title.textContent = `PLAN LIMITS${plan.plan ? ` · ${plan.plan.toUpperCase()}` : ""}`;
-    head.append(title);
+    const age = document.createElement("small");
+    age.className = "limits-age";
+    head.append(title, age);
+    this.planShown = Date.now();
+    // Rows are kept and updated in place, so the bars slide to new values.
+    const old = new Map<string, HTMLElement>();
+    for (const row of this.limitsEl.querySelectorAll<HTMLElement>(".limit")) old.set(row.dataset.label ?? "", row);
     const rows = plan.limits.map((limit) => {
-      const row = document.createElement("div");
+      let row = old.get(limit.label);
+      if (!row) {
+        row = document.createElement("div");
+        row.dataset.label = limit.label;
+        const top = document.createElement("div");
+        top.className = "row";
+        top.append(document.createElement("span"), document.createElement("b"));
+        const bar = document.createElement("span");
+        bar.className = "bar";
+        const fill = document.createElement("span");
+        fill.style.width = "0%";
+        bar.append(fill);
+        row.append(top, bar, document.createElement("small"));
+      }
       row.className = `limit${limit.warn || limit.used >= 80 ? " warn" : ""}`;
-      const top = document.createElement("div");
-      top.className = "row";
-      const name = document.createElement("span");
+      const [name, value] = row.querySelectorAll(".row > *");
       name.textContent = limit.label;
-      const value = document.createElement("b");
+      const before = value.textContent;
       value.textContent = `${Math.round(limit.used)}%`;
-      top.append(name, value);
-      const bar = document.createElement("span");
-      bar.className = "bar";
-      const fill = document.createElement("span");
-      fill.style.width = `${Math.min(100, limit.used)}%`;
-      bar.append(fill);
-      const reset = document.createElement("small");
-      reset.textContent = limit.resetsAt ? `resets ${resetText(limit.resetsAt)}` : "";
-      row.append(top, bar, reset);
+      if (before && before !== value.textContent) {
+        value.classList.remove("bump");
+        void (value as HTMLElement).offsetWidth;
+        value.classList.add("bump");
+      }
+      const fill = row.querySelector(".bar > span") as HTMLElement;
+      requestAnimationFrame(() => (fill.style.width = `${Math.min(100, limit.used)}%`));
+      row.querySelector("small")!.textContent = limit.resetsAt ? `resets ${resetText(limit.resetsAt)}` : "";
       return row;
     });
     this.limitsEl.replaceChildren(head, ...rows);
+    this.limitsEl.title = "Refreshed every 20 seconds while Claude works, every minute otherwise, and after each reply.";
   }
+
+  private planShown = 0;
 
   // ---- context contents --------------------------------------------------------
 
@@ -465,6 +564,7 @@ export class Hud {
     const name = root.split("/").pop() || root;
     const items = [this.heading(`PROJECT  ${name}`, true)];
     items[0].title = root;
+    items[0].addEventListener("contextmenu", (event) => showMenu(event, this.nodeMenu(root, true, root)));
 
     // Touched files are tagged in the tree too.
     const touched = new Map<string, FileEntry>();
@@ -512,6 +612,7 @@ export class Hud {
             ),
           );
         }
+        button.addEventListener("contextmenu", (event) => showMenu(event, this.nodeMenu(entry.path, entry.dir, root)));
         item.append(button);
         items.push(item);
         if (open) walk(entry.path, depth + 1);
@@ -519,6 +620,41 @@ export class Hud {
     };
     walk(root, 0);
     return items;
+  }
+
+  /** Right-click menu for a file or folder in the tree. */
+  private nodeMenu(path: string, dir: boolean, root: string): MenuEntry[] {
+    const full = path.replace(/\//g, "\\");
+    const slashed = path.replace(/\\/g, "/");
+    const rel = slashed.toLowerCase().startsWith(root.toLowerCase() + "/") ? slashed.slice(root.length + 1) : slashed;
+    const name = slashed.split("/").pop() || slashed;
+    const copy = (text: string) => void navigator.clipboard.writeText(text).catch(() => {});
+    const quoted = /\s/.test(rel) ? `"${rel}"` : rel;
+    const isRoot = slashed.toLowerCase() === root.toLowerCase();
+    return [
+      {
+        label: "Attach as context",
+        hint: "@",
+        title: "Type @path into the prompt of the focused terminal",
+        action: () => this.actions.insert(`@${isRoot ? "." : quoted} `),
+      },
+      ...(dir ? [{ label: "New session in this folder", action: () => this.actions.newSession(full) }] : []),
+      "-",
+      { heading: "COPY" },
+      { label: "Absolute path", action: () => copy(full) },
+      { label: "Relative path", disabled: isRoot, action: () => copy(rel) },
+      { label: dir ? "Folder name" : "File name", action: () => copy(name) },
+      "-",
+      ...(dir
+        ? []
+        : [
+            { label: "Preview", action: () => this.onOpenFile({ path: full, rel, fresh: false, edits: 0, time: "" }) },
+            { label: "Open with default app", action: () => void this.backend.openPath(full).catch(() => {}) },
+          ]),
+      { label: "Show in Explorer", action: () => void this.backend.revealFile(full).catch(() => {}) },
+      { label: "Open in terminal", action: () => void this.backend.openTerminal(full).catch(() => {}) },
+      ...(isRoot ? ["-" as const, { label: "Refresh", action: () => this.reloadTree(0) }] : []),
+    ];
   }
 
   private treeNote(text: string, depth: number): HTMLElement {
@@ -602,6 +738,17 @@ export class Hud {
       let stream = "";
       for (let i = 0; i < 22; i++) stream += glyphs[(Math.random() * glyphs.length) | 0];
       this.detailEl.textContent = stream;
+    }
+
+    // Plan limits: faster while something is being used.
+    if (this.frame % 30 === 0) {
+      void this.loadPlan(false, this.working ? 20_000 : 60_000);
+      const age = this.limitsEl.querySelector(".limits-age");
+      if (age && this.planShown) {
+        const s = Math.round((Date.now() - this.planShown) / 1000);
+        age.textContent = s < 10 ? "LIVE" : s < 60 ? `${s}s ago` : `${Math.floor(s / 60)}m ago`;
+        age.classList.toggle("live", s < 10);
+      }
     }
 
     const total = model.startedAt ? Math.floor((now - model.startedAt) / 1000) : 0;

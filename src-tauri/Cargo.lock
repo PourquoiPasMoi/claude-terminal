@@ -559,7 +559,7 @@ dependencies = [
 
 [[package]]
 name = "claude-terminal"
-version = "0.7.1"
+version = "0.8.0"
 dependencies = [
  "portable-pty",
  "reqwest",
@@ -569,6 +569,7 @@ dependencies = [
  "tauri",
  "tauri-build",
  "tauri-plugin-updater",
+ "windows",
 ]
 
 [[package]]

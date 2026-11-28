@@ -86,11 +86,19 @@ export interface Theme {
   tools: Record<string, { activity: Activity; word: string }>;
 }
 
+/** "#35f070" -> "53, 240, 112", for rgba(var(--fg-rgb), alpha) in CSS. */
+function rgbOf(hex: string): string {
+  const m = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex.trim());
+  if (!m) return "53, 240, 112";
+  return [m[1], m[2], m[3]].map((h) => parseInt(h, 16)).join(", ");
+}
+
 export function applyTheme(theme: Theme): void {
   const root = document.documentElement.style;
   for (const [key, value] of Object.entries(theme.colors)) {
     root.setProperty(`--${key}`, value);
   }
+  root.setProperty("--fg-rgb", rgbOf(theme.colors.fg));
   root.setProperty("--mono-filter", theme.monoFilter);
   root.setProperty("--font", theme.terminal.fontFamily);
   document.documentElement.dataset.theme = theme.id;

@@ -12,6 +12,8 @@ export interface PaneHost {
   theme: Theme;
   focus(pane: Pane): void;
   shortcut(pane: Pane, which: Shortcut): void;
+  /** Shortcuts that are not about one terminal (text size, prompts). */
+  appShortcut(which: Shortcut): void;
   keystroke(pane: Pane): void;
   cwdChanged(pane: Pane): void;
   /** Show a file in the viewer. */
@@ -225,6 +227,19 @@ export class Pane {
 
   fit(): void {
     this.view.fit();
+  }
+
+  /** The theme or font changed. */
+  restyle(): void {
+    this.view.restyle(this.host.theme);
+  }
+
+  /** Type text into Claude's prompt without sending it. */
+  insert(text: string): boolean {
+    if (!this.running) return false;
+    this.view.term.paste(text);
+    this.focus();
+    return true;
   }
 
   setActive(active: boolean): void {

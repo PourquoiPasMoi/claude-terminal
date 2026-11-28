@@ -18,6 +18,16 @@ interface Split {
 }
 type Node = Leaf | Split;
 
+/** A saved arrangement of terminals: folders, conversations and split sizes. */
+export type Layout =
+  | { cwd: string; resume: string | null }
+  | { dir: Direction; ratio: number; a: Layout; b: Layout };
+
+/** Number of terminals in a layout. */
+export function countPanes(layout: Layout): number {
+  return "cwd" in layout ? 1 : countPanes(layout.a) + countPanes(layout.b);
+}
+
 const elementOf = (node: Node) => (node.kind === "leaf" ? node.pane.el : node.el);
 
 /**
@@ -46,7 +56,8 @@ export class Workspace {
         shortcut: (p, which) => {
           if (which === "close") void this.close(p);
           else if (which === "work") p.toggleWork();
-          else this.split(p, which === "split-right" ? "row" : "col");
+          else if (which === "split-right" || which === "split-down") this.split(p, which === "split-right" ? "row" : "col");
+          else this.host.appShortcut(which);
         },
       },
       cwd,
@@ -122,6 +133,51 @@ export class Workspace {
     if (this.active === pane) this.focus(this.firstPane(sibling));
     this.onPanes();
     await pane.dispose();
+  }
+
+  /** The current arrangement, for saving. */
+  snapshot(): Layout {
+    let node: Node = this.leaves.get(this.active)!;
+    while (node.parent) node = node.parent;
+    const save = (n: Node): Layout =>
+      n.kind === "leaf"
+        ? { cwd: n.pane.cwd, resume: n.pane.conversation }
+        : { dir: n.dir, ratio: Math.round(n.ratio * 1000) / 1000, a: save(n.a), b: save(n.b) };
+    return save(node);
+  }
+
+  /**
+   * Replace every terminal with a saved arrangement. With `resume`, each
+   * terminal reopens the conversation it had when the layout was saved.
+   */
+  async load(layout: Layout, resume: boolean): Promise<void> {
+    const old = [...this.panes];
+    this.panes.length = 0;
+    this.leaves.clear();
+    const build = (l: Layout, parent: Split | null): Node => {
+      if ("cwd" in l) {
+        const leaf = this.create(l.cwd, resume ? l.resume : null);
+        leaf.parent = parent;
+        return leaf;
+      }
+      const el = document.createElement("div");
+      el.className = `split ${l.dir}`;
+      const divider = document.createElement("div");
+      divider.className = "divider";
+      const split: Split = { kind: "split", dir: l.dir, a: null!, b: null!, ratio: l.ratio || 0.5, el, parent };
+      split.a = build(l.a, split);
+      split.b = build(l.b, split);
+      el.append(elementOf(split.a), divider, elementOf(split.b));
+      this.applyRatio(split);
+      this.makeDraggable(split, divider);
+      return split;
+    };
+    const root = build(layout, null);
+    await Promise.all(old.map((p) => p.dispose()));
+    this.container.replaceChildren(elementOf(root));
+    this.onPanes();
+    for (const pane of this.panes) void pane.start();
+    this.focus(this.firstPane(root));
   }
 
   focus(pane: Pane): void {

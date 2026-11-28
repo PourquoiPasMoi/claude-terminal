@@ -3,8 +3,9 @@
   --bg: #020503;
   --panel: rgba(2, 7, 4, 0.86);
   --fg: #35f070;
+  --fg-rgb: 53, 240, 112;
   --dim: #1c8a45;
-  --line: rgba(53, 240, 112, 0.22);
+  --line: rgba(var(--fg-rgb), 0.22);
   --bright: #d5ffe1;
   --alert: #ffb53d;
   --mono-filter: none;
@@ -121,7 +122,7 @@ button:focus-visible {
   stroke-width: 1.2;
 }
 .win button:hover {
-  background: rgba(53, 240, 112, 0.12);
+  background: rgba(var(--fg-rgb), 0.12);
 }
 #win-close:hover {
   background: #c8382f;

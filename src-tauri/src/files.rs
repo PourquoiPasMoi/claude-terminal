@@ -139,3 +139,68 @@ pub fn save_image(request: Request<'_>) -> Result<String, String> {
     fs::write(&path, bytes).map_err(|e| e.to_string())?;
     Ok(path.to_string_lossy().into_owned())
 }
+
+/// Ask where to save `content` (a conversation export) and write it there.
+/// Returns the chosen path, or None when the dialog was cancelled.
+#[tauri::command]
+pub async fn save_text(name: String, content: String, kind: String) -> Result<Option<String>, String> {
+    let (label, ext) = match kind.as_str() {
+        "html" => ("Web page", "html"),
+        _ => ("Markdown", "md"),
+    };
+    let mut dialog = rfd::AsyncFileDialog::new()
+        .set_title("Export conversation")
+        .set_file_name(&name)
+        .add_filter(label, &[ext]);
+    if let Some(docs) = std::env::var_os("USERPROFILE").map(|h| Path::new(&h).join("Documents")) {
+        if docs.is_dir() {
+            dialog = dialog.set_directory(docs);
+        }
+    }
+    let Some(handle) = dialog.save_file().await else {
+        return Ok(None);
+    };
+    let path = handle.path().to_path_buf();
+    fs::write(&path, content).map_err(|e| format!("Cannot save the file: {e}"))?;
+    Ok(Some(path.to_string_lossy().into_owned()))
+}
+
+/// Open a file or folder with its default program (a folder opens in Explorer).
+#[tauri::command]
+pub fn open_path(path: String) -> Result<(), String> {
+    let path = path.replace('/', "\\");
+    if !Path::new(&path).exists() {
+        return Err("No longer exists".to_string());
+    }
+    std::process::Command::new("explorer")
+        .arg(&path)
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| e.to_string())
+}
+
+/// Open a command prompt in a folder: Windows Terminal when installed,
+/// otherwise PowerShell.
+#[tauri::command]
+pub fn open_terminal(dir: String) -> Result<(), String> {
+    let dir = dir.replace('/', "\\");
+    let dir = if Path::new(&dir).is_dir() {
+        dir
+    } else {
+        Path::new(&dir)
+            .parent()
+            .map(|p| p.to_string_lossy().into_owned())
+            .ok_or("No such folder")?
+    };
+    let wt = std::process::Command::new("wt.exe").arg("-d").arg(&dir).spawn();
+    if wt.is_ok() {
+        return Ok(());
+    }
+    // A console program started from a windowed one gets its own console.
+    std::process::Command::new("powershell.exe")
+        .arg("-NoExit")
+        .current_dir(&dir)
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| e.to_string())
+}

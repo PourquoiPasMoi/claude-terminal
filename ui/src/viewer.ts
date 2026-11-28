@@ -1,4 +1,5 @@
 import type { Backend, SessionInfo, Turn } from "./backend";
+import { showMenuBelow } from "./menu";
 import type { FileEntry } from "./model";
 
 const el = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -17,7 +18,34 @@ function when(ms: number): string {
 type Shown =
   | { kind: "file"; file: FileEntry }
   | { kind: "image"; path: string }
-  | { kind: "chat"; session: SessionInfo; cwd: string; resume: () => void };
+  | { kind: "diff"; path: string }
+  | { kind: "panel"; id: string; path: string | null }
+  | { kind: "chat"; session: SessionInfo; cwd: string; resume: () => void; turns: Turn[] };
+
+export interface ViewerHost {
+  /** Save a conversation as Markdown or HTML, or copy it as Markdown. */
+  exportChat(session: SessionInfo, cwd: string, turns: Turn[], as: "md" | "html" | "copy"): void;
+}
+
+/** Wrap each occurrence of `find` (any case) in a <mark>. */
+function mark(item: HTMLElement, text: string, find: string): void {
+  const lower = text.toLowerCase();
+  const needle = find.toLowerCase();
+  let at = lower.indexOf(needle);
+  if (at < 0) return;
+  const parts: (string | HTMLElement)[] = [];
+  let from = 0;
+  while (at >= 0 && parts.length < 400) {
+    parts.push(text.slice(from, at));
+    const m = document.createElement("mark");
+    m.textContent = text.slice(at, at + needle.length);
+    parts.push(m);
+    from = at + needle.length;
+    at = lower.indexOf(needle, from);
+  }
+  parts.push(text.slice(from));
+  item.replaceChildren(...parts);
+}
 
 /**
  * Read-only preview over the terminals: a file (reloaded if Claude touches
@@ -29,19 +57,34 @@ export class Viewer {
   private meta = el("viewer-meta");
   private body = el("viewer-body");
   private resumeButton = el("viewer-resume");
+  private exportButton = el("viewer-export");
+  private revealButton = el("viewer-reveal");
+  private tools = el("viewer-tools");
   private current: Shown | null = null;
 
   constructor(
     private backend: Backend,
     private onClose: () => void,
+    private host: ViewerHost,
   ) {
+    this.exportButton.addEventListener("click", () => {
+      const shown = this.current;
+      if (shown?.kind !== "chat") return;
+      const go = (as: "md" | "html" | "copy") => this.host.exportChat(shown.session, shown.cwd, shown.turns, as);
+      showMenuBelow(this.exportButton, [
+        { label: "Markdown file (.md)", action: () => go("md") },
+        { label: "Web page (.html)", action: () => go("html") },
+        "-",
+        { label: "Copy as Markdown", action: () => go("copy") },
+      ]);
+    });
     el("viewer-close").addEventListener("click", () => this.close());
     el("viewer-reveal").addEventListener("click", () => {
       const shown = this.current;
       if (!shown) return;
       const path =
-        shown.kind === "file" ? shown.file.path : shown.kind === "image" ? shown.path : shown.session.path;
-      this.backend.revealFile(path).catch((err) => console.error(err));
+        shown.kind === "file" ? shown.file.path : shown.kind === "chat" ? shown.session.path : shown.path;
+      if (path) this.backend.revealFile(path).catch((err) => console.error(err));
     });
     this.resumeButton.addEventListener("click", () => {
       const shown = this.current;
@@ -71,6 +114,11 @@ export class Viewer {
     return this.isOpen && this.current?.kind === "file" ? this.current.file.path : null;
   }
 
+  /** Id of the panel on screen (a dashboard), if any. */
+  get panel(): string | null {
+    return this.isOpen && this.current?.kind === "panel" ? this.current.id : null;
+  }
+
   /** The conversation on screen, if any. */
   get conversation(): string | null {
     return this.isOpen && this.current?.kind === "chat" ? this.current.session.id : null;
@@ -83,6 +131,59 @@ export class Viewer {
     this.title.title = tip;
     this.meta.textContent = "loading";
     this.resumeButton.hidden = shown.kind !== "chat";
+    this.exportButton.hidden = shown.kind !== "chat";
+    this.revealButton.hidden = shown.kind === "panel" && !shown.path;
+    this.tools.replaceChildren();
+  }
+
+  /**
+   * Show any content (a dashboard, say). `id` names it so it can be found
+   * again; `tools` go in the header before CLOSE.
+   */
+  openPanel(
+    id: string,
+    title: string,
+    meta: string,
+    body: HTMLElement,
+    tools: HTMLElement[] = [],
+    path: string | null = null,
+  ): void {
+    const shown: Shown = { kind: "panel", id, path };
+    this.show(shown, title, path ?? title);
+    this.meta.textContent = meta;
+    this.tools.replaceChildren(...tools);
+    this.body.className = "panel";
+    this.body.replaceChildren(body);
+    this.body.scrollTop = 0;
+  }
+
+  /** Change the subtitle of what is on screen. */
+  setMeta(text: string): void {
+    this.meta.textContent = text;
+  }
+
+  /** A git diff, coloured by line. */
+  openDiff(title: string, path: string, text: string, meta: string): void {
+    const shown: Shown = { kind: "diff", path };
+    this.show(shown, title, path);
+    this.meta.textContent = meta;
+    const box = document.createElement("div");
+    box.className = "diff-view";
+    const lines = text.split("\n");
+    if (lines[lines.length - 1] === "") lines.pop();
+    const meta_line = /^(diff --git|index |--- |\+\+\+ |new file|deleted file|similarity|rename |old mode|new mode)/;
+    for (const line of lines.slice(0, 20000)) {
+      const row = document.createElement("div");
+      if (meta_line.test(line)) row.className = "meta";
+      else if (line.startsWith("@@")) row.className = "hunk";
+      else if (line.startsWith("+")) row.className = "add";
+      else if (line.startsWith("-")) row.className = "del";
+      row.textContent = line || " ";
+      box.append(row);
+    }
+    this.body.className = "diff";
+    this.body.replaceChildren(box);
+    this.body.scrollTop = 0;
   }
 
   async open(file: FileEntry): Promise<void> {
@@ -134,17 +235,21 @@ export class Viewer {
     this.body.replaceChildren(image);
   }
 
-  /** Show a recorded conversation; RESUME calls `resume`. */
-  async openConversation(session: SessionInfo, cwd: string, resume: () => void): Promise<void> {
-    const shown: Shown = { kind: "chat", session, cwd, resume };
+  /**
+   * Show a recorded conversation; RESUME calls `resume`. With `find`, its
+   * occurrences are marked and the first one is scrolled into view.
+   */
+  async openConversation(session: SessionInfo, cwd: string, resume: () => void, find = ""): Promise<void> {
+    const shown: Extract<Shown, { kind: "chat" }> = { kind: "chat", session, cwd, resume, turns: [] };
     this.show(shown, session.title, `${session.title}\n${session.path}`);
     try {
       const chat = await this.backend.readSession(session.path);
       if (this.current !== shown) return;
+      shown.turns = chat.turns;
       const prompts = `${session.prompts} prompt${session.prompts === 1 ? "" : "s"}`;
       this.meta.textContent = `${prompts} - ${when(session.modified)}`;
       const root = cwd.replace(/\\/g, "/").replace(/\/$/, "").toLowerCase();
-      const items = chat.turns.map((turn) => this.turn(turn, root));
+      const items = chat.turns.map((turn) => this.turn(turn, root, find));
       if (chat.truncated) {
         const note = document.createElement("div");
         note.className = "turn note";
@@ -159,13 +264,19 @@ export class Viewer {
       }
       this.body.className = "chat";
       this.body.replaceChildren(...items);
-      this.body.scrollTop = this.body.scrollHeight; // latest at the bottom
+      const hit = find ? this.body.querySelector("mark") : null;
+      if (hit) {
+        hit.classList.add("first");
+        hit.scrollIntoView({ block: "center" });
+      } else {
+        this.body.scrollTop = this.body.scrollHeight; // latest at the bottom
+      }
     } catch (err) {
       this.fail(err);
     }
   }
 
-  private turn(turn: Turn, root: string): HTMLElement {
+  private turn(turn: Turn, root: string, find: string): HTMLElement {
     const item = document.createElement("div");
     item.className = `turn ${turn.role}`;
     let text = turn.text;
@@ -177,6 +288,7 @@ export class Viewer {
       });
     }
     item.textContent = text;
+    if (find && turn.role !== "tool") mark(item, text, find);
     if (turn.time) item.title = new Date(turn.time).toLocaleString();
     return item;
   }

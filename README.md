@@ -6,14 +6,20 @@ Built with Tauri 2, Rust and TypeScript. The installer is about 2.5 MB.
 
 ## Features
 
-- Split terminals right or down as often as you like and drag the dividers. Each one can work in a different project folder.
-- The sessions panel on the left lists your project folders and every past conversation in each one. Click a conversation to read it, then resume it in a terminal with one click. Running sessions are marked live.
-- The operator panel on the right shows the current activity (thinking, reading, editing, waiting for you), uptime, prompt and tool counts, how full the context window is, and an estimated cost for the session and the whole project.
-- The FILES tab shows the project folder as a tree. Files changed in the current session are listed at the top and tagged NEW or EDIT, and clicking any file opens a preview.
+- Split terminals right or down as often as you like and drag the dividers. Each one can work in a different project folder, with its own model and thinking effort, picked from the button in its header.
+- A dashboard opens when the app starts. It charts cost per day and shows totals for the last 7, 30 or 90 days, your plan limits, cost by project and by model, and the latest conversations. It updates while Claude works. DASHBOARD in the title bar brings it back, and clicking a project's name in the sessions panel shows that project's dashboard.
+- The sessions panel on the left lists your project folders and every past conversation in each one. Click a conversation to read it, then resume it in a terminal with one click. Running sessions are marked live, and a small walking Claude shows which ones are busy.
+- Search all your past conversations from the box at the top of the sessions panel. Matches are marked when you open a result.
+- Export any conversation as Markdown or as a web page.
+- Save a layout (the open terminals, their folders, conversations and split sizes) and reopen it later with one click.
+- The operator panel on the right shows what Claude is doing right now, uptime, prompt and tool counts, how full the context window is, your plan limits (the 5-hour and weekly ones, kept up to date while you work) and an estimated cost for the session and the whole project.
+- Its tabs: FILES is the project as a tree, with a right-click menu to attach a file or folder to your prompt, copy its path, open it, show it in Explorer or open a terminal there. GIT shows the branch and changed files, opens each diff, and commits the files you tick. ACTIVITY is a log of the session. CONTEXT shows what fills the context window: memory files, skills and MCP servers.
+- Focus view (on by default) keeps code out of the terminal. Writes, edits and commands show in a WORK panel under each terminal instead, as full diffs and output.
+- When the app is in the background, Windows notifications tell you that Claude needs your permission or an answer, or has finished, and the taskbar button flashes.
+- Saved prompts: keep the prompts you type often and send them from a list that also has every slash command.
+- Four themes (Matrix, Amber, Cobalt, Slate), a font picker and adjustable text size.
 - Drop files on a terminal to paste their paths. Paste an image to hand it to Claude.
 - Built-in updates: Settings checks GitHub for a new version and installs it over the current one.
-
-Cost figures are estimates at public API prices, calculated from the token counts Claude Code writes to its session files. On a subscription plan they are not what you pay.
 
 ## Requirements
 
@@ -31,13 +37,19 @@ Download `ClaudeTerminal_<version>_x64-setup.exe` from the [latest release](http
 | Ctrl+Shift+D | Split the terminal to the right |
 | Ctrl+Shift+E | Split the terminal down |
 | Ctrl+Shift+W | Close the terminal |
-| Esc | Close the file preview or settings |
+| Ctrl+Shift+J | Show or hide the work panel |
+| Ctrl+Shift+K | Saved prompts and commands |
+| Ctrl+Shift+F | Search past conversations |
+| Ctrl+= / Ctrl+- / Ctrl+0 | Bigger, smaller or default text |
+| Ctrl+A | Select what you typed in the prompt (twice for the whole terminal) |
+| Shift+Enter | New line in the prompt |
+| Esc | Close the preview, the dashboard or settings |
 
 ## How it works
 
 When the app starts `claude`, it passes an extra settings file that adds hooks for that session only. The hooks report each event (prompt sent, tool started, reply finished) to a small local HTTP server inside the app, which drives the operator panel. Your own Claude settings are not changed.
 
-Conversation lists, context size and costs come from the session files Claude Code keeps in `%USERPROFILE%\.claude\projects`. Nothing is sent anywhere.
+Conversation lists, search, context size, costs and the dashboard come from the session files Claude Code keeps in `%USERPROFILE%\.claude\projects`. The GIT tab runs your own `git`. The only thing the app asks the internet for is your plan limits, which it reads from Anthropic with the login Claude Code already has, and update checks on GitHub.
 
 ## Building from source
 

@@ -4,9 +4,19 @@ import { Terminal } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
 import { mascot } from "./mascot";
 import { showMenu } from "./menu";
+import { fontFamily, fontSize } from "./prefs";
 import type { Theme } from "./theme";
 
-export type Shortcut = "split-right" | "split-down" | "close" | "work";
+export type Shortcut =
+  | "split-right"
+  | "split-down"
+  | "close"
+  | "work"
+  | "zoom-in"
+  | "zoom-out"
+  | "zoom-reset"
+  | "prompts"
+  | "search";
 
 export interface TermHandlers {
   /** Everything the user types. */
@@ -20,6 +30,8 @@ export interface TermHandlers {
 export interface TermView {
   term: Terminal;
   fit(): void;
+  /** Re-read the theme colours and the font settings. */
+  restyle(theme: Theme): void;
   dispose(): void;
 }
 
@@ -86,8 +98,8 @@ export function createTerminal(host: HTMLElement, theme: Theme, handlers: TermHa
     allowTransparency: true,
     cursorBlink: true,
     cursorStyle: "block",
-    fontFamily: theme.terminal.fontFamily,
-    fontSize: theme.terminal.fontSize,
+    fontFamily: fontFamily() || theme.terminal.fontFamily,
+    fontSize: fontSize() || theme.terminal.fontSize,
     lineHeight: theme.terminal.lineHeight,
     scrollback: 5000,
     theme: theme.terminal.palette,
@@ -203,10 +215,30 @@ export function createTerminal(host: HTMLElement, theme: Theme, handlers: TermHa
               ? "close"
               : event.code === "KeyJ"
                 ? "work"
-                : null;
+                : event.code === "KeyK"
+                  ? "prompts"
+                  : event.code === "KeyF"
+                    ? "search"
+                    : null;
       if (shortcut) {
         event.preventDefault();
         handlers.shortcut(shortcut);
+        return false;
+      }
+    }
+    // Ctrl+= / Ctrl+- / Ctrl+0: text size, in every terminal.
+    if (ctrl && !event.shiftKey) {
+      const zoom: Shortcut | null =
+        event.code === "Equal" || event.code === "NumpadAdd"
+          ? "zoom-in"
+          : event.code === "Minus" || event.code === "NumpadSubtract"
+            ? "zoom-out"
+            : event.code === "Digit0" || event.code === "Numpad0"
+              ? "zoom-reset"
+              : null;
+      if (zoom) {
+        event.preventDefault();
+        handlers.shortcut(zoom);
         return false;
       }
     }
@@ -257,6 +289,7 @@ export function createTerminal(host: HTMLElement, theme: Theme, handlers: TermHa
         { label: "Split right", hint: "Ctrl+Shift+D", action: () => handlers.shortcut("split-right") },
         { label: "Split down", hint: "Ctrl+Shift+E", action: () => handlers.shortcut("split-down") },
         { label: "Work panel", hint: "Ctrl+Shift+J", action: () => handlers.shortcut("work") },
+        { label: "Prompts and commands", hint: "Ctrl+Shift+K", action: () => handlers.shortcut("prompts") },
         "-",
         { label: "Close terminal", hint: "Ctrl+Shift+W", danger: true, action: () => handlers.shortcut("close") },
       ]);
@@ -324,6 +357,13 @@ export function createTerminal(host: HTMLElement, theme: Theme, handlers: TermHa
   return {
     term,
     fit,
+    restyle(theme) {
+      term.options.theme = theme.terminal.palette;
+      term.options.fontFamily = fontFamily() || theme.terminal.fontFamily;
+      term.options.fontSize = fontSize() || theme.terminal.fontSize;
+      term.options.lineHeight = theme.terminal.lineHeight;
+      fit();
+    },
     dispose() {
       observer.disconnect();
       term.dispose();

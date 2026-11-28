@@ -130,7 +130,7 @@ body.multi .pane.active {
   stroke-width: 1.1;
 }
 .pane-btn:hover {
-  background: rgba(53, 240, 112, 0.1);
+  background: rgba(var(--fg-rgb), 0.1);
 }
 .pane-btn:hover svg {
   stroke: var(--bright);
@@ -710,7 +710,7 @@ body[data-activity="waiting"] #status {
   border-top: 1px solid var(--line);
 }
 #ctx:hover {
-  background: rgba(53, 240, 112, 0.06);
+  background: rgba(var(--fg-rgb), 0.06);
 }
 #ctx .row {
   display: flex;
@@ -725,7 +725,7 @@ body[data-activity="waiting"] #status {
   display: block;
   height: 5px;
   margin-top: 5px;
-  background: rgba(53, 240, 112, 0.14);
+  background: rgba(var(--fg-rgb), 0.14);
 }
 #ctx-fill {
   display: block;
@@ -812,7 +812,7 @@ body[data-activity="waiting"] #status {
   text-align: left;
 }
 #hud-list .file:hover {
-  background: rgba(53, 240, 112, 0.1);
+  background: rgba(var(--fg-rgb), 0.1);
 }
 #hud-list .file i {
   font-style: normal;
@@ -972,7 +972,7 @@ body.side-on #side {
 }
 .sess:hover {
   opacity: 1;
-  background: rgba(53, 240, 112, 0.08);
+  background: rgba(var(--fg-rgb), 0.08);
 }
 .sess i {
   width: 6px;
@@ -1005,7 +1005,7 @@ body.side-on #side {
 .sess.active,
 .sess.shown {
   opacity: 1;
-  background: rgba(53, 240, 112, 0.14);
+  background: rgba(var(--fg-rgb), 0.14);
   box-shadow: inset 2px 0 0 var(--fg);
 }
 .sess.active b,
@@ -1038,7 +1038,7 @@ body.side-on #side {
   margin-top: 18px;
   padding: 3px 10px;
   color: var(--bright);
-  background: rgba(53, 240, 112, 0.12);
+  background: rgba(var(--fg-rgb), 0.12);
   box-shadow: inset 2px 0 0 var(--fg);
 }
 #viewer-body .turn.user::before {
@@ -1097,7 +1097,7 @@ body.side-on #side {
   text-align: left;
 }
 #hud-list .node:hover {
-  background: rgba(53, 240, 112, 0.1);
+  background: rgba(var(--fg-rgb), 0.1);
 }
 #hud-list .node i {
   flex: none;
@@ -1148,7 +1148,7 @@ body.side-on #side {
   border: 1px solid var(--fg);
   box-shadow:
     0 0 0 1px rgba(0, 0, 0, 0.6),
-    0 0 28px rgba(53, 240, 112, 0.16),
+    0 0 28px rgba(var(--fg-rgb), 0.16),
     0 24px 60px rgba(0, 0, 0, 0.7);
   animation: set-rise 0.16s ease-out;
 }
@@ -1225,7 +1225,7 @@ body.side-on #side {
 .set-progress {
   height: 5px;
   margin-bottom: 10px;
-  background: rgba(53, 240, 112, 0.14);
+  background: rgba(var(--fg-rgb), 0.14);
 }
 .set-progress[hidden] {
   display: none;
@@ -1428,7 +1428,7 @@ body.side-on #side {
   background: var(--bg);
   border: 1px solid var(--fg);
   box-shadow:
-    0 0 18px rgba(53, 240, 112, 0.14),
+    0 0 18px rgba(var(--fg-rgb), 0.14),
     0 10px 30px rgba(0, 0, 0, 0.7);
   animation: set-fade 0.08s ease-out;
 }
@@ -1521,7 +1521,7 @@ body.side-on #side {
 .pane-pick:hover,
 .pane-pick[aria-expanded="true"] {
   color: var(--bright);
-  background: rgba(53, 240, 112, 0.1);
+  background: rgba(var(--fg-rgb), 0.1);
 }
 .pane-pick::after {
   content: "▾";
@@ -1739,7 +1739,7 @@ body.dragging-x .term-box {
   display: block;
   height: 4px;
   margin-top: 3px;
-  background: rgba(53, 240, 112, 0.14);
+  background: rgba(var(--fg-rgb), 0.14);
 }
 .limit .bar span {
   display: block;
@@ -1774,7 +1774,7 @@ body.dragging-x .term-box {
   display: flex;
   height: 8px;
   margin: 4px 0 8px;
-  background: rgba(53, 240, 112, 0.1);
+  background: rgba(var(--fg-rgb), 0.1);
 }
 .ctx-stack span,
 .ctx-row i {

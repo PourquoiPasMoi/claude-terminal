@@ -48,6 +48,10 @@ struct FileScan {
     model: String,
     /// Thinking effort of the last main-thread turn ("low" ... "max").
     effort: String,
+    /// Project folder the session ran in, as Claude recorded it.
+    cwd: String,
+    /// Cost and output tokens per UTC hour ("2026-11-28T14") and model.
+    hours: Vec<(String, String, f64, u64)>,
 }
 
 #[derive(Default)]
@@ -110,10 +114,11 @@ fn scan_file(path: &Path) -> Option<FileScan> {
     // A reply is written several times while it streams; keep the last copy
     // of each message id so nothing is counted twice.
     let mut order: Vec<String> = Vec::new();
-    let mut messages: HashMap<String, (String, Value)> = HashMap::new();
+    let mut messages: HashMap<String, (String, Value, String)> = HashMap::new();
     let mut context = 0u64;
     let mut context_model = String::new();
     let mut effort = String::new();
+    let mut cwd = String::new();
 
     for line in text.lines() {
         let has_usage = line.contains("\"usage\"");
@@ -131,6 +136,11 @@ fn scan_file(path: &Path) -> Option<FileScan> {
         }
         if !has_usage {
             continue;
+        }
+        if cwd.is_empty() {
+            if let Some(dir) = entry.get("cwd").and_then(Value::as_str) {
+                cwd = dir.to_string();
+            }
         }
         if entry.get("type").and_then(Value::as_str) != Some("assistant") {
             continue;
@@ -167,12 +177,20 @@ fn scan_file(path: &Path) -> Option<FileScan> {
         if !messages.contains_key(&id) {
             order.push(id.clone());
         }
-        messages.insert(id, (model, usage.clone()));
+        let hour: String = entry
+            .get("timestamp")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .chars()
+            .take(13)
+            .collect();
+        messages.insert(id, (model, usage.clone(), hour));
     }
 
     let mut totals = Totals::default();
+    let mut hours: HashMap<(String, String), (f64, u64)> = HashMap::new();
     for id in &order {
-        let (model, usage) = &messages[id];
+        let (model, usage, hour) = &messages[id];
         let input = num(usage, "input_tokens");
         let output = num(usage, "output_tokens");
         let read = num(usage, "cache_read_input_tokens");
@@ -189,18 +207,29 @@ fn scan_file(path: &Path) -> Option<FileScan> {
         totals.output += output;
         totals.cache_read += read;
         totals.cache_write += write_all;
-        match price(model) {
+        let cost = match price(model) {
             Some((p_in, p_out, p_read)) => {
-                totals.cost += (input as f64 * p_in
+                (input as f64 * p_in
                     + output as f64 * p_out
                     + read as f64 * p_read
                     + write_5m as f64 * p_in * 1.25
                     + write_1h as f64 * p_in * 2.0)
-                    / 1_000_000.0;
+                    / 1_000_000.0
             }
-            None => totals.unpriced += 1,
+            None => {
+                totals.unpriced += 1;
+                0.0
+            }
+        };
+        totals.cost += cost;
+        if hour.len() == 13 {
+            let slot = hours.entry((hour.clone(), model.clone())).or_default();
+            slot.0 += cost;
+            slot.1 += output;
         }
     }
+    let mut hours: Vec<(String, String, f64, u64)> = hours.into_iter().map(|((h, m), (c, t))| (h, m, c, t)).collect();
+    hours.sort_by(|a, b| a.0.cmp(&b.0));
 
     Some(FileScan {
         len: meta.len(),
@@ -209,6 +238,8 @@ fn scan_file(path: &Path) -> Option<FileScan> {
         context,
         model: context_model,
         effort,
+        cwd,
+        hours,
     })
 }
 
@@ -228,16 +259,94 @@ fn collect(dir: &Path, depth: u8, out: &mut Vec<PathBuf>) {
     }
 }
 
+/// The scan of one session file, re-read only when it changed.
+fn cached_scan(cache: &mut HashMap<PathBuf, FileScan>, path: &Path) -> Option<FileScan> {
+    let meta = fs::metadata(path).ok();
+    let fresh = cache.get(path).filter(|scan| {
+        meta.as_ref()
+            .map(|m| m.len() == scan.len && m.modified().ok() == scan.modified)
+            .unwrap_or(false)
+    });
+    if let Some(scan) = fresh {
+        return Some(scan.clone());
+    }
+    let scan = scan_file(path)?;
+    cache.insert(path.to_path_buf(), scan.clone());
+    Some(scan)
+}
+
+fn claude_dir() -> Option<PathBuf> {
+    std::env::var_os("CLAUDE_CONFIG_DIR").map(PathBuf::from).or_else(|| {
+        std::env::var_os("USERPROFILE")
+            .or_else(|| std::env::var_os("HOME"))
+            .map(|home| PathBuf::from(home).join(".claude"))
+    })
+}
+
+#[derive(Serialize)]
+pub struct HistoryRow {
+    /// Project folder ("" when unknown).
+    cwd: String,
+    /// UTC hour, "2026-11-28T14".
+    hour: String,
+    model: String,
+    cost: f64,
+    output: u64,
+}
+
+/// Cost per project and hour, across every project Claude Code has
+/// recorded, from `since` (a UTC hour key) on.
+#[tauri::command(async)]
+pub fn usage_history(cache: State<'_, UsageCache>, since: String) -> Vec<HistoryRow> {
+    let Some(base) = claude_dir().map(|d| d.join("projects")) else {
+        return Vec::new();
+    };
+    let Ok(projects) = fs::read_dir(&base) else {
+        return Vec::new();
+    };
+    let Ok(mut cache) = cache.0.lock() else {
+        return Vec::new();
+    };
+    let mut rows: HashMap<(String, String, String), (f64, u64)> = HashMap::new();
+    for project in projects.flatten() {
+        let dir = project.path();
+        if !dir.is_dir() {
+            continue;
+        }
+        let mut files = Vec::new();
+        collect(&dir, 3, &mut files);
+        // Sub-agent files carry no cwd of their own: use the project's.
+        let mut fallback = String::new();
+        let mut scans = Vec::new();
+        for path in files {
+            if let Some(scan) = cached_scan(&mut cache, &path) {
+                if fallback.is_empty() && !scan.cwd.is_empty() {
+                    fallback = scan.cwd.clone();
+                }
+                scans.push(scan);
+            }
+        }
+        for scan in scans {
+            let cwd = if scan.cwd.is_empty() { fallback.clone() } else { scan.cwd.clone() };
+            for (hour, model, cost, output) in &scan.hours {
+                if hour.as_str() < since.as_str() {
+                    continue;
+                }
+                let slot = rows.entry((cwd.clone(), hour.clone(), model.clone())).or_default();
+                slot.0 += cost;
+                slot.1 += output;
+            }
+        }
+    }
+    rows.into_iter()
+        .map(|((cwd, hour, model), (cost, output))| HistoryRow { cwd, hour, model, cost, output })
+        .collect()
+}
+
 /// Claude Code names a project's folder after its path, with every
 /// character that is not a letter or digit replaced by "-".
 pub(crate) fn project_dir(cwd: &str) -> Option<PathBuf> {
-    let base = std::env::var_os("CLAUDE_CONFIG_DIR")
-        .map(PathBuf::from)
-        .or_else(|| {
-            std::env::var_os("USERPROFILE")
-                .or_else(|| std::env::var_os("HOME"))
-                .map(|home| PathBuf::from(home).join(".claude"))
-        })?;
+    let base = claude_dir()?;
     let name: String = cwd
         .trim_end_matches(['\\', '/'])
         .chars()
@@ -281,21 +390,8 @@ pub fn project_usage(
         return report;
     };
     for path in files {
-        let meta = fs::metadata(&path).ok();
-        let fresh = cache.get(&path).filter(|scan| {
-            meta.as_ref()
-                .map(|m| m.len() == scan.len && m.modified().ok() == scan.modified)
-                .unwrap_or(false)
-        });
-        let scan = match fresh {
-            Some(scan) => scan.clone(),
-            None => {
-                let Some(scan) = scan_file(&path) else {
-                    continue;
-                };
-                cache.insert(path.clone(), scan.clone());
-                scan
-            }
+        let Some(scan) = cached_scan(&mut cache, &path) else {
+            continue;
         };
 
         report.project.add(&scan.totals);

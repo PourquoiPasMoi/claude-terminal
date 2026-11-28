@@ -116,6 +116,46 @@ export interface Turn {
   time: string;
 }
 
+/** A conversation that matched a search. */
+export interface SearchHit {
+  cwd: string;
+  session: SessionInfo;
+  /** Text around the first match; start/end mark the match (characters). */
+  snippet: string;
+  start: number;
+  end: number;
+  matches: number;
+}
+
+export interface GitFile {
+  /** Relative to the repository root, forward slashes. */
+  path: string;
+  full: string;
+  orig: string | null;
+  /** Porcelain status letters for the index and the work tree. */
+  index: string;
+  work: string;
+}
+
+export interface GitStatus {
+  repo: boolean;
+  root: string;
+  branch: string;
+  upstream: string | null;
+  ahead: number;
+  behind: number;
+  files: GitFile[];
+}
+
+/** Cost of one project in one UTC hour ("2026-11-28T14"). */
+export interface HistoryRow {
+  cwd: string;
+  hour: string;
+  model: string;
+  cost: number;
+  output: number;
+}
+
 export interface UpdateInfo {
   version: string;
   current: string;
@@ -157,6 +197,10 @@ export interface Backend {
   /** Delete a past conversation's files for good. */
   deleteSession(cwd: string, id: string): Promise<void>;
   revealFile(path: string): Promise<void>;
+  /** Open a file or folder with its default program. */
+  openPath(path: string): Promise<void>;
+  /** Open a system terminal (Windows Terminal or PowerShell) in a folder. */
+  openTerminal(dir: string): Promise<void>;
   /** Store pasted image bytes in a temp file and return its path. */
   saveImage(bytes: Uint8Array, extension: string): Promise<string>;
   /** The user's own slash commands and skills (project ones first). */
@@ -165,6 +209,18 @@ export interface Backend {
   planUsage(): Promise<PlanUsage>;
   /** Memory files and MCP servers loaded for a project folder. */
   contextInfo(cwd: string): Promise<ContextInfo>;
+  /** Conversations in these project folders that mention `query`. */
+  searchSessions(cwds: string[], query: string): Promise<SearchHit[]>;
+  gitStatus(cwd: string): Promise<GitStatus>;
+  gitDiff(root: string, path: string, untracked: boolean): Promise<string>;
+  gitCommit(root: string, message: string, paths: string[]): Promise<string>;
+  gitDiscard(root: string, path: string, kind: "untracked" | "added" | "tracked"): Promise<void>;
+  /** Cost per project and hour since `since` (a UTC hour key). */
+  usageHistory(since: string): Promise<HistoryRow[]>;
+  /** Ask where to save a text file; null when cancelled. */
+  saveText(name: string, content: string, kind: "md" | "html"): Promise<string | null>;
+  /** Flash the taskbar button and, with `toast`, show a Windows notification. */
+  attention(title: string, body: string, toast: boolean, sound: boolean): Promise<void>;
   appVersion(): Promise<string>;
   /** A newer release, or null when up to date. */
   checkUpdate(): Promise<UpdateInfo | null>;

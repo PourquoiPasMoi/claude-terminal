@@ -1,14 +1,20 @@
 import { loadBackend } from "./backend";
 import { playBoot } from "./boot";
+import { Dashboard } from "./dashboard";
 import { Entity } from "./entity";
+import { fileName, toHtml, toMarkdown } from "./export";
 import { Hud } from "./hud";
+import { Layouts } from "./layouts";
 import { inUse, launchLatest, power } from "./launch";
 import { showMenu } from "./menu";
+import { Notifier } from "./notify";
+import { Palette } from "./palette";
 import type { Pane } from "./pane";
+import { pref, watchPrefs, zoom } from "./prefs";
 import { Rain } from "./rain";
 import { Settings } from "./settings";
 import { Sidebar } from "./sidebar";
-import { applyTheme } from "./theme";
+import { applyTheme, type Theme } from "./theme";
 import { getTheme } from "./themes";
 import { Viewer } from "./viewer";
 import { Workspace } from "./workspace";
@@ -31,7 +37,9 @@ function save(key: string, value: string): void {
 }
 
 async function main(): Promise<void> {
-  const theme = getTheme(load("theme"));
+  // One theme object shared by every part of the app. Switching theme
+  // overwrites its values, so everything that holds it picks up the change.
+  const theme: Theme = structuredClone(getTheme(load("theme")));
   applyTheme(theme);
 
   const backend = await loadBackend();
@@ -39,18 +47,82 @@ async function main(): Promise<void> {
 
   const rain = new Rain(el<HTMLCanvasElement>("rain"), theme);
   const entity = new Entity(el<HTMLCanvasElement>("entity"), theme);
-  const viewer = new Viewer(backend, () => {
-    workspace.active.focus();
-    sidebar.render();
-  });
-  new Settings(backend, () => workspace.active.focus(), {
+  const viewer = new Viewer(
+    backend,
+    () => {
+      workspace.active.focus();
+      sidebar.render();
+      document.getElementById("btn-dash")?.setAttribute("aria-pressed", "false");
+    },
+    {
+      exportChat: (session, cwd, turns, as) => {
+        if (as === "copy") {
+          void navigator.clipboard.writeText(toMarkdown(session, cwd, turns)).catch(() => {});
+          viewer.setMeta("copied as Markdown");
+          return;
+        }
+        const content = as === "html" ? toHtml(session, cwd, turns) : toMarkdown(session, cwd, turns);
+        backend
+          .saveText(fileName(session, as), content, as)
+          .then((path) => path && viewer.setMeta(`saved to ${path}`))
+          .catch((err) => viewer.setMeta(String(err)));
+      },
+    },
+  );
+  const settings = new Settings(backend, () => workspace.active.focus(), {
     run: (command) => {
       viewer.close();
       return workspace.active.command(command);
     },
     cwd: () => workspace.active.cwd,
+    baseFontSize: () => theme.terminal.fontSize,
   });
-  const hud = new Hud(theme, backend, (file) => void viewer.open(file));
+  const hud = new Hud(theme, backend, {
+    openFile: (file) => void viewer.open(file),
+    insert: (text) => {
+      viewer.close();
+      workspace.active.insert(text);
+    },
+    newSession: (dir) => {
+      viewer.close();
+      workspace.openSession(dir);
+    },
+    showDiff: (title, path, text, meta) => viewer.openDiff(title, path, text, meta),
+    dashboard: (cwd) => void dashboard.open(cwd),
+  });
+  const notifier = new Notifier(backend);
+  const dashboard = new Dashboard({
+    backend,
+    projects: () => sidebar.folders,
+    preview: (cwd, session) => {
+      void viewer.openConversation(session, cwd, () => workspace.openSession(cwd, session.id));
+      sidebar.render();
+    },
+    resume: (cwd, session) => {
+      viewer.close();
+      workspace.openSession(cwd, session.id);
+    },
+    show: (id, title, meta, body, tools, path) => {
+      viewer.openPanel(id, title, meta, body, tools, path);
+      document.getElementById("btn-dash")?.setAttribute("aria-pressed", String(id === "dash:all"));
+      sidebar.render();
+    },
+    showing: (id) => viewer.panel === id,
+  });
+  const palette = new Palette({
+    backend,
+    cwd: () => workspace.active.cwd,
+    insert: (text, send) => {
+      viewer.close();
+      return send ? workspace.active.command(text) : workspace.active.insert(text);
+    },
+    run: (command) => {
+      viewer.close();
+      return workspace.active.command(command);
+    },
+    editSnippets: () => settings.openSnippets(),
+    closed: () => workspace.active.focus(),
+  });
   const wasOffline = new WeakMap<Pane, string>();
 
   /** The rain follows the busiest terminal; the operator follows the focused one. */
@@ -120,6 +192,16 @@ async function main(): Promise<void> {
         void viewer.open(file);
       },
       openImage: (src, title, path) => viewer.openImage(src, title, path),
+      appShortcut: (which) => {
+        if (which === "prompts") palette.toggle();
+        else if (which === "search") {
+          if (!document.body.classList.contains("side-on")) el("btn-side").click();
+          sidebar.focusSearch();
+        }
+        else if (which === "zoom-in") zoom(1, theme.terminal.fontSize);
+        else if (which === "zoom-out") zoom(-1, theme.terminal.fontSize);
+        else if (which === "zoom-reset") zoom(0, theme.terminal.fontSize);
+      },
       cwdChanged: (pane) => {
         save("cwd", pane.cwd);
         if (pane === workspace.active) hud.bind(pane.model);
@@ -156,14 +238,85 @@ async function main(): Promise<void> {
       viewer.close();
       workspace.openSession(cwd, session.id);
     },
-    preview: (cwd, session) => {
-      void viewer.openConversation(session, cwd, () => workspace.openSession(cwd, session.id));
+    preview: (cwd, session, find) => {
+      void viewer.openConversation(session, cwd, () => workspace.openSession(cwd, session.id), find);
       sidebar.render();
     },
     previewing: () => viewer.conversation,
     deleted: (id) => {
       if (viewer.conversation === id) viewer.close();
     },
+    dashboard: (cwd) => void dashboard.open(cwd),
+    dashboardShown: () => viewer.panel,
+    exportSession: (cwd, session, as) => {
+      backend
+        .readSession(session.path)
+        .then(({ turns }) =>
+          backend.saveText(fileName(session, as), as === "html" ? toHtml(session, cwd, turns) : toMarkdown(session, cwd, turns), as),
+        )
+        .catch((err) => console.error("export", err));
+    },
+  });
+
+  // Saved layouts, at the bottom of the sessions panel.
+  const layouts = new Layouts({
+    snapshot: () => workspace.snapshot(),
+    load: (layout, resume) => {
+      viewer.close();
+      void workspace.load(layout, resume);
+    },
+    busy: () => workspace.panes.some((p) => p.model.working),
+  });
+  el("side").append(layouts.el);
+
+  // Theme and font changes apply at once.
+  watchPrefs((key) => {
+    if (key === "theme") {
+      Object.assign(theme, structuredClone(getTheme(pref("theme"))));
+      applyTheme(theme);
+      rain.repaint();
+      updateRain();
+    }
+    if (key === "theme" || key === "fontSize" || key === "fontFamily") {
+      for (const pane of workspace.panes) pane.restyle();
+    }
+  });
+
+  el("btn-prompts").addEventListener("click", () => palette.toggle());
+  el("btn-dash").addEventListener("click", () => {
+    if (viewer.panel === "dash:all") viewer.close();
+    else void dashboard.open(null);
+  });
+
+  // Typing in a terminal hidden behind the dashboard brings the terminal back.
+  // (A real key press: the terminal also answers Claude's queries by itself.)
+  window.addEventListener(
+    "keydown",
+    (event) => {
+      const inTerminal = (event.target as HTMLElement | null)?.closest?.(".xterm");
+      if (inTerminal && viewer.panel?.startsWith("dash:") && !event.ctrlKey && !event.altKey && event.key.length === 1) {
+        viewer.close();
+      }
+    },
+    true,
+  );
+
+  // Shortcuts that also work outside a terminal (the terminals handle their own).
+  window.addEventListener("keydown", (event) => {
+    if ((event.target as HTMLElement | null)?.closest?.(".xterm")) return;
+    const ctrl = event.ctrlKey && !event.altKey;
+    if (ctrl && event.shiftKey && event.code === "KeyK") {
+      event.preventDefault();
+      palette.toggle();
+    } else if (ctrl && event.shiftKey && event.code === "KeyF") {
+      event.preventDefault();
+      if (!document.body.classList.contains("side-on")) el("btn-side").click();
+      sidebar.focusSearch();
+    } else if (ctrl && !event.shiftKey && (event.code === "Equal" || event.code === "Minus" || event.code === "Digit0")) {
+      if ((event.target as HTMLElement | null)?.closest?.("input, textarea")) return;
+      event.preventDefault();
+      zoom(event.code === "Equal" ? 1 : event.code === "Minus" ? -1 : 0, theme.terminal.fontSize);
+    }
   });
 
   // --- right-click ----------------------------------------------------------
@@ -206,9 +359,23 @@ async function main(): Promise<void> {
     const pane = workspace.panes.find((p) => p.isRunning && p.id === event.session);
     if (!pane) return;
     pane.handleHook(event);
+    notifier.handle(pane, event);
+    hud.setWorking(workspace.panes.some((p) => p.model.working));
     // A new prompt creates or updates the conversation file; a reply updates it.
     if (event.event === "UserPromptSubmit" || event.event === "Stop") sidebar.touched(pane);
+    if (event.event === "Stop" || event.event === "PostToolUse") {
+      hud.pulse();
+      if (viewer.panel?.startsWith("dash:")) refreshDash();
+    }
   });
+
+  // A dashboard on screen follows new usage, at most every 15 seconds.
+  let dashAt = 0;
+  function refreshDash(): void {
+    if (Date.now() - dashAt < 15_000) return;
+    dashAt = Date.now();
+    window.setTimeout(() => void dashboard.refresh(), 1500);
+  }
 
   backend.onFileDrop((paths, x, y) => {
     (workspace.paneAt(x, y) ?? workspace.active).pasteFiles(paths);
@@ -313,6 +480,8 @@ async function main(): Promise<void> {
   await playBoot(theme, cwd);
   first.fit();
   first.focus();
+  // The dashboard greets you on start (can be turned off in Settings).
+  if (pref("dashStart") !== "0") void dashboard.open(null);
 }
 
 main().catch((err) => {

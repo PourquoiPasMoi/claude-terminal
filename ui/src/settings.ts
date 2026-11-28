@@ -1,12 +1,17 @@
 import type { Backend, CommandInfo, UpdateInfo } from "./backend";
 import { GROUPS, MODEL_SWITCHES, type BuiltIn } from "./commands";
 import { EFFORTS, launchEffort, launchFocus, launchLatest, launchMode, launchModel, MODELS, MODES, setLaunch } from "./launch";
+import { loadSnippets, saveSnippets, type Snippet } from "./palette";
+import { FONT_MAX, FONT_MIN, FONTS, fontFamily, fontSize, notifyDone, notifyNeeds, notifySound, pref, setPref, watchPrefs, zoom } from "./prefs";
+import { themes } from "./themes";
 
 export interface SettingsHost {
   /** Type a command into the focused terminal. False if it isn't running. */
   run(command: string): boolean;
   /** Project folder of the focused terminal. */
   cwd(): string;
+  /** Font size of the current theme. */
+  baseFontSize(): number;
 }
 
 function chip(label: string, title: string, pressed: boolean, onClick: () => void): HTMLButtonElement {
@@ -79,6 +84,34 @@ export class Settings {
     focus.checked = launchFocus();
     focus.addEventListener("change", () => setLaunch("launchFocus", focus.checked ? "1" : "0"));
     this.renderCommands();
+    this.renderLook();
+    watchPrefs((key) => {
+      if (key === "theme" || key === "fontSize" || key === "fontFamily") this.renderLook();
+    });
+    const check = (id: string, key: string, on: () => boolean) => {
+      const box = el<HTMLInputElement>(id);
+      box.checked = on();
+      box.addEventListener("change", () => setPref(key, box.checked ? "1" : "0"));
+    };
+    check("set-dash-start", "dashStart", () => pref("dashStart") !== "0");
+    check("set-notify-needs", "notifyNeeds", notifyNeeds);
+    check("set-notify-done", "notifyDone", notifyDone);
+    check("set-notify-sound", "notifySound", notifySound);
+    const test = el<HTMLButtonElement>("set-notify-test");
+    test.addEventListener("click", () => {
+      test.textContent = "SENT";
+      void backend
+        .attention("Claude Terminal", "This is what a notification looks like.", true, notifySound())
+        .catch((err) => (test.textContent = `FAILED: ${String(err).slice(0, 60)}`))
+        .finally(() => window.setTimeout(() => (test.textContent = "SEND A TEST"), 3000));
+    });
+    this.renderSnippets();
+    el("set-snippet-add").addEventListener("click", () => {
+      const list = loadSnippets();
+      list.push({ name: "", text: "" });
+      saveSnippets(list);
+      this.renderSnippets(list.length - 1);
+    });
     this.openButton.addEventListener("click", () => (this.isOpen ? this.close() : this.open()));
     el("settings-close").addEventListener("click", () => this.close());
     // Clicking the dimmed area around the panel closes it.
@@ -123,6 +156,89 @@ export class Settings {
     void this.loadCustom();
     // Ask again unless the last answer is under a minute old.
     if (!this.busy && Date.now() - this.checkedAt > 60_000) void this.check(false);
+  }
+
+  /** Open Settings scrolled to the saved prompts. */
+  openSnippets(): void {
+    this.open();
+    el("set-snippets-group").scrollIntoView({ block: "start" });
+  }
+
+  // ---- appearance --------------------------------------------------------
+
+  private renderLook(): void {
+    const theme = pref("theme") || themes[0].id;
+    el("set-theme").replaceChildren(
+      ...themes.map((t) =>
+        chip(t.name.toUpperCase(), `Switch to the ${t.name} theme`, t.id === theme, () => setPref("theme", t.id)),
+      ),
+    );
+    const family = fontFamily();
+    el("set-font").replaceChildren(
+      ...FONTS.map(([id, label]) =>
+        chip(label, id ? `Use ${label.toLowerCase()} in the terminals` : "Use the theme's font", id === family, () =>
+          setPref("fontFamily", id),
+        ),
+      ),
+    );
+    const base = this.host.baseFontSize();
+    const size = fontSize() || base;
+    const smaller = chip("A-", "Smaller text (Ctrl+-)", false, () => zoom(-1, base));
+    smaller.disabled = size <= FONT_MIN;
+    const now = chip(`${size}px`, "Back to the default size (Ctrl+0)", false, () => zoom(0, base));
+    const bigger = chip("A+", "Bigger text (Ctrl+=)", false, () => zoom(1, base));
+    bigger.disabled = size >= FONT_MAX;
+    el("set-size").replaceChildren(smaller, now, bigger);
+  }
+
+  // ---- saved prompts -------------------------------------------------------
+
+  private renderSnippets(focus = -1): void {
+    const list = loadSnippets();
+    const root = el("set-snippets");
+    const update = (i: number, change: Partial<Snippet>) => {
+      const now = loadSnippets();
+      if (!now[i]) return;
+      now[i] = { ...now[i], ...change };
+      saveSnippets(now);
+    };
+    root.replaceChildren(
+      ...list.map((snippet, i) => {
+        const row = document.createElement("div");
+        row.className = "snippet";
+        const name = document.createElement("input");
+        name.type = "text";
+        name.placeholder = "Name";
+        name.value = snippet.name;
+        name.spellcheck = false;
+        name.addEventListener("input", () => update(i, { name: name.value }));
+        const text = document.createElement("textarea");
+        text.placeholder = "What to type into Claude's prompt";
+        text.value = snippet.text;
+        text.rows = 2;
+        text.spellcheck = false;
+        text.addEventListener("input", () => update(i, { text: text.value }));
+        const remove = document.createElement("button");
+        remove.type = "button";
+        remove.textContent = "DELETE";
+        remove.title = "Remove this prompt";
+        remove.addEventListener("click", () => {
+          const now = loadSnippets();
+          now.splice(i, 1);
+          saveSnippets(now);
+          this.renderSnippets();
+        });
+        row.append(name, text, remove);
+        if (i === focus) queueMicrotask(() => name.focus());
+        return row;
+      }),
+    );
+    if (!list.length) {
+      const note = document.createElement("p");
+      note.className = "set-hint";
+      note.textContent = "No saved prompts yet.";
+      root.append(note);
+    }
   }
 
   // ---- new sessions ----------------------------------------------------

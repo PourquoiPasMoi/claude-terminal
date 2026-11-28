@@ -383,3 +383,142 @@ pub fn read_session(path: String) -> Result<Conversation, String> {
     }
     Ok(Conversation { turns, truncated })
 }
+
+// ---- search -------------------------------------------------------------------
+
+/// Plain text of each conversation file (what was said, not tool output),
+/// with an ASCII-lowercased copy for matching.
+#[derive(Default)]
+pub struct SearchCache(Mutex<HashMap<PathBuf, (u64, Option<SystemTime>, String, String)>>);
+
+const MAX_SEARCH_TEXT: usize = 4 * 1024 * 1024;
+const MAX_HITS: usize = 200;
+
+fn plain_text(path: &Path) -> String {
+    let Ok(text) = fs::read_to_string(path) else {
+        return String::new();
+    };
+    let mut out = String::new();
+    for line in text.lines() {
+        let is_user = line.contains("\"type\":\"user\"");
+        if (!is_user && !line.contains("\"type\":\"assistant\"")) || (is_user && line.contains("\"tool_result\"")) {
+            continue;
+        }
+        let Ok(entry) = serde_json::from_str::<Value>(line) else {
+            continue;
+        };
+        if is_sidechain(&entry) {
+            continue;
+        }
+        if is_user {
+            if let Some(("user", t)) = user_text(&entry) {
+                out.push_str(&t);
+                out.push('\n');
+            }
+        } else if let Some(blocks) = entry.get("message").and_then(|m| m.get("content")).and_then(Value::as_array) {
+            for block in blocks {
+                if block.get("type").and_then(Value::as_str) == Some("text") {
+                    out.push_str(block.get("text").and_then(Value::as_str).unwrap_or(""));
+                    out.push('\n');
+                }
+            }
+        }
+        if out.len() > MAX_SEARCH_TEXT {
+            break;
+        }
+    }
+    out
+}
+
+#[derive(Serialize)]
+pub struct SearchHit {
+    cwd: String,
+    session: SessionInfo,
+    /// Text around the first match, on one line.
+    snippet: String,
+    /// Where the match starts and ends in `snippet` (characters).
+    start: usize,
+    end: usize,
+    matches: usize,
+}
+
+fn floor_boundary(text: &str, mut i: usize) -> usize {
+    while i > 0 && !text.is_char_boundary(i) {
+        i -= 1;
+    }
+    i
+}
+
+/// A one-line excerpt of `text` around bytes `at..at+len`, and where the
+/// match sits in it, counted in characters.
+fn excerpt(text: &str, at: usize, len: usize) -> (String, usize, usize) {
+    let from = floor_boundary(text, at.saturating_sub(70));
+    let to = floor_boundary(text, (at + len + 110).min(text.len()));
+    let end_match = floor_boundary(text, at + len);
+    let flat = |s: &str| s.replace(['\n', '\r', '\t'], " ");
+    let before = flat(&text[from..at]);
+    let hit = flat(&text[at..end_match]);
+    let after = flat(&text[end_match..to]);
+    let lead = if from > 0 { "…" } else { "" };
+    let start = lead.chars().count() + before.chars().count();
+    let end = start + hit.chars().count();
+    (format!("{lead}{before}{hit}{after}"), start, end)
+}
+
+/// Conversations in the given project folders whose title or text contains
+/// `query` (ignoring ASCII case), newest first.
+#[tauri::command(async)]
+pub fn search_sessions(
+    sessions: State<'_, SessionCache>,
+    texts: State<'_, SearchCache>,
+    cwds: Vec<String>,
+    query: String,
+) -> Vec<SearchHit> {
+    let needle = query.trim().to_ascii_lowercase();
+    if needle.chars().count() < 2 {
+        return Vec::new();
+    }
+    let mut hits = Vec::new();
+    for cwd in cwds {
+        for session in list_sessions(sessions.clone(), cwd.clone()) {
+            let title = session.title.to_ascii_lowercase();
+            let path = PathBuf::from(&session.path);
+            let meta = fs::metadata(&path).ok();
+            let (len, modified) = (meta.as_ref().map(|m| m.len()).unwrap_or(0), meta.and_then(|m| m.modified().ok()));
+            let Ok(mut cache) = texts.0.lock() else {
+                return hits;
+            };
+            let fresh = matches!(cache.get(&path), Some((l, m, ..)) if *l == len && *m == modified);
+            if !fresh {
+                let text = plain_text(&path);
+                let lower = text.to_ascii_lowercase();
+                cache.insert(path.clone(), (len, modified, text, lower));
+            }
+            let (_, _, text, lower) = &cache[&path];
+            let matches = lower.matches(&needle).take(999).count();
+            if matches == 0 && !title.contains(&needle) {
+                continue;
+            }
+            let (snippet, start, end) = match lower.find(&needle) {
+                Some(at) => excerpt(text, at, needle.len()),
+                None => (String::new(), 0, 0),
+            };
+            hits.push(SearchHit { cwd: cwd.clone(), session, snippet, start, end, matches });
+        }
+    }
+    hits.sort_by_key(|h| std::cmp::Reverse(h.session.modified));
+    hits.truncate(MAX_HITS);
+    hits
+}
+
+#[cfg(test)]
+mod tests {
+    use super::excerpt;
+
+    #[test]
+    fn excerpt_marks_the_match() {
+        let (s, a, b) = excerpt("hello\nbig world", 10, 5);
+        assert_eq!(s, "hello big world");
+        assert_eq!(&s.chars().collect::<String>()[a..b], "world");
+    }
+}

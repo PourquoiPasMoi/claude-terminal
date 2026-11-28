@@ -1,4 +1,4 @@
-import type { Backend, SessionInfo } from "./backend";
+import type { Backend, SearchHit, SessionInfo } from "./backend";
 import { mascot } from "./mascot";
 import { showMenu } from "./menu";
 import type { Pane } from "./pane";
@@ -12,8 +12,14 @@ export interface SidebarHost {
   newSession(cwd: string): void;
   /** Reopen a past conversation in a terminal. */
   resume(cwd: string, session: SessionInfo): void;
-  /** Show a past conversation read-only. */
-  preview(cwd: string, session: SessionInfo): void;
+  /** Show a past conversation read-only, with `find` marked in it. */
+  preview(cwd: string, session: SessionInfo, find?: string): void;
+  /** Open a project's dashboard. */
+  dashboard(cwd: string): void;
+  /** Id of the dashboard on screen ("dash:<folder key>"), if any. */
+  dashboardShown(): string | null;
+  /** Save a past conversation as Markdown or HTML. */
+  exportSession(cwd: string, session: SessionInfo, as: "md" | "html"): void;
   /** Id of the conversation the viewer shows, if any. */
   previewing(): string | null;
   /** A conversation was deleted from disk. */
@@ -74,6 +80,11 @@ export class Sidebar {
   private sessions = new Map<string, SessionInfo[]>();
   private pending = new Map<string, number>();
   private list: HTMLElement;
+  private search: HTMLInputElement;
+  private query = "";
+  private hits: SearchHit[] | "loading" | { error: string } = [];
+  private searchTimer = 0;
+  private searchRun = 0;
 
   constructor(
     private root: HTMLElement,
@@ -87,9 +98,53 @@ export class Sidebar {
     add.textContent = "+ PROJECT";
     add.addEventListener("click", () => void this.addProject());
     head.append(label, add);
+
+    // Search across every conversation of every listed project.
+    const find = document.createElement("div");
+    find.className = "side-search";
+    this.search = document.createElement("input");
+    this.search.type = "search";
+    this.search.placeholder = "Search conversations";
+    this.search.spellcheck = false;
+    this.search.title = "Finds words in the titles and messages of past conversations (Ctrl+Shift+F)";
+    const clear = button("side-search-clear", "Clear the search");
+    clear.textContent = "×";
+    clear.hidden = true;
+    const run = () => {
+      this.query = this.search.value.trim();
+      clear.hidden = !this.search.value;
+      window.clearTimeout(this.searchTimer);
+      if (this.query.length < 2) {
+        this.hits = [];
+        this.render();
+        return;
+      }
+      this.hits = "loading";
+      this.render();
+      this.searchTimer = window.setTimeout(() => void this.runSearch(), 250);
+    };
+    this.search.addEventListener("input", run);
+    this.search.addEventListener("keydown", (event) => {
+      if (event.key === "Escape" && this.search.value) {
+        event.preventDefault();
+        event.stopPropagation();
+        this.search.value = "";
+        run();
+      } else if (event.key === "Enter") {
+        const first = Array.isArray(this.hits) ? this.hits[0] : undefined;
+        if (first) this.host.preview(first.cwd, first.session, this.query);
+      }
+    });
+    clear.addEventListener("click", () => {
+      this.search.value = "";
+      run();
+      this.search.focus();
+    });
+    find.append(this.search, clear);
+
     this.list = document.createElement("ol");
     this.list.className = "side-list";
-    root.append(head, this.list);
+    root.append(head, find, this.list);
 
     // Keep the times and the list fresh while the panel is visible.
     window.setInterval(() => {
@@ -122,8 +177,84 @@ export class Sidebar {
     this.refresh(keyOf(pane.cwd), 800);
   }
 
+  /** Project folders in the list. */
+  get folders(): string[] {
+    return [...this.projects];
+  }
+
+  /** Put the cursor in the search box. */
+  focusSearch(): void {
+    this.search.focus();
+    this.search.select();
+  }
+
+  private async runSearch(): Promise<void> {
+    const mine = ++this.searchRun;
+    const query = this.query;
+    try {
+      const hits = await this.host.backend.searchSessions(this.projects, query);
+      if (mine === this.searchRun) this.hits = hits;
+    } catch (err) {
+      if (mine === this.searchRun) this.hits = { error: String(err) };
+    }
+    if (mine === this.searchRun) this.render();
+  }
+
+  private renderHits(): void {
+    const items: HTMLElement[] = [];
+    const hits = this.hits;
+    const shown = this.host.previewing();
+    if (hits === "loading") items.push(this.note("searching…"));
+    else if (!Array.isArray(hits)) items.push(this.note(hits.error));
+    else if (!hits.length) items.push(this.note(`Nothing found for "${this.query}".`));
+    else {
+      const head = document.createElement("li");
+      head.className = "hit-count";
+      head.textContent = `${hits.length}${hits.length >= 200 ? "+" : ""} CONVERSATION${hits.length === 1 ? "" : "S"}`;
+      items.push(head);
+    }
+    for (const hit of Array.isArray(hits) ? hits : []) {
+      const li = document.createElement("li");
+      const b = button(`hit${shown === hit.session.id ? " shown" : ""}`);
+      b.title = `${hit.session.title}\n${hit.cwd}\n${hit.matches} match${hit.matches === 1 ? "" : "es"} - click to read, double-click to resume`;
+      const top = document.createElement("div");
+      top.className = "hit-top";
+      const name = document.createElement("b");
+      name.textContent = hit.session.title;
+      const meta = document.createElement("span");
+      meta.textContent = `${nameOf(hit.cwd)} · ${ago(hit.session.modified)}`;
+      top.append(name, meta);
+      b.append(top);
+      if (hit.snippet) {
+        const chars = [...hit.snippet];
+        const p = document.createElement("p");
+        const m = document.createElement("mark");
+        m.textContent = chars.slice(hit.start, hit.end).join("");
+        p.append(chars.slice(0, hit.start).join(""), m, chars.slice(hit.end).join(""));
+        b.append(p);
+      }
+      b.addEventListener("click", () => this.host.preview(hit.cwd, hit.session, this.query));
+      b.addEventListener("dblclick", () => this.host.resume(hit.cwd, hit.session));
+      b.addEventListener("contextmenu", (event) =>
+        showMenu(event, [
+          { label: "Read", action: () => this.host.preview(hit.cwd, hit.session, this.query) },
+          { label: "Resume in a terminal", action: () => this.host.resume(hit.cwd, hit.session) },
+          { label: "Export as Markdown", action: () => this.host.exportSession(hit.cwd, hit.session, "md") },
+          { label: "Copy session ID", action: () => void navigator.clipboard.writeText(hit.session.id).catch(() => {}) },
+        ]),
+      );
+      li.append(b);
+      items.push(li);
+    }
+    this.list.replaceChildren(...items);
+  }
+
   /** Redraw markers (focus changed, preview opened or closed). */
   render(): void {
+    if (this.query.length >= 2) {
+      this.renderHits();
+      return;
+    }
     const panes = this.host.panes();
     const active = this.host.active();
     const shown = this.host.previewing();
@@ -141,20 +272,29 @@ export class Sidebar {
       }
 
       const item = document.createElement("li");
-      item.className = `project${isOpen ? " open" : ""}${here.some((p) => p === active) ? " current" : ""}`;
+      const dashing = this.host.dashboardShown() === `dash:${key}`;
+      item.className = `project${isOpen ? " open" : ""}${here.some((p) => p === active) ? " current" : ""}${dashing ? " dash" : ""}`;
 
       const row = document.createElement("div");
       row.className = "proj-row";
-      const toggle = button("proj-name");
-      toggle.title = `${path}\nClick to ${isOpen ? "collapse" : "expand"}`;
-      const chevron = document.createElement("i");
+      // The arrow folds the list; the name opens the project's dashboard
+      // and unfolds its conversations.
+      const chevron = button("proj-chev", isOpen ? "Collapse" : "Expand");
       chevron.textContent = isOpen ? "▾" : "▸";
+      chevron.addEventListener("click", () => this.toggle(key));
+      const toggle = button("proj-name");
+      toggle.title = `${path}\nClick for this project's dashboard`;
       const name = document.createElement("b");
       name.textContent = nameOf(path);
       const count = document.createElement("small");
       count.textContent = sessions ? String(sessions.length) : "";
-      toggle.append(chevron, name, count);
-      toggle.addEventListener("click", () => this.toggle(key));
+      toggle.append(name, count);
+      toggle.addEventListener("click", () => {
+        if (!this.open.has(key)) this.toggle(key);
+        this.host.dashboard(path);
+        this.render();
+      });
+      row.append(chevron);
       const add = button("proj-btn", "New session in this project");
       add.textContent = "+";
       add.addEventListener("click", () => this.host.newSession(path));
@@ -165,8 +305,11 @@ export class Sidebar {
       row.addEventListener("contextmenu", (event) =>
         showMenu(event, [
           { label: "New session", action: () => this.host.newSession(path) },
+          { label: "Dashboard", action: () => this.host.dashboard(path) },
           { label: isOpen ? "Collapse" : "Expand", action: () => this.toggle(key) },
           { label: "Show in Explorer", action: () => void this.host.backend.revealFile(path) },
+          { label: "Open in terminal", action: () => void this.host.backend.openTerminal(path).catch(() => {}) },
+          { label: "Copy path", action: () => void navigator.clipboard.writeText(path).catch(() => {}) },
           "-",
           { label: "Remove from list", action: () => this.removeProject(key) },
         ]),
@@ -225,6 +368,8 @@ export class Sidebar {
                 disabled: Boolean(running),
                 action: () => this.host.resume(path, session),
               },
+              { label: "Export as Markdown", action: () => this.host.exportSession(path, session, "md") },
+              { label: "Export as web page", action: () => this.host.exportSession(path, session, "html") },
               { label: "Copy session ID", action: () => void navigator.clipboard.writeText(session.id).catch(() => {}) },
               "-",
               {

@@ -9,8 +9,11 @@ import type {
   Conversation,
   DirEntry,
   FileView,
+  GitStatus,
+  HistoryRow,
   HookEvent,
   PlanUsage,
+  SearchHit,
   SessionInfo,
   UpdateInfo,
   UpdateProgress,
@@ -107,12 +110,49 @@ export function createBackend(): Backend {
       return invoke<void>("reveal_file", { path });
     },
 
+    openPath(path) {
+      return invoke<void>("open_path", { path });
+    },
+
+    openTerminal(dir) {
+      return invoke<void>("open_terminal", { dir });
+    },
+
     saveImage(bytes, extension) {
       return invoke<string>("save_image", bytes, { headers: { "x-ext": extension } });
     },
 
     listCommands(cwd) {
       return invoke<CommandInfo[]>("list_commands", { cwd });
+    },
+
+    searchSessions(cwds, query) {
+      return invoke<SearchHit[]>("search_sessions", { cwds, query });
+    },
+
+    gitStatus(cwd) {
+      return invoke<GitStatus>("git_status", { cwd });
+    },
+    gitDiff(root, path, untracked) {
+      return invoke<string>("git_diff", { root, path, untracked });
+    },
+    gitCommit(root, message, paths) {
+      return invoke<string>("git_commit", { root, message, paths });
+    },
+    gitDiscard(root, path, kind) {
+      return invoke<void>("git_discard", { root, path, kind });
+    },
+
+    usageHistory(since) {
+      return invoke<HistoryRow[]>("usage_history", { since });
+    },
+
+    saveText(name, content, kind) {
+      return invoke<string | null>("save_text", { name, content, kind });
+    },
+
+    attention(title, body, toast, sound) {
+      return invoke<void>("attention", { title, body, toast, sound });
     },
 
     appVersion() {

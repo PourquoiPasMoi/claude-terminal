@@ -6,6 +6,7 @@
     <title>Claude Terminal</title>
     <link rel="stylesheet" href="/src/styles.css" />
     <link rel="stylesheet" href="/src/layout.css" />
+    <link rel="stylesheet" href="/src/features.css" />
   </head>
   <body>
     <canvas id="rain" aria-hidden="true"></canvas>
@@ -16,6 +17,8 @@
           <span class="brand-mark">&#9698;&#9700;</span><span>CLAUDE</span><span class="brand-sep">//</span><span>TERMINAL</span>
         </div>
         <div class="spacer" data-tauri-drag-region></div>
+        <button id="btn-dash" type="button" class="toggle" title="Usage dashboard for all projects" aria-pressed="false">DASHBOARD</button>
+        <button id="btn-prompts" type="button" class="toggle" title="Saved prompts and commands (Ctrl+Shift+K)" aria-pressed="false">PROMPTS</button>
         <button id="btn-side" type="button" class="toggle" title="Show or hide the sessions panel">SESSIONS</button>
         <button id="btn-mono" type="button" class="toggle" title="Tint everything in the theme colour">MONO</button>
         <button id="btn-hud" type="button" class="toggle" title="Show or hide the operator panel">HUD</button>
@@ -45,6 +48,8 @@
               <span id="viewer-title"></span>
               <span id="viewer-meta"></span>
               <span class="spacer"></span>
+              <span id="viewer-tools"></span>
+              <button id="viewer-export" type="button" title="Save this conversation as Markdown or a web page" hidden>EXPORT</button>
               <button id="viewer-resume" type="button" title="Continue this conversation in a terminal" hidden>RESUME</button>
               <button id="viewer-reveal" type="button" title="Show this file in Explorer">REVEAL</button>
               <button id="viewer-close" type="button" title="Close (Esc)">CLOSE</button>
@@ -73,13 +78,14 @@
             <span class="bar"><span id="ctx-fill"></span></span>
           </button>
           <div id="limits"></div>
-          <dl id="cost">
+          <dl id="cost" role="button" tabindex="0">
             <div><dt>SESSION COST</dt><dd id="cost-session">--</dd></div>
             <div><dt>PROJECT TOTAL</dt><dd id="cost-project">--</dd></div>
           </dl>
           <div class="hud-tabs" role="tablist">
-            <button id="tab-log" type="button" role="tab" aria-selected="true">ACTIVITY</button>
-            <button id="tab-files" type="button" role="tab" aria-selected="false">FILES</button>
+            <button id="tab-files" type="button" role="tab" aria-selected="true">FILES</button>
+            <button id="tab-git" type="button" role="tab" aria-selected="false">GIT</button>
+            <button id="tab-log" type="button" role="tab" aria-selected="false">ACTIVITY</button>
             <button id="tab-ctx" type="button" role="tab" aria-selected="false">CONTEXT</button>
           </div>
           <ol id="hud-list" class="log"></ol>
@@ -128,6 +134,41 @@
               <label class="set-check"><input id="set-focus" type="checkbox" /> Focus view: keep code out of the terminal</label>
               <p class="set-hint">The terminal shows only your prompt, Claude's summary and its reply. Code it writes, edits and commands go to the WORK panel under it.</p>
               <p class="set-hint">Used when a new terminal starts. To change a running one, use the model button in its header.</p>
+            </section>
+            <section class="set-group">
+              <h2>APPEARANCE</h2>
+              <div class="set-field">
+                <span>Theme</span>
+                <div id="set-theme" class="chips"></div>
+              </div>
+              <div class="set-field">
+                <span>Terminal font</span>
+                <div id="set-font" class="chips"></div>
+              </div>
+              <div class="set-field">
+                <span>Text size</span>
+                <div id="set-size" class="chips"></div>
+              </div>
+              <p class="set-hint">In a terminal, Ctrl+= and Ctrl+- change the text size and Ctrl+0 puts it back.</p>
+              <label class="set-check"><input id="set-dash-start" type="checkbox" /> Show the dashboard when the app starts</label>
+            </section>
+            <section class="set-group">
+              <h2>NOTIFICATIONS</h2>
+              <p class="set-hint first">While the app is in the background, a Windows notification pops up and the taskbar button flashes.</p>
+              <label class="set-check"><input id="set-notify-needs" type="checkbox" /> When Claude needs you (a permission or a question)</label>
+              <label class="set-check"><input id="set-notify-done" type="checkbox" /> When Claude finishes a reply</label>
+              <label class="set-check"><input id="set-notify-sound" type="checkbox" /> Play the notification sound</label>
+              <div class="set-actions">
+                <button id="set-notify-test" type="button">SEND A TEST</button>
+              </div>
+            </section>
+            <section class="set-group wide" id="set-snippets-group">
+              <h2>SAVED PROMPTS</h2>
+              <p class="set-hint first">Open them with PROMPTS in the title bar or Ctrl+Shift+K in a terminal. Enter types the prompt in, Ctrl+Enter sends it too.</p>
+              <div id="set-snippets"></div>
+              <div class="set-actions">
+                <button id="set-snippet-add" type="button">+ ADD PROMPT</button>
+              </div>
             </section>
             <section class="set-group">
               <h2>UPDATES</h2>
