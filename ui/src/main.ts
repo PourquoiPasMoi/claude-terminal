@@ -2,6 +2,7 @@ import { loadBackend } from "./backend";
 import { playBoot } from "./boot";
 import { Entity } from "./entity";
 import { Hud } from "./hud";
+import { showMenu } from "./menu";
 import type { Pane } from "./pane";
 import { Rain } from "./rain";
 import { Settings } from "./settings";
@@ -149,6 +150,45 @@ async function main(): Promise<void> {
       sidebar.render();
     },
     previewing: () => viewer.conversation,
+    deleted: (id) => {
+      if (viewer.conversation === id) viewer.close();
+    },
+  });
+
+  // --- right-click ----------------------------------------------------------
+  // Parts of the app add their own menus; everywhere else the WebView's menu
+  // (Save image as, Reload...) is replaced with copy/paste where it applies.
+  window.addEventListener("contextmenu", (event) => {
+    if (event.defaultPrevented) return;
+    event.preventDefault();
+    const target = event.target as HTMLElement;
+    const field = target.closest("input, textarea") as HTMLInputElement | HTMLTextAreaElement | null;
+    if (field && !field.closest(".xterm") && !(field instanceof HTMLInputElement && field.type === "checkbox")) {
+      const selected = (field.selectionEnd ?? 0) > (field.selectionStart ?? 0);
+      field.focus();
+      showMenu(event, [
+        { label: "Cut", hint: "Ctrl+X", disabled: !selected, action: () => document.execCommand("cut") },
+        { label: "Copy", hint: "Ctrl+C", disabled: !selected, action: () => document.execCommand("copy") },
+        {
+          label: "Paste",
+          hint: "Ctrl+V",
+          action: () =>
+            void navigator.clipboard
+              .readText()
+              .then((text) => document.execCommand("insertText", false, text))
+              .catch(() => {}),
+        },
+        "-",
+        { label: "Select all", hint: "Ctrl+A", action: () => field.select() },
+      ]);
+      return;
+    }
+    const text = window.getSelection()?.toString() ?? "";
+    if (text) {
+      showMenu(event, [
+        { label: "Copy", hint: "Ctrl+C", action: () => void navigator.clipboard.writeText(text).catch(() => {}) },
+      ]);
+    }
   });
 
   backend.onHook((event) => {

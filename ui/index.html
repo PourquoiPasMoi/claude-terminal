@@ -50,59 +50,6 @@
             </header>
             <div id="viewer-body"></div>
           </section>
-
-          <section id="settings" hidden>
-            <header>
-              <span class="settings-title">SETTINGS</span>
-              <span class="spacer"></span>
-              <button id="settings-close" type="button" title="Close (Esc)">CLOSE</button>
-            </header>
-            <div class="settings-body">
-              <section class="set-group wide">
-                <h2>COMMANDS</h2>
-                <p class="set-hint first">Click a command to run it in the focused terminal, same as typing it after "/".</p>
-                <div class="set-field">
-                  <span>Switch model now</span>
-                  <div id="set-switch" class="chips"></div>
-                </div>
-                <p id="set-cmd-status" class="set-status error" aria-live="polite"></p>
-                <div id="set-commands"></div>
-                <div class="cmd-group" hidden>
-                  <h3>YOUR COMMANDS AND SKILLS</h3>
-                  <div id="set-custom" class="cmd-grid"></div>
-                </div>
-              </section>
-              <section class="set-group">
-                <h2>NEW SESSIONS</h2>
-                <div class="set-field">
-                  <span>Model</span>
-                  <div id="set-model" class="chips"></div>
-                </div>
-                <div class="set-field">
-                  <span>Permissions</span>
-                  <div id="set-mode" class="chips"></div>
-                </div>
-                <p id="set-mode-hint" class="set-hint"></p>
-                <p class="set-hint">Used when a terminal starts or reconnects. Sessions already running keep what they have.</p>
-              </section>
-              <section class="set-group">
-                <h2>UPDATES</h2>
-                <p id="set-update-status" class="set-status" aria-live="polite"></p>
-                <div id="set-progress" class="set-progress" hidden><span id="set-progress-fill"></span></div>
-                <pre id="set-update-notes" class="set-notes" hidden></pre>
-                <div class="set-actions">
-                  <button id="set-check" type="button">CHECK NOW</button>
-                  <button id="set-install" type="button" class="primary" hidden>INSTALL AND RESTART</button>
-                </div>
-                <label class="set-check"><input id="set-auto" type="checkbox" /> Check for updates automatically</label>
-                <p class="set-hint">Updates install over the current version. Your sessions and settings are kept.</p>
-              </section>
-              <section class="set-group">
-                <h2>ABOUT</h2>
-                <p class="set-row"><span>Claude Terminal</span><b id="set-version">--</b></p>
-              </section>
-            </div>
-          </section>
         </div>
 
         <aside id="hud">
@@ -130,6 +77,61 @@
           <ol id="hud-list" class="log"></ol>
         </aside>
       </main>
+
+      <section id="settings" hidden>
+        <div class="settings-panel" role="dialog" aria-modal="true" aria-label="Settings">
+          <header>
+            <span class="settings-title">SETTINGS</span>
+            <span class="spacer"></span>
+            <button id="settings-close" type="button" title="Close (Esc)">CLOSE</button>
+          </header>
+          <div class="settings-body">
+            <section class="set-group wide">
+              <h2>COMMANDS</h2>
+              <p class="set-hint first">Click a command to run it in the focused terminal, same as typing it after "/".</p>
+              <div class="set-field">
+                <span>Switch model now</span>
+                <div id="set-switch" class="chips"></div>
+              </div>
+              <p id="set-cmd-status" class="set-status error" aria-live="polite"></p>
+              <div id="set-commands"></div>
+              <div class="cmd-group" hidden>
+                <h3>YOUR COMMANDS AND SKILLS</h3>
+                <div id="set-custom" class="cmd-grid"></div>
+              </div>
+            </section>
+            <section class="set-group">
+              <h2>NEW SESSIONS</h2>
+              <div class="set-field">
+                <span>Model</span>
+                <div id="set-model" class="chips"></div>
+              </div>
+              <div class="set-field">
+                <span>Permissions</span>
+                <div id="set-mode" class="chips"></div>
+              </div>
+              <p id="set-mode-hint" class="set-hint"></p>
+              <p class="set-hint">Used when a terminal starts or reconnects. Sessions already running keep what they have.</p>
+            </section>
+            <section class="set-group">
+              <h2>UPDATES</h2>
+              <p id="set-update-status" class="set-status" aria-live="polite"></p>
+              <div id="set-progress" class="set-progress" hidden><span id="set-progress-fill"></span></div>
+              <pre id="set-update-notes" class="set-notes" hidden></pre>
+              <div class="set-actions">
+                <button id="set-check" type="button">CHECK NOW</button>
+                <button id="set-install" type="button" class="primary" hidden>INSTALL AND RESTART</button>
+              </div>
+              <label class="set-check"><input id="set-auto" type="checkbox" /> Check for updates automatically</label>
+              <p class="set-hint">Updates install over the current version. Your sessions and settings are kept.</p>
+            </section>
+            <section class="set-group">
+              <h2>ABOUT</h2>
+              <p class="set-row"><span>Claude Terminal</span><b id="set-version">--</b></p>
+            </section>
+          </div>
+        </div>
+      </section>
     </div>
 
     <div id="fx" aria-hidden="true"></div>

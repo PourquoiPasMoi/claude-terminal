@@ -261,6 +261,28 @@ pub fn list_sessions(cache: State<'_, SessionCache>, cwd: String) -> Vec<Session
     out
 }
 
+/// Delete a recorded conversation: its `.jsonl` file and the folder Claude
+/// Code keeps next to it (sub-agent transcripts, large tool results).
+#[tauri::command(async)]
+pub fn delete_session(cache: State<'_, SessionCache>, cwd: String, id: String) -> Result<(), String> {
+    if id.is_empty() || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
+        return Err("Not a session id".into());
+    }
+    let dir = project_dir(&cwd).ok_or("No Claude folder for this project")?;
+    let file = dir.join(format!("{id}.jsonl"));
+    if file.exists() {
+        fs::remove_file(&file).map_err(|e| format!("Cannot delete the session: {e}"))?;
+    }
+    let folder = dir.join(&id);
+    if folder.is_dir() {
+        fs::remove_dir_all(&folder).map_err(|e| format!("Cannot delete the session folder: {e}"))?;
+    }
+    if let Ok(mut cache) = cache.0.lock() {
+        cache.remove(&file);
+    }
+    Ok(())
+}
+
 // ---- one conversation -------------------------------------------------------
 
 #[derive(Serialize)]

@@ -132,6 +132,8 @@ export interface Backend {
   /** Past conversations for a project folder, newest first. */
   listSessions(cwd: string): Promise<SessionInfo[]>;
   readSession(path: string): Promise<Conversation>;
+  /** Delete a past conversation's files for good. */
+  deleteSession(cwd: string, id: string): Promise<void>;
   revealFile(path: string): Promise<void>;
   /** Store pasted image bytes in a temp file and return its path. */
   saveImage(bytes: Uint8Array, extension: string): Promise<string>;

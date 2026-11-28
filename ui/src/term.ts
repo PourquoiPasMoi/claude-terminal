@@ -2,6 +2,7 @@ import { FitAddon } from "@xterm/addon-fit";
 import { WebglAddon } from "@xterm/addon-webgl";
 import { Terminal } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
+import { showMenu } from "./menu";
 import type { Theme } from "./theme";
 
 export type Shortcut = "split-right" | "split-down" | "close" | "work";
@@ -19,6 +20,63 @@ export interface TermView {
   term: Terminal;
   fit(): void;
   dispose(): void;
+}
+
+/** Claude's prompt box as drawn on screen (buffer rows, end exclusive). */
+interface PromptBox {
+  start: number;
+  end: number;
+  /** Column where the typed text starts. */
+  col: number;
+  /** Characters after the cursor, when the cursor is inside the box. */
+  after: number;
+  empty: boolean;
+}
+
+const RULE = /^[─━]{8,}/;
+const PROMPT = /^(\s*[❯>]\s?)/;
+
+/**
+ * Find the prompt box Claude Code draws: a line starting with "❯" right
+ * under a horizontal rule, down to the next rule. The last one wins.
+ */
+function findPrompt(term: Terminal): PromptBox | null {
+  const buf = term.buffer.active;
+  const text = (y: number) => buf.getLine(y)?.translateToString(true) ?? "";
+  const bottom = buf.length - 1;
+  for (let y = bottom; y > Math.max(0, bottom - term.rows - 50); y--) {
+    const match = PROMPT.exec(text(y));
+    if (!match || !RULE.test(text(y - 1).trim())) continue;
+    let end = y + 1;
+    while (end <= bottom && end - y < 400 && !RULE.test(text(end).trim())) end++;
+    if (end > bottom) return null;
+    const col = match[1].length;
+    // An empty prompt shows nothing, or placeholder text that is all dimmed.
+    const line = buf.getLine(y);
+    let typed = false;
+    for (let x = col; line && x < line.length; x++) {
+      const cell = line.getCell(x);
+      if (cell && cell.getChars().trim() && !cell.isDim()) {
+        typed = true;
+        break;
+      }
+    }
+    const empty = !typed && end === y + 1;
+
+    // Characters from the cursor to the end of the text, so the cursor can
+    // be moved to the end before deleting. A few too many is harmless.
+    const cy = buf.baseY + buf.cursorY;
+    let after = 0;
+    if (cy >= y && cy < end) {
+      for (let row = cy; row < end; row++) {
+        const length = text(row).trimEnd().length;
+        after += Math.max(0, length - (row === cy ? buf.cursorX : col));
+        if (row < end - 1) after += 1;
+      }
+    }
+    return { start: y, end, col, after, empty };
+  }
+  return null;
 }
 
 /** One terminal (xterm.js, GPU-rendered) inside `host`. */
@@ -48,9 +106,91 @@ export function createTerminal(host: HTMLElement, theme: Theme, handlers: TermHa
   term.onData((data) => handlers.send(data));
   term.onResize(({ cols, rows }) => handlers.resize(cols, rows));
 
+  // Ctrl+A selects what is typed in Claude's prompt. While that selection is
+  // up, Backspace/Delete clear the prompt and typing replaces it, like a
+  // normal text box. Claude's input has no selection of its own, so this is
+  // done by moving to the end of the text and sending one backspace per
+  // character.
+  let promptSelection: string | null = null;
+  const promptSelected = () =>
+    promptSelection !== null && term.hasSelection() && term.getSelection() === promptSelection;
+
+  const selectPrompt = (): boolean => {
+    const box = findPrompt(term);
+    if (!box || box.empty) return false;
+    const buf = term.buffer.active;
+    const last = buf.getLine(box.end - 1)?.translateToString(true).trimEnd().length ?? 0;
+    const length = (box.end - 1 - box.start) * term.cols + last - box.col;
+    if (length <= 0) return false;
+    term.select(box.col, box.start, length);
+    promptSelection = term.getSelection();
+    return true;
+  };
+
+  const clearPrompt = () => {
+    const box = findPrompt(term);
+    const text = promptSelection ?? "";
+    term.clearSelection();
+    promptSelection = null;
+    if (!box || box.empty) return;
+    handlers.send("\x1b[C".repeat(box.after) + "\x7f".repeat(text.length + 1));
+  };
+
+  const selectEverything = () => {
+    term.selectAll();
+    promptSelection = null;
+  };
+
+  const copySelection = () => {
+    if (term.hasSelection()) navigator.clipboard.writeText(term.getSelection()).catch(() => {});
+  };
+
+  const paste = async () => {
+    try {
+      for (const item of await navigator.clipboard.read()) {
+        const type = item.types.find((t) => t.startsWith("image/"));
+        if (type) {
+          const blob = await item.getType(type);
+          handlers.image(new File([blob], `pasted.${type.split("/")[1] || "png"}`, { type }));
+          return;
+        }
+      }
+    } catch {
+      /* fall back to text */
+    }
+    const text = await navigator.clipboard.readText().catch(() => "");
+    if (text) term.paste(text);
+    term.focus();
+  };
+
   term.attachCustomKeyEventHandler((event) => {
     if (event.type !== "keydown") return true;
     const ctrl = event.ctrlKey && !event.altKey;
+
+    if (ctrl && !event.shiftKey && event.code === "KeyA") {
+      event.preventDefault();
+      // A second Ctrl+A (or no prompt text) selects the whole terminal.
+      if (promptSelected() || !selectPrompt()) selectEverything();
+      return false;
+    }
+    if (promptSelected()) {
+      if (event.key === "Backspace" || event.key === "Delete") {
+        event.preventDefault();
+        clearPrompt();
+        return false;
+      }
+      if (ctrl && !event.shiftKey && event.code === "KeyX") {
+        event.preventDefault();
+        copySelection();
+        clearPrompt();
+        return false;
+      }
+      // Typing replaces the selected text; the key itself goes through after.
+      if (event.key.length === 1 && !event.ctrlKey && !event.altKey && !event.metaKey) {
+        clearPrompt();
+        return true;
+      }
+    }
 
     if (ctrl && event.shiftKey) {
       const shortcut: Shortcut | null =
@@ -97,6 +237,28 @@ export function createTerminal(host: HTMLElement, theme: Theme, handlers: TermHa
         event.stopPropagation();
         handlers.image(image);
       }
+    },
+    true,
+  );
+
+  host.addEventListener(
+    "contextmenu",
+    (event) => {
+      const selected = term.hasSelection();
+      const box = findPrompt(term);
+      showMenu(event, [
+        { label: "Copy", hint: "Ctrl+C", disabled: !selected, action: () => (copySelection(), term.clearSelection()) },
+        { label: "Paste", hint: "Ctrl+V", action: () => void paste() },
+        "-",
+        { label: "Select prompt", hint: "Ctrl+A", disabled: !box || box.empty, action: () => void selectPrompt() },
+        { label: "Select everything", action: selectEverything },
+        "-",
+        { label: "Split right", hint: "Ctrl+Shift+D", action: () => handlers.shortcut("split-right") },
+        { label: "Split down", hint: "Ctrl+Shift+E", action: () => handlers.shortcut("split-down") },
+        { label: "Work panel", hint: "Ctrl+Shift+J", action: () => handlers.shortcut("work") },
+        "-",
+        { label: "Close terminal", hint: "Ctrl+Shift+W", danger: true, action: () => handlers.shortcut("close") },
+      ]);
     },
     true,
   );

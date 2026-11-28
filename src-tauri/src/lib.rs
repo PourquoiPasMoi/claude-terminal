@@ -68,6 +68,7 @@ pub fn run() {
             sessions::list_dir,
             sessions::list_sessions,
             sessions::read_session,
+            sessions::delete_session,
             updater::app_version,
             updater::update_check,
             updater::update_install,

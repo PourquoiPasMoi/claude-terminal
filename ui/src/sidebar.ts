@@ -1,4 +1,5 @@
 import type { Backend, SessionInfo } from "./backend";
+import { showMenu } from "./menu";
 import type { Pane } from "./pane";
 
 export interface SidebarHost {
@@ -14,6 +15,8 @@ export interface SidebarHost {
   preview(cwd: string, session: SessionInfo): void;
   /** Id of the conversation the viewer shows, if any. */
   previewing(): string | null;
+  /** A conversation was deleted from disk. */
+  deleted(id: string): void;
 }
 
 const SHOWN = 8;
@@ -158,6 +161,15 @@ export class Sidebar {
       remove.textContent = "×";
       remove.addEventListener("click", () => this.removeProject(key));
       row.append(toggle, add, remove);
+      row.addEventListener("contextmenu", (event) =>
+        showMenu(event, [
+          { label: "New session", action: () => this.host.newSession(path) },
+          { label: isOpen ? "Collapse" : "Expand", action: () => this.toggle(key) },
+          { label: "Show in Explorer", action: () => void this.host.backend.revealFile(path) },
+          "-",
+          { label: "Remove from list", action: () => this.removeProject(key) },
+        ]),
+      );
       item.append(row);
 
       if (isOpen) {
@@ -170,6 +182,9 @@ export class Sidebar {
           if (!pane.isRunning || (id && sessions?.some((s) => s.id === id))) continue;
           const entry = this.entry("New session", "live", true, pane === active, false);
           entry.firstElementChild!.addEventListener("click", () => this.host.focus(pane));
+          entry.addEventListener("contextmenu", (event) =>
+            showMenu(event, [{ label: "Go to terminal", action: () => this.host.focus(pane) }]),
+          );
           list.append(entry);
         }
 
@@ -196,6 +211,28 @@ export class Sidebar {
           });
           b.addEventListener("dblclick", () => {
             if (!live.has(session.id)) this.host.resume(path, session);
+          });
+          entry.addEventListener("contextmenu", (event) => {
+            const running = live.get(session.id);
+            showMenu(event, [
+              running
+                ? { label: "Go to terminal", action: () => this.host.focus(running) }
+                : { label: "Read", action: () => this.host.preview(path, session) },
+              {
+                label: "Resume in a terminal",
+                disabled: Boolean(running),
+                action: () => this.host.resume(path, session),
+              },
+              { label: "Copy session ID", action: () => void navigator.clipboard.writeText(session.id).catch(() => {}) },
+              "-",
+              {
+                label: running ? "Delete (close its terminal first)" : "Delete session",
+                danger: true,
+                disabled: Boolean(running),
+                confirm: "Click again to delete for good",
+                action: () => void this.deleteSession(key, path, session),
+              },
+            ]);
           });
           list.append(entry);
         }
@@ -271,6 +308,19 @@ export class Sidebar {
     this.save();
     this.refresh(key);
     this.render();
+  }
+
+  private async deleteSession(key: string, path: string, session: SessionInfo): Promise<void> {
+    try {
+      await this.host.backend.deleteSession(path, session.id);
+      const list = this.sessions.get(key);
+      if (list) this.sessions.set(key, list.filter((s) => s.id !== session.id));
+      this.host.deleted(session.id);
+    } catch (err) {
+      console.error("delete session", err);
+    }
+    this.render();
+    this.refresh(key);
   }
 
   private removeProject(key: string): void {

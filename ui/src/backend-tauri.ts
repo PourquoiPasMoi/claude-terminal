@@ -89,6 +89,10 @@ export function createBackend(): Backend {
       return invoke<Conversation>("read_session", { path });
     },
 
+    deleteSession(cwd, id) {
+      return invoke<void>("delete_session", { cwd, id });
+    },
+
     revealFile(path) {
       return invoke<void>("reveal_file", { path });
     },

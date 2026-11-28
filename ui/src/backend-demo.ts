@@ -217,6 +217,9 @@ export function createBackend(): Backend {
         { id: "demo-3", path: "demo-3", title: "Write the README", modified: now - 80 * hour, prompts: 2 },
       ];
     },
+    async deleteSession() {
+      /* nothing on disk in the demo */
+    },
     async readSession() {
       return {
         truncated: false,

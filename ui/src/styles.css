@@ -15,6 +15,9 @@
 
 * {
   box-sizing: border-box;
+  /* Theme-coloured scrollbars everywhere, never the white system ones. */
+  scrollbar-width: thin;
+  scrollbar-color: var(--dim) transparent;
 }
 
 html,

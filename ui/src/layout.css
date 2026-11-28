@@ -1126,17 +1126,44 @@ body.side-on #side {
 /* ---- settings page ----------------------------------------------------- */
 #settings {
   position: absolute;
-  inset: 0;
-  z-index: 2;
+  inset: var(--bar) 0 0 0;
+  z-index: 20;
   display: flex;
-  flex-direction: column;
-  background: var(--bg);
-  border: 1px solid var(--fg);
+  align-items: center;
+  justify-content: center;
+  padding: 40px;
+  background: rgba(0, 0, 0, 0.6);
+  backdrop-filter: blur(2px);
+  animation: set-fade 0.14s ease-out;
 }
 #settings[hidden] {
   display: none;
 }
-#settings > header {
+.settings-panel {
+  display: flex;
+  flex-direction: column;
+  width: min(1040px, 100%);
+  height: min(780px, 100%);
+  background: var(--bg);
+  border: 1px solid var(--fg);
+  box-shadow:
+    0 0 0 1px rgba(0, 0, 0, 0.6),
+    0 0 28px rgba(53, 240, 112, 0.16),
+    0 24px 60px rgba(0, 0, 0, 0.7);
+  animation: set-rise 0.16s ease-out;
+}
+@keyframes set-fade {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes set-rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.99);
+  }
+}
+.settings-panel > header {
   flex: none;
   display: flex;
   align-items: stretch;
@@ -1149,13 +1176,13 @@ body.side-on #side {
   letter-spacing: 0.14em;
   color: var(--bright);
 }
-#settings > header button {
+.settings-panel > header button {
   padding: 0 12px;
   letter-spacing: 0.1em;
   color: var(--fg);
   border-left: 1px solid var(--line);
 }
-#settings > header button:hover {
+.settings-panel > header button:hover {
   color: var(--bg);
   background: var(--fg);
 }
@@ -1390,4 +1417,65 @@ body.side-on #side {
   border-radius: 50%;
   background: var(--alert);
   box-shadow: 0 0 6px var(--alert);
+}
+
+/* ---- right-click menu -------------------------------------------------- */
+.ctx-menu {
+  position: fixed;
+  z-index: 100;
+  min-width: 190px;
+  padding: 4px 0;
+  background: var(--bg);
+  border: 1px solid var(--fg);
+  box-shadow:
+    0 0 18px rgba(53, 240, 112, 0.14),
+    0 10px 30px rgba(0, 0, 0, 0.7);
+  animation: set-fade 0.08s ease-out;
+}
+.ctx-menu button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  width: 100%;
+  padding: 5px 12px;
+  text-align: left;
+  color: var(--fg);
+}
+.ctx-menu button:hover:not(:disabled),
+.ctx-menu button:focus-visible {
+  outline: none;
+  color: var(--bg);
+  background: var(--fg);
+}
+.ctx-menu button:disabled {
+  color: var(--dim);
+  opacity: 0.55;
+  cursor: default;
+}
+.ctx-menu button.danger:not(:disabled) {
+  color: var(--alert);
+}
+.ctx-menu button.danger:hover:not(:disabled),
+.ctx-menu button.danger:focus-visible,
+.ctx-menu button.armed {
+  color: var(--bg);
+  background: var(--alert);
+}
+.ctx-menu kbd {
+  font: inherit;
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  color: var(--dim);
+}
+.ctx-menu button:hover:not(:disabled) kbd,
+.ctx-menu button:focus-visible kbd,
+.ctx-menu button.armed kbd {
+  color: inherit;
+  opacity: 0.7;
+}
+.ctx-menu hr {
+  margin: 4px 0;
+  border: 0;
+  border-top: 1px solid var(--line);
 }

@@ -73,6 +73,10 @@ export class Settings {
     this.renderCommands();
     this.openButton.addEventListener("click", () => (this.isOpen ? this.close() : this.open()));
     el("settings-close").addEventListener("click", () => this.close());
+    // Clicking the dimmed area around the panel closes it.
+    this.root.addEventListener("pointerdown", (event) => {
+      if (event.target === this.root) this.close();
+    });
     this.checkButton.addEventListener("click", () => void this.check(true));
     this.installButton.addEventListener("click", () => void this.install());
 
