@@ -299,6 +299,16 @@
                   <div class="set-actions"><button id="set-net-sync" type="button">SYNC NOW</button></div>
                   <p id="set-net-report" class="set-hint"></p>
                 </div>
+                <div class="set-block">
+                  <h3>CLAUDE'S TOOLS</h3>
+                  <p class="set-hint first">MCP servers, skills and plugins that Claude has on your other computers are set up here too, the way this system needs: the program first (npm, uv, Homebrew or winget), then Claude's own settings. What sync installed is marked, and if you remove it here it is not put back. The MCP settings travel with their keys, so use this only between your own computers.</p>
+                  <div class="set-row" data-k="mcp servers skills plugins tools sync install network">
+                    <div class="set-text"><b>Sync MCP servers, skills and plugins</b><p>Checks every minute and installs what is missing here.</p></div>
+                    <div class="set-ctl"><input id="set-net-tools" type="checkbox" class="switch" /></div>
+                  </div>
+                  <div id="set-net-tools-list"></div>
+                  <div class="set-actions"><button id="set-net-tools-check" type="button">CHECK NOW</button></div>
+                </div>
               </section>
 
               <!-- NOTIFICATIONS -->

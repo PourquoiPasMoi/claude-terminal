@@ -1,4 +1,4 @@
-import type { Backend, CommandInfo, UpdateInfo } from "./backend";
+import type { Backend, CommandInfo, ToolItem, ToolReport, UpdateInfo } from "./backend";
 import { GROUPS, MODEL_SWITCHES, type BuiltIn } from "./commands";
 import { EFFORTS, launchEffort, launchFocus, launchLatest, launchMode, launchModel, MODELS, MODES, setLaunch } from "./launch";
 import { loadSnippets, saveSnippets, type Snippet } from "./palette";
@@ -332,8 +332,122 @@ export class Settings {
           (last.report.errors.length ? `. Problem: ${last.report.errors[0]}` : ".")
         : "";
     };
-    net.onChange = draw;
-    draw();
+    const tools = el<HTMLInputElement>("set-net-tools");
+    tools.checked = pref("netTools") === "1";
+    tools.addEventListener("change", () => setPref("netTools", tools.checked ? "1" : "0"));
+    el("set-net-tools-check").addEventListener("click", () => void net.syncTools(true));
+    let toolsShown = "";
+    net.onChange = () => {
+      draw();
+      const sig = JSON.stringify([net.isRunning, [...net.tools], [...net.toolErrors], [...net.installing], net.peers.map((p) => p.id + p.paired)]);
+      if (sig !== toolsShown) {
+        toolsShown = sig;
+        this.drawTools(net);
+      }
+    };
+    net.onChange();
+  }
+
+  /** The CLAUDE'S TOOLS list: per computer, what differs from this one. */
+  private drawTools(net: Network): void {
+    const list = el("set-net-tools-list");
+    const hint = (text: string) => {
+      const p = document.createElement("p");
+      p.className = "set-hint";
+      p.textContent = text;
+      return p;
+    };
+    const paired = net.peers.filter((p) => p.paired);
+    if (!net.isRunning || !paired.length) {
+      list.replaceChildren(hint(net.isRunning ? "No computer with the same sync code yet." : "Turn network sync on first."));
+      return;
+    }
+    const button = (label: string, title: string, click: () => void) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "set-btn";
+      b.textContent = label;
+      b.title = title;
+      b.addEventListener("click", () => {
+        b.disabled = true;
+        click();
+      });
+      return b;
+    };
+    const STATE: Record<ToolItem["state"], string> = {
+      here: "HERE",
+      synced: "INSTALLED BY SYNC",
+      removed: "REMOVED HERE",
+      ready: "TO INSTALL",
+      needs: "NEEDS A HAND",
+      failed: "FAILED",
+    };
+    const KIND: Record<ToolItem["kind"], string> = { mcp: "MCP", skill: "SKILL", plugin: "PLUGIN" };
+    const row = (report: ToolReport, peerId: string, item: ToolItem) => {
+      const r = document.createElement("div");
+      r.className = `set-row net-row tool-row ${item.state}`;
+      const text = document.createElement("div");
+      text.className = "set-text";
+      const b = document.createElement("b");
+      const tag = document.createElement("i");
+      tag.className = "tool-kind";
+      tag.textContent = KIND[item.kind];
+      b.append(tag, item.name);
+      text.append(b);
+      if (item.note) {
+        const p = document.createElement("p");
+        p.textContent = item.note;
+        text.append(p);
+      }
+      const state = document.createElement("span");
+      state.className = "net-state";
+      state.textContent = net.installing.has(item.key) ? "INSTALLING…" : STATE[item.state];
+      r.append(text, state);
+      if (net.installing.has(item.key)) return r;
+      if (item.state === "ready") r.append(button("INSTALL", "Install it here now", () => void net.installTools(peerId, [item])));
+      if (item.state === "failed") r.append(button("TRY AGAIN", "Install it again", () => void net.installTools(peerId, [item])));
+      if (item.state === "removed") r.append(button("INSTALL AGAIN", "You removed it here; put it back", () => void net.installTools(peerId, [item])));
+      if (item.state === "needs" || item.state === "failed") {
+        r.append(
+          button("ASK CLAUDE", "Start Claude to find how to install it on this computer", () => {
+            this.close();
+            net.askClaude(report, item);
+          }),
+        );
+      }
+      return r;
+    };
+    const blocks: HTMLElement[] = [];
+    for (const peer of paired) {
+      const head = document.createElement("p");
+      head.className = "set-hint tool-head";
+      const report = net.tools.get(peer.id);
+      const error = net.toolErrors.get(peer.id);
+      if (!report) {
+        head.textContent = `${peer.name}: ${error ?? (pref("netTools") === "1" ? "checking…" : "press CHECK NOW to compare.")}`;
+        blocks.push(head);
+        continue;
+      }
+      const count = (s: ToolItem["state"]) => report.items.filter((i) => i.state === s).length;
+      head.textContent =
+        `From ${report.computer} (${report.os}): ${count("here") + count("synced")} of ${report.items.length} here` +
+        (count("synced") ? `, ${count("synced")} of them installed by sync` : "") +
+        (count("ready") ? `, ${count("ready")} to install` : "") +
+        (count("needs") + count("failed") ? `, ${count("needs") + count("failed")} need a hand` : "") +
+        "." +
+        (error ? ` Problem: ${error}` : "");
+      blocks.push(head);
+      const ready = report.items.filter((i) => i.state === "ready" && !net.installing.has(i.key));
+      if (ready.length > 1) {
+        const all = button(`INSTALL ALL ${ready.length}`, "Install everything that can be installed here", () => void net.installTools(peer.id, ready));
+        all.classList.add("tool-all");
+        blocks.push(all);
+      }
+      const order: ToolItem["state"][] = ["ready", "failed", "needs", "removed", "synced"];
+      const shown = report.items.filter((i) => i.state !== "here").sort((a, b) => order.indexOf(a.state) - order.indexOf(b.state));
+      blocks.push(...shown.map((i) => row(report, peer.id, i)));
+    }
+    list.replaceChildren(...blocks);
   }
 
   /** Open Settings at one tab. */

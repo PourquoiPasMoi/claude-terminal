@@ -1176,6 +1176,42 @@ input.switch.danger:checked::after {
   color: var(--dim);
 }
 
+/* Claude's tools (MCP servers, skills, plugins) from the other computers. */
+.tool-head {
+  margin-top: 10px;
+}
+.tool-all {
+  margin: 4px 0 8px;
+}
+.tool-kind {
+  display: inline-block;
+  min-width: 44px;
+  margin-right: 8px;
+  padding: 0 4px;
+  font-style: normal;
+  font-size: 9px;
+  letter-spacing: 0.08em;
+  text-align: center;
+  color: var(--bg);
+  background: var(--dim);
+}
+.tool-row.ready .net-state,
+.tool-row.synced .net-state {
+  color: var(--bright);
+}
+.tool-row.needs .net-state,
+.tool-row.failed .net-state {
+  color: var(--alert);
+}
+.tool-row.removed .net-state,
+.tool-row.removed b {
+  color: var(--dim);
+}
+.tool-row .set-btn {
+  flex: none;
+  margin-left: 8px;
+}
+
 /* Projects another computer has (network sync). */
 .project.remote .proj-name b {
   color: var(--dim);

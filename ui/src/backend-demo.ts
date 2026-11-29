@@ -1,4 +1,18 @@
-import type { Backend, HookEvent, SpawnOptions } from "./backend";
+import type { Backend, HookEvent, SpawnOptions, ToolReport } from "./backend";
+
+const demoTools: ToolReport = {
+  computer: "MacBook Air",
+  os: "macOS",
+  home: "/Users/me",
+  items: [
+    { key: "mcp:context7", kind: "mcp", name: "context7", state: "ready", note: "add it to Claude" },
+    { key: "mcp:serena", kind: "mcp", name: "serena", state: "ready", note: "uv tool install serena, then add it to Claude" },
+    { key: "mcp:codegraph", kind: "mcp", name: "codegraph", state: "needs", note: "installed by hand at /Users/me/tools/codegraph/bin/codegraph", config: { command: "codegraph", args: ["serve", "--mcp"] } },
+    { key: "skill:web-design-sources", kind: "skill", name: "web-design-sources", state: "synced", note: "" },
+    { key: "skill:project-log", kind: "skill", name: "project-log", state: "here", note: "" },
+    { key: "plugin:floorplan@floorplan", kind: "plugin", name: "floorplan@floorplan", state: "failed", note: "claude plugin install failed: network error" },
+  ],
+};
 
 /**
  * Browser-only stand-in for the Rust side. Every terminal plays a short fake
@@ -423,6 +437,14 @@ export function createBackend(): Backend {
     onNetProgress() {
       return () => {};
     },
+    async toolsyncCheck() {
+      return demoTools;
+    },
+    async toolsyncInstall(_id: string, keys: string[]) {
+      demoTools.items = demoTools.items.map((i) => (keys.includes(i.key) ? { ...i, state: "synced" as const, note: "" } : i));
+      return demoTools;
+    },
+    async toolsyncForget() {},
     async netsyncFetch() {
       return "demo-1";
     },

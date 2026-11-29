@@ -6,6 +6,7 @@ mod files;
 mod git;
 mod hooks;
 mod netsync;
+mod toolsync;
 mod live;
 mod notify;
 mod pty;
@@ -142,6 +143,9 @@ pub fn run() {
             netsync::netsync_get_project,
             netsync::netsync_sync,
             netsync::netsync_allow_firewall,
+            toolsync::toolsync_check,
+            toolsync::toolsync_install,
+            toolsync::toolsync_forget,
             storage::storage_info,
             storage::storage_move,
         ])

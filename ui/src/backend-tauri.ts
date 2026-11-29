@@ -18,6 +18,7 @@ import type {
   RemoteIndex,
   StorageInfo,
   SyncReport,
+  ToolReport,
   ProjectStat,
   SearchHit,
   SessionInfo,
@@ -251,6 +252,15 @@ export function createBackend(): Backend {
     },
     netsyncRemoteIndex(id) {
       return invoke<RemoteIndex>("netsync_remote_index", { id });
+    },
+    toolsyncCheck(id) {
+      return invoke<ToolReport>("toolsync_check", { id });
+    },
+    toolsyncInstall(id, keys) {
+      return invoke<ToolReport>("toolsync_install", { id, keys });
+    },
+    toolsyncForget(key) {
+      return invoke<void>("toolsync_forget", { key });
     },
     netsyncFetch(id, dir, session) {
       return invoke<string>("netsync_fetch", { id, dir, session });

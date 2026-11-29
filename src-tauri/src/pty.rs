@@ -80,7 +80,7 @@ pub fn adopt_shell_path() {
 /// Find a program on PATH. On Windows only real launchers count
 /// (.exe/.cmd/.bat): npm also drops an extension-less shell script next to
 /// `claude.cmd`, and that one cannot be started directly.
-fn resolve_program(name: &str) -> Option<PathBuf> {
+pub(crate) fn resolve_program(name: &str) -> Option<PathBuf> {
     let direct = Path::new(name);
     if direct.components().count() > 1 {
         return direct.is_file().then(|| direct.to_path_buf());

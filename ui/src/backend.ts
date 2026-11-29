@@ -252,6 +252,32 @@ export interface RemoteIndex {
   projects: { dir: string; cwd: string; folder: string; sessions: SessionInfo[] }[];
 }
 
+/** One MCP server, skill or plugin another computer has, compared with this one. */
+export interface ToolItem {
+  /** "mcp:name", "skill:name" or "plugin:name@market". */
+  key: string;
+  kind: "mcp" | "skill" | "plugin";
+  name: string;
+  /**
+   * here: this computer has it. synced: installed here by sync. removed:
+   * sync installed it and it was removed since (not put back on its own).
+   * ready: can be installed here. needs: needs a hand. failed: the last try failed.
+   */
+  state: "here" | "synced" | "removed" | "ready" | "needs" | "failed";
+  /** What installing does, or what is needed. */
+  note: string;
+  /** For a server that needs a hand: its settings over there, secrets hidden. */
+  config?: unknown;
+}
+
+export interface ToolReport {
+  computer: string;
+  os: string;
+  /** This computer's home folder. */
+  home: string;
+  items: ToolItem[];
+}
+
 export interface SyncReport {
   computers: number;
   files: number;
@@ -377,6 +403,12 @@ export interface Backend {
   netsyncRemoteIndex(id: string): Promise<RemoteIndex>;
   /** Copy a conversation from another computer into a temp file; returns its path. */
   netsyncFetch(id: string, dir: string, session: string): Promise<string>;
+  /** Compare Claude's MCP servers, skills and plugins with another computer's. */
+  toolsyncCheck(id: string): Promise<ToolReport>;
+  /** Install these items (keys) from another computer, the way this system needs. */
+  toolsyncInstall(id: string, keys: string[]): Promise<ToolReport>;
+  /** Forget what sync recorded for an item (removed or failed). */
+  toolsyncForget(key: string): Promise<void>;
   /** Where conversations are stored. */
   storageInfo(): Promise<StorageInfo>;
   /** Move the conversations into `folder` ("" = back to the default place). */

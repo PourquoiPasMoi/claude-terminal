@@ -1,4 +1,4 @@
-import type { Backend, Peer, RemoteIndex, SessionInfo, SyncReport } from "./backend";
+import type { Backend, Peer, RemoteIndex, SessionInfo, SyncReport, ToolItem, ToolReport } from "./backend";
 import { isMac } from "./platform";
 import { pref, setPref, watchPrefs } from "./prefs";
 
@@ -51,6 +51,14 @@ export function syncOn(): boolean {
   return pref("netSync") === "1";
 }
 
+/** Claude's MCP servers, skills and plugins are set up from the other computers too. */
+export function toolsOn(): boolean {
+  return pref("netTools") === "1";
+}
+
+/** How often the other computers' tools are compared with this one's. */
+const TOOLS_EVERY = 60_000;
+
 function size(n: number): string {
   if (n >= 1e9) return `${(n / 1e9).toFixed(1)} GB`;
   if (n >= 1e6) return `${(n / 1e6).toFixed(1)} MB`;
@@ -64,6 +72,12 @@ export class Network {
   lastReport: { at: number; report: SyncReport } | null = null;
   private pulling = false;
   private busyCopy = false;
+  /** Tool sync: what each paired computer has, compared with this one. */
+  tools = new Map<string, ToolReport>();
+  toolErrors = new Map<string, string>();
+  /** Item keys being installed right now. */
+  installing = new Set<string>();
+  private toolsBusy = false;
   /** Listener for the Settings page. */
   onChange: () => void = () => {};
 
@@ -72,7 +86,9 @@ export class Network {
     // Live: every few seconds, both ways.
     window.setInterval(() => void this.pull(), 3000);
     window.setInterval(() => void this.loadIndexes(), 20_000);
+    window.setInterval(() => void this.syncTools(), TOOLS_EVERY);
     watchPrefs((key) => {
+      if (key === "netTools") void this.syncTools();
       if (key === "netSync") void this.apply(true);
       else if (key === "netName" || key === "netCode") void this.apply(false);
     });
@@ -122,7 +138,9 @@ export class Network {
       if (changed) {
         // Forget computers that left or no longer share the code.
         for (const id of [...this.indexes.keys()]) if (!peers.some((p) => p.id === id && p.paired)) this.indexes.delete(id);
+        for (const id of [...this.tools.keys()]) if (!peers.some((p) => p.id === id && p.paired)) this.tools.delete(id);
         void this.loadIndexes();
+        void this.syncTools();
         void this.pull();
       }
       this.onChange();
@@ -172,6 +190,77 @@ export class Network {
     } finally {
       this.pulling = false;
     }
+  }
+
+  /**
+   * Tool sync round: compare with every paired computer and, when tool sync
+   * is on, install what can be installed here on its own. Things removed by
+   * hand after sync installed them, and failed tries, are left alone.
+   */
+  async syncTools(force = false): Promise<void> {
+    if (!this.running || this.toolsBusy || (!toolsOn() && !force)) return;
+    this.toolsBusy = true;
+    try {
+      for (const peer of this.peers.filter((p) => p.paired)) {
+        try {
+          let report = await this.host.backend.toolsyncCheck(peer.id);
+          this.tools.set(peer.id, report);
+          this.toolErrors.delete(peer.id);
+          this.onChange();
+          const ready = toolsOn() ? report.items.filter((i) => i.state === "ready").map((i) => i.key) : [];
+          if (ready.length) {
+            report = await this.installKeys(peer.id, ready);
+            this.tools.set(peer.id, report);
+          }
+        } catch (err) {
+          this.toolErrors.set(peer.id, String(err));
+        }
+        this.onChange();
+      }
+    } finally {
+      this.toolsBusy = false;
+    }
+  }
+
+  private async installKeys(id: string, keys: string[]): Promise<ToolReport> {
+    keys.forEach((k) => this.installing.add(k));
+    this.onChange();
+    try {
+      return await this.host.backend.toolsyncInstall(id, keys);
+    } finally {
+      keys.forEach((k) => this.installing.delete(k));
+    }
+  }
+
+  /** Install items from one computer now (a button); failed or removed ones are tried again. */
+  async installTools(id: string, items: ToolItem[]): Promise<void> {
+    for (const item of items) if (item.state === "failed" || item.state === "removed") await this.host.backend.toolsyncForget(item.key);
+    try {
+      this.tools.set(id, await this.installKeys(id, items.map((i) => i.key)));
+      this.toolErrors.delete(id);
+    } catch (err) {
+      this.toolErrors.set(id, String(err));
+    }
+    this.onChange();
+  }
+
+  /** Something sync can't install on its own: Claude finds how to do it on this system. */
+  askClaude(report: ToolReport, item: ToolItem): void {
+    const here = isMac ? "macOS" : "Windows";
+    const what =
+      item.kind === "mcp"
+        ? `the MCP server "${item.name}" for Claude Code. On ${report.computer} (${report.os}) its settings are:\n${JSON.stringify(item.config ?? {}, null, 2)}\n` +
+          `Values marked "<set on the other computer>" are secrets I will give you if needed.`
+        : item.kind === "plugin"
+          ? `the Claude Code plugin "${item.name}" (it is installed on ${report.computer}, ${report.os}).`
+          : `the Claude Code skill "${item.name}" (it is in ~/.claude/skills on ${report.computer}, ${report.os}).`;
+    this.host.startWith(
+      report.home,
+      `Set up ${what}\nWhy it could not be installed automatically: ${item.note}.\n` +
+        `Find out how it is installed on this computer (${here}), install what it needs, then add it for my user ` +
+        (item.kind === "mcp" ? "with `claude mcp add-json -s user`" : "") +
+        `. Ask me before anything that needs administrator rights or a paid account, and tell me what you did.`,
+    );
   }
 
   /** Read a conversation from another computer (copied to a temp file). */

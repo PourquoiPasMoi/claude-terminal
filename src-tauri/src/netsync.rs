@@ -55,6 +55,15 @@ pub struct Peer {
     last: Option<Instant>,
 }
 
+impl Peer {
+    pub(crate) fn name(&self) -> &str {
+        &self.name
+    }
+    pub(crate) fn os(&self) -> &str {
+        &self.os
+    }
+}
+
 struct Inner {
     /// Project folders listed in the app (match key -> conversations folder name).
     shared: HashMap<String, String>,
@@ -88,7 +97,7 @@ fn code_hash(code: &str) -> String {
     format!("{:016x}", h.finish())
 }
 
-fn os_name() -> &'static str {
+pub(crate) fn os_name() -> &'static str {
     if cfg!(windows) {
         "Windows"
     } else if cfg!(target_os = "macos") {
@@ -210,7 +219,7 @@ fn local_index(app: &AppHandle, name: &str) -> Value {
     json!({ "name": name, "os": os_name(), "projects": projects })
 }
 
-fn safe(part: &str) -> bool {
+pub(crate) fn safe(part: &str) -> bool {
     !part.is_empty() && !part.contains("..") && !part.starts_with('/') && !part.starts_with('\\') && !part.contains(':')
 }
 
@@ -330,6 +339,20 @@ fn serve(mut stream: TcpStream, app: &AppHandle, code: &str, name: &str) -> io::
         }
         let now = fs::metadata(&target).map(|m| m.len()).unwrap_or(0);
         return respond(&mut stream, "200 OK", "text/plain", now.to_string().as_bytes());
+    }
+    if path.starts_with("/tools") {
+        // MCP servers, skills and plugins, for tool sync.
+        let body = serde_json::to_vec(&crate::toolsync::tools_index(name)).unwrap_or_default();
+        return respond(&mut stream, "200 OK", "application/json", &body);
+    }
+    if path.starts_with("/skill") {
+        let q = query(&path);
+        let (skill, rel) = (q.get("name").cloned().unwrap_or_default(), q.get("path").cloned().unwrap_or_default());
+        let Some(file) = crate::toolsync::skill_file(&skill, &rel) else {
+            return respond(&mut stream, "404 Not Found", "text/plain", b"");
+        };
+        let bytes = fs::read(&file).unwrap_or_default();
+        return respond(&mut stream, "200 OK", "application/octet-stream", &bytes);
     }
     if path.starts_with("/index") {
         let body = serde_json::to_vec(&local_index(app, name)).unwrap_or_default();
@@ -679,7 +702,7 @@ pub fn netsync_peers(state: State<'_, NetSync>) -> Vec<Peer> {
 
 // ---- pulling from the others ----------------------------------------------------------
 
-fn peer_and_code(state: &State<'_, NetSync>, id: &str) -> Result<(Peer, String), String> {
+pub(crate) fn peer_and_code(state: &State<'_, NetSync>, id: &str) -> Result<(Peer, String), String> {
     let inner = state.0.lock().map_err(|_| "busy")?;
     let peer = inner.peers.get(id).cloned().ok_or("That computer is not on the network any more.")?;
     if !peer.paired {
@@ -688,7 +711,7 @@ fn peer_and_code(state: &State<'_, NetSync>, id: &str) -> Result<(Peer, String),
     Ok((peer, code_hash(&inner.code)))
 }
 
-async fn get(client: &reqwest::Client, peer: &Peer, code: &str, path: &str) -> Result<reqwest::Response, String> {
+pub(crate) async fn get(client: &reqwest::Client, peer: &Peer, code: &str, path: &str) -> Result<reqwest::Response, String> {
     let res = client
         .get(format!("http://{}:{}{}", peer.addr, peer.port, path))
         .header("X-Sync-Code", code)
@@ -702,7 +725,7 @@ async fn get(client: &reqwest::Client, peer: &Peer, code: &str, path: &str) -> R
     Ok(res)
 }
 
-fn enc(v: &str) -> String {
+pub(crate) fn enc(v: &str) -> String {
     v.bytes()
         .map(|b| if b.is_ascii_alphanumeric() || b"-_.~/".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") })
         .collect()
