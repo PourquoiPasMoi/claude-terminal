@@ -3,6 +3,9 @@ import { ChatView } from "./chat";
 import { mod } from "./platform";
 import { EFFORTS, launchArgs, launchEffort, launchFocus, launchModel, MODELS, modelLabel, skipPermissions } from "./launch";
 import { mascot } from "./mascot";
+import { OrbView, type OrbState } from "./orb";
+import { watchPrefs } from "./prefs";
+import { caption, orbView, toggleOrb, voice, voiceName } from "./voice";
 import { closeMenu, menuOpenFrom, showMenuBelow } from "./menu";
 import { type FileEntry, type LogEntry, PaneModel } from "./model";
 import { createTerminal, type Shortcut, type TermView } from "./term";
@@ -112,6 +115,12 @@ export class Pane {
   private chat: ChatView;
   private chatButton: HTMLButtonElement;
   private chatTimer = 0;
+  /** The orb that stands in for the chat's list when the orb view is on. */
+  private orb: OrbView;
+  /** Claude's latest reply text, spoken once it stops working. */
+  private lastReply = "";
+  private quietTicks = 0;
+  private typingNow = false;
   private remoteButton!: HTMLButtonElement;
   private dangerBadge!: HTMLElement;
   /** Restart as soon as Claude finishes (a launch setting changed mid-work). */
@@ -227,7 +236,19 @@ export class Pane {
       },
       () => this.toggleWork(false),
     );
+    this.orb = new OrbView(
+      { level: () => voice()?.level() ?? 0, speaking: () => voice()?.speaking() ?? false },
+      voiceName(),
+    );
+    this.orb.onTap = () => voice()?.stop();
     this.chat = new ChatView({
+      reply: (text, recent) => {
+        if (!recent) return;
+        this.lastReply = text;
+        this.quietTicks = 0;
+        this.orb.setCaption(caption(text));
+      },
+      typing: (on) => (this.typingNow = on),
       send: (text) => this.say(text),
       keys: (data) => {
         if (this.running) this.host.backend.write(this.sessionId, data);
@@ -246,6 +267,7 @@ export class Pane {
           .then((view) => (view.kind === "image" ? view.data : null))
           .catch(() => null),
     });
+    this.chat.addStage(this.orb.el);
     body.append(termBox, this.chat.el, this.tray, divider, this.work.el);
     this.el.append(head, body);
     this.applyWorkRatio(Number(loadPref("workRatio", "0.36")) || 0.36);
@@ -278,9 +300,11 @@ export class Pane {
           ? this.toggleWork()
           : which === "chat"
             ? this.setChat(true)
-            : which === "remote"
-              ? this.toggleRemote()
-              : this.host.shortcut(this, which),
+            : which === "orb"
+              ? this.switchOrb()
+              : which === "remote"
+                ? this.toggleRemote()
+                : this.host.shortcut(this, which),
       image: (file) => void this.pasteImage(file),
     });
     this.view.term.textarea?.addEventListener("focus", () => this.host.focus(this));
@@ -328,7 +352,46 @@ export class Pane {
       void this.chat.poll();
       this.chat.update(this.model);
       this.chat.terminalAsks(false);
+      this.voiceTick();
     }, 600);
+    watchPrefs((key) => {
+      if (!this.disposed && (key === "voiceView" || key === "voiceName")) this.applyOrb();
+    });
+  }
+
+  /** Ctrl+Shift+O: the orb in place of the chat's list, and back. */
+  private switchOrb(): void {
+    toggleOrb();
+    if (orbView()) this.setChat(true);
+  }
+
+  private applyOrb(): void {
+    const on = this.el.classList.contains("chat-on") && orbView();
+    this.el.classList.toggle("orb-on", on);
+    if (on) {
+      this.orb.setName(voiceName());
+      this.orb.start();
+    } else {
+      this.orb.stop();
+    }
+  }
+
+  /** What the orb shows, and speaking the reply once Claude has finished. */
+  private voiceTick(): void {
+    const state: OrbState =
+      this.model.activity === "offline" ? "offline" : this.model.working ? "thinking" : this.typingNow ? "listening" : "idle";
+    this.orb.setState(state);
+    if (!this.lastReply) return;
+    if (this.model.working) {
+      this.quietTicks = 0;
+      return;
+    }
+    // Quiet for two checks in a row: that was the last text of the turn.
+    if (++this.quietTicks < 2) return;
+    const text = this.lastReply;
+    this.lastReply = "";
+    this.quietTicks = 0;
+    voice()?.say(text);
   }
 
   /** Show the chat view (Claude's terminal keeps running hidden behind it) or the terminal. */
@@ -347,6 +410,7 @@ export class Pane {
       this.chat.update(this.model);
       void this.chat.poll();
     }
+    this.applyOrb();
     this.fit();
     if (focus) {
       this.focus();
@@ -366,6 +430,7 @@ export class Pane {
     if (!mod(event) || event.altKey || !event.shiftKey) return false;
     const map: Record<string, () => void> = {
       KeyT: () => this.setChat(false),
+      KeyO: () => this.switchOrb(),
       KeyD: () => this.host.shortcut(this, "split-right"),
       KeyE: () => this.host.shortcut(this, "split-down"),
       KeyW: () => this.host.shortcut(this, "close"),
@@ -385,6 +450,9 @@ export class Pane {
    */
   private say(text: string): boolean {
     if (!this.running) return false;
+    // Talking over Claude: it stops speaking and forgets the reply it was about to say.
+    voice()?.stop();
+    this.lastReply = "";
     if (/^\/\S+( [^\n]*)?$/.test(text)) return this.command(text);
     const id = this.sessionId;
     this.host.backend.write(id, `\x1b[200~${text}\x1b[201~`);
@@ -760,6 +828,7 @@ Thinking effort: ${effort}
   async dispose(): Promise<void> {
     this.disposed = true;
     window.clearInterval(this.chatTimer);
+    this.orb.stop();
     await this.stop();
     this.clearImages();
     this.view.dispose();

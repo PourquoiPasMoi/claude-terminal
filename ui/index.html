@@ -9,6 +9,7 @@
     <link rel="stylesheet" href="/src/features.css" />
     <link rel="stylesheet" href="/src/chat.css" />
     <link rel="stylesheet" href="/src/settings.css" />
+    <link rel="stylesheet" href="/src/orb.css" />
   </head>
   <body>
     <canvas id="rain" aria-hidden="true"></canvas>
@@ -115,6 +116,7 @@
               <button type="button" class="set-tab" data-tab="general">GENERAL</button>
               <button type="button" class="set-tab" data-tab="look">APPEARANCE</button>
               <button type="button" class="set-tab" data-tab="sound">SOUND</button>
+              <button type="button" class="set-tab" data-tab="voice">VOICE</button>
               <button type="button" class="set-tab" data-tab="notify">NOTIFICATIONS</button>
               <button type="button" class="set-tab" data-tab="network">NETWORK</button>
               <button type="button" class="set-tab" data-tab="commands">COMMANDS</button>
@@ -278,6 +280,57 @@
                 </div>
               </section>
 
+              <!-- VOICE -->
+              <section class="set-pane" data-tab="voice">
+                <h2>VOICE</h2>
+                <div class="set-block">
+                  <h3>VOICEBOX</h3>
+                  <p class="set-hint first">Claude's replies are spoken by Voicebox, a free open-source app that makes the speech on this computer. Nothing is sent anywhere. Claude Terminal uses its smallest models: Kokoro for the voice and Whisper Base.</p>
+                  <div class="set-row wide" data-k="voicebox status installed running speech tts models download activate install connect">
+                    <div class="set-text"><b id="set-voice-state">Checking…</b><p id="set-voice-detail"></p></div>
+                    <div class="set-ctl">
+                      <button id="set-voice-check" type="button" class="set-btn">CHECK AGAIN</button>
+                      <button id="set-voice-start" type="button" class="set-btn" hidden>START VOICEBOX</button>
+                      <button id="set-voice-setup" type="button" class="set-btn" hidden>SET UP THE SMALL VOICE</button>
+                      <button id="set-voice-install" type="button" class="set-btn" hidden>DOWNLOAD &amp; ACTIVATE</button>
+                    </div>
+                  </div>
+                  <div id="set-voice-confirm" class="voice-confirm" hidden>
+                    <div class="set-text"><b id="set-voice-confirm-title">Download Voicebox?</b><p id="set-voice-confirm-text"></p></div>
+                    <div class="set-ctl"><button id="set-voice-confirm-no" type="button" class="set-btn">CANCEL</button><button id="set-voice-confirm-yes" type="button" class="set-btn">DOWNLOAD</button></div>
+                  </div>
+                  <div id="set-voice-progress" class="set-progress" hidden><span id="set-voice-fill"></span></div>
+                  <p id="set-voice-status" class="set-status" aria-live="polite"></p>
+                </div>
+                <div class="set-block">
+                  <h3>HER VOICE</h3>
+                  <div class="set-row" data-k="speak replies read aloud talk voice on off enable">
+                    <div class="set-text"><b>Speak Claude's replies</b><p>Reads the last reply of each turn aloud in the chat and orb views, without the code. Typing a new prompt stops it.</p></div>
+                    <div class="set-ctl"><input id="set-voice-on" type="checkbox" class="switch" /></div>
+                  </div>
+                  <div class="set-row" data-k="name call assistant lou">
+                    <div class="set-text"><b>Name</b><p>Shown under the orb. Also the name of the voice profile in Voicebox.</p></div>
+                    <div class="set-ctl"><input id="set-voice-name" type="text" class="voice-name" maxlength="40" spellcheck="false" autocomplete="off" /></div>
+                  </div>
+                  <div class="set-row" data-k="voice accent british american female male kokoro">
+                    <div class="set-text"><b>Voice</b><p>The Kokoro voices. Needs Voicebox running.</p></div>
+                    <div class="set-ctl"><select id="set-voice-id" class="voice-select"></select></div>
+                  </div>
+                  <div class="set-row" data-k="volume loud quiet test">
+                    <div class="set-text"><b>Volume</b><p>Its own volume, apart from the computer's.</p></div>
+                    <div class="set-ctl"><input id="set-voice-vol" type="range" min="0" max="100" class="vol" /><span class="vol-v"></span><button id="set-voice-test" type="button" class="set-btn">TEST</button></div>
+                  </div>
+                  <p id="set-voice-msg" class="set-status error" aria-live="polite"></p>
+                </div>
+                <div class="set-block">
+                  <h3>THE ORB</h3>
+                  <div class="set-row" data-k="orb animated sphere avatar view chat terminal ctrl+shift+o">
+                    <div class="set-text"><b>Show the orb instead of the chat</b><p>An animated glass orb takes the place of the conversation: it moves while she talks and swirls while Claude works. The prompt box stays for typing. Ctrl+Shift+O switches it.</p></div>
+                    <div class="set-ctl"><input id="set-voice-orb" type="checkbox" class="switch" /></div>
+                  </div>
+                </div>
+              </section>
+
               <!-- NETWORK -->
               <section class="set-pane" data-tab="network">
                 <h2>NETWORK SYNC</h2>
@@ -386,6 +439,7 @@
                   <div class="set-row" data-k="split down terminal"><div class="set-text"><b>Split the terminal down</b></div><div class="set-ctl"><kbd>Ctrl+Shift+E</kbd></div></div>
                   <div class="set-row" data-k="close terminal"><div class="set-text"><b>Close the terminal</b></div><div class="set-ctl"><kbd>Ctrl+Shift+W</kbd></div></div>
                   <div class="set-row" data-k="chat view terminal switch"><div class="set-text"><b>Switch between chat view and terminal</b></div><div class="set-ctl"><kbd>Ctrl+Shift+T</kbd></div></div>
+                  <div class="set-row" data-k="orb voice animated sphere"><div class="set-text"><b>Show or hide the orb</b></div><div class="set-ctl"><kbd>Ctrl+Shift+O</kbd></div></div>
                   <div class="set-row" data-k="work panel"><div class="set-text"><b>Show or hide the work panel</b></div><div class="set-ctl"><kbd>Ctrl+Shift+J</kbd></div></div>
                   <div class="set-row" data-k="saved prompts commands palette"><div class="set-text"><b>Saved prompts and commands</b></div><div class="set-ctl"><kbd>Ctrl+Shift+K</kbd></div></div>
                   <div class="set-row" data-k="search conversations find"><div class="set-text"><b>Search past conversations</b></div><div class="set-ctl"><kbd>Ctrl+Shift+F</kbd></div></div>

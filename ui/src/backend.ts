@@ -337,6 +337,37 @@ export interface UpdateCheck {
 /** Download progress, then the final stage before the app restarts. */
 export type UpdateProgress = { received: number; total: number | null } | { stage: "installing" };
 
+/** Voicebox, the app that makes the speech. */
+export interface VoiceStatus {
+  /** This system can run the installer from here. */
+  canInstall: boolean;
+  installed: boolean;
+  running: boolean;
+  models: { name: string; downloaded: boolean; downloading: boolean }[];
+  profiles: string[];
+}
+
+export interface VoiceInstallInfo {
+  version: string;
+  name: string;
+  url: string;
+  size: number;
+}
+
+export interface VoiceProgress {
+  stage: "download" | "install" | "start" | "models" | "profile" | "done";
+  received: number;
+  total: number;
+  note: string;
+}
+
+export interface VoiceChoice {
+  id: string;
+  name: string;
+  gender: string;
+  language: string;
+}
+
 export interface Conversation {
   turns: Turn[];
   truncated: boolean;
@@ -468,6 +499,22 @@ export interface Backend {
   openReleases(): Promise<void>;
   /** Download and install the update, then restart (does not return on success). */
   installUpdate(onProgress: (progress: UpdateProgress) => void): Promise<void>;
+  voiceStatus(): Promise<VoiceStatus>;
+  /** What installing Voicebox would download. */
+  voiceInstallInfo(): Promise<VoiceInstallInfo>;
+  /** Download and install Voicebox, then set up the small voice. */
+  voiceInstall(name: string, voice: string, onProgress: (p: VoiceProgress) => void): Promise<void>;
+  /** Download the small models and make the voice, for a Voicebox that is already installed. */
+  voiceSetup(name: string, voice: string, onProgress: (p: VoiceProgress) => void): Promise<void>;
+  /** Start Voicebox if needed; true once it answers. */
+  voiceLaunch(): Promise<boolean>;
+  voiceVoices(): Promise<VoiceChoice[]>;
+  /** Make the profile `name` use `voice`. */
+  voiceApply(name: string, voice: string): Promise<void>;
+  /** Speech for `text` as WAV bytes. */
+  voiceSpeak(text: string, profile: string): Promise<ArrayBuffer>;
+  /** Turn Voicebox's own playback off (true) while this app speaks, or put it back (false). */
+  voiceQuiet(quiet: boolean): Promise<void>;
   minimize(): void;
   toggleMaximize(): void;
   /** Enter or leave full screen; resolves to the new state. */
