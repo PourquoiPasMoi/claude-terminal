@@ -1,5 +1,6 @@
 mod account;
 mod chat;
+mod claude_settings;
 mod commands;
 mod files;
 mod git;
@@ -112,6 +113,8 @@ pub fn run() {
             sessions::list_dir,
             sessions::list_sessions,
             live::open_sessions,
+            claude_settings::outside_reads_blocked,
+            claude_settings::allow_outside_reads,
             sessions::read_session,
             sessions::delete_session,
             account::plan_usage,

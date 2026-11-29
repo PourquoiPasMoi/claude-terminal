@@ -97,6 +97,14 @@ export function createBackend(): Backend {
       return invoke<string[]>("open_sessions");
     },
 
+    outsideReadsBlocked() {
+      return invoke<boolean>("outside_reads_blocked");
+    },
+
+    allowOutsideReads() {
+      return invoke<void>("allow_outside_reads");
+    },
+
     visionSince(path, offset) {
       return invoke<VisionChunk>("vision_since", { path, offset });
     },

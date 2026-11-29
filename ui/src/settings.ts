@@ -101,6 +101,8 @@ export class Settings {
     check("set-close-tray", "closeToTray", () => pref("closeToTray") !== "0");
     check("set-remote", "remoteDefault", () => pref("remoteDefault") === "1");
     check("set-skip-perms", "skipPermissions", () => pref("skipPermissions") === "1");
+    el("set-skip-perms").addEventListener("change", () => void this.checkSkipBlock());
+    el("set-skip-fix").addEventListener("click", () => void this.fixSkipBlock());
     check("set-details", "chatDetails", () => pref("chatDetails") === "1");
     // Start with Windows lives in the registry, not in the app's settings.
     const auto = el<HTMLInputElement>("set-autostart");
@@ -233,6 +235,24 @@ export class Settings {
     window.setTimeout(() => this.search.focus({ preventScroll: true }), 30);
     // Always ask again when the page opens: an old answer must never be shown as current.
     if (!this.busy) void this.check(false);
+    void this.checkSkipBlock();
+  }
+
+  /** With permission checks skipped, warn when Claude Code's own settings still make it ask. */
+  private async checkSkipBlock(): Promise<void> {
+    const blocked = pref("skipPermissions") === "1" && (await this.backend.outsideReadsBlocked().catch(() => false));
+    el("set-skip-warn").hidden = !blocked;
+  }
+
+  private async fixSkipBlock(): Promise<void> {
+    const status = el("set-skip-warn-status");
+    try {
+      await this.backend.allowOutsideReads();
+      status.textContent = "";
+      await this.checkSkipBlock();
+    } catch (err) {
+      status.textContent = `Could not change the settings: ${String(err)}`;
+    }
   }
 
   /** Open Settings at one tab. */

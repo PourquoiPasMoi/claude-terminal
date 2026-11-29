@@ -162,6 +162,10 @@
                     <div class="set-text"><b>Skip all permission checks</b><p>Starts Claude with <code>--dangerously-skip-permissions</code>: it edits files, runs commands and uses every tool without asking. Running terminals restart right away and keep their conversation (busy ones restart as soon as Claude finishes). Only use it in projects you trust.</p></div>
                     <div class="set-ctl"><input id="set-skip-perms" type="checkbox" class="switch danger" /></div>
                   </div>
+                  <div id="set-skip-warn" class="set-row danger" data-k="dangerously skip permissions prompts still asking outside folder read block" hidden>
+                    <div class="set-text"><b>Claude still asks before some commands</b><p>Your Claude Code settings have <code>blockReadsOutsideWorkingDirectories</code> turned on. It asks before any command that reads outside the project, even with permission checks skipped. Turn it off to stop the prompts (a copy of your settings is kept as <code>settings.json.bak</code>).</p><p id="set-skip-warn-status"></p></div>
+                    <div class="set-ctl"><button id="set-skip-fix" type="button" class="set-btn">TURN IT OFF</button></div>
+                  </div>
                   <div class="set-row wide" data-k="permissions mode ask auto edit plan bypass prompts safety">
                     <div class="set-text"><b>Permissions</b><p id="set-mode-hint"></p></div>
                     <div class="set-ctl"><div id="set-mode" class="chips"></div></div>

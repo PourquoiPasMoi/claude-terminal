@@ -212,6 +212,10 @@ export function createBackend(): Backend {
     async openSessions() {
       return [];
     },
+    async outsideReadsBlocked() {
+      return false;
+    },
+    async allowOutsideReads() {},
     async listSessions() {
       const hour = 3_600_000;
       const now = Date.now();
