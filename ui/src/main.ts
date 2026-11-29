@@ -400,9 +400,12 @@ async function main(): Promise<void> {
       // A conversation open for reading follows what the other computer adds.
       void viewer.refreshChat();
     },
-    startWith: (cwd, prompt) => {
+    startWith: (cwd, prompt, terminal) => {
       viewer.close();
-      workspace.openSession(cwd).sendWhenReady(prompt);
+      const pane = workspace.openSession(cwd);
+      // Installing things often needs a yes in the terminal: show it right away.
+      if (terminal) pane.setChat(false);
+      pane.sendWhenReady(prompt);
     },
   });
   remoteProjects = () => network.projects();

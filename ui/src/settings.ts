@@ -400,7 +400,8 @@ export class Settings {
       b.textContent = label;
       b.title = title;
       b.addEventListener("click", () => {
-        b.disabled = true;
+        // Install buttons wait for the result; ASK CLAUDE can be pressed again.
+        if (label !== "ASK CLAUDE") b.disabled = true;
         click();
       });
       return b;

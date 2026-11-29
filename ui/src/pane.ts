@@ -67,6 +67,9 @@ function quote(path: string): string {
 }
 
 /** One terminal: its own Claude process, folder, and activity state. */
+/** What a question in Claude's terminal looks like (trust this folder?, a menu, yes/no). */
+const QUESTION = /Enter to confirm|Esc to cancel|Do you trust|\(y\/n\)|❯ 1\.|Yes, I accept|Yes, proceed/i;
+
 export class Pane {
   readonly el: HTMLElement;
   readonly model: PaneModel;
@@ -82,6 +85,9 @@ export class Pane {
   private cwdLabel: HTMLElement;
   /** Ticks of the chat timer while the chat view is hidden. */
   private quietPolls = 0;
+  /** The terminal was shown by itself for a question; back to chat once it is answered. */
+  private autoTerminal = false;
+  private answeredTicks = 0;
   private pickButton: HTMLButtonElement;
   /** Model and effort for this terminal ("" = Claude's default). */
   private pick = { model: launchModel(), effort: launchEffort() };
@@ -270,6 +276,23 @@ export class Pane {
     // The chat view follows the conversation file and the terminal's state.
     this.chatTimer = window.setInterval(() => {
       this.watchRemote();
+      // A question only the terminal can answer (trust this folder?, a
+      // picker, a yes/no): show the terminal for it, then go back to chat.
+      const chatOn = this.el.classList.contains("chat-on");
+      if (chatOn || this.autoTerminal) {
+        const screen = this.running && !this.model.working ? this.view.screenText(14) : "";
+        const asking = QUESTION.test(screen);
+        if (asking && chatOn) {
+          this.setChat(false, this.el.classList.contains("active"));
+          this.autoTerminal = true;
+          return;
+        }
+        if (!asking && this.autoTerminal && !chatOn) {
+          if (++this.answeredTicks >= 2) this.setChat(true, this.el.classList.contains("active"));
+          return;
+        }
+        this.answeredTicks = 0;
+      }
       if (!this.el.classList.contains("chat-on")) {
         // Background tasks end with a notification in the conversation:
         // keep reading it (less often) so the operator panel hears about it.
@@ -282,15 +305,14 @@ export class Pane {
       this.chat.setTranscript(this.model.transcript);
       void this.chat.poll();
       this.chat.update(this.model);
-      // A question only the terminal shows (trust this folder?, a picker):
-      // point at it instead of looking stuck.
-      const screen = this.running && !this.model.working ? this.view.screenText(14) : "";
-      this.chat.terminalAsks(/Enter to confirm|Esc to cancel|Do you trust|\(y\/n\)|❯ 1\./i.test(screen));
+      this.chat.terminalAsks(false);
     }, 600);
   }
 
   /** Show the chat view (Claude's terminal keeps running hidden behind it) or the terminal. */
   setChat(on: boolean, focus = true): void {
+    this.autoTerminal = false;
+    this.answeredTicks = 0;
     this.el.classList.toggle("chat-on", on);
     this.chatButton.setAttribute("aria-pressed", String(!on));
     const label = this.chatButton.querySelector("span");
@@ -304,7 +326,14 @@ export class Pane {
       void this.chat.poll();
     }
     this.fit();
-    if (focus) this.focus();
+    if (focus) {
+      this.focus();
+      // Once the terminal has its size again, make sure keys (arrows, Enter) reach it.
+      requestAnimationFrame(() => {
+        this.fit();
+        if (!this.el.classList.contains("chat-on")) this.view.term.focus();
+      });
+    }
   }
 
   /** Shortcuts pressed in the chat's prompt box. */
@@ -481,11 +510,13 @@ export class Pane {
   sendWhenReady(text: string): void {
     const began = Date.now();
     const tick = () => {
-      if (this.running && Date.now() - began > 4000) {
+      // Not while Claude asks something first (trust this folder?): the
+      // text and its Enter would answer that question instead.
+      if (this.running && Date.now() - began > 4000 && !QUESTION.test(this.view.screenText(14))) {
         this.say(text);
         return;
       }
-      if (Date.now() - began < 60_000) window.setTimeout(tick, 500);
+      if (Date.now() - began < 10 * 60_000) window.setTimeout(tick, 500);
     };
     window.setTimeout(tick, 500);
   }

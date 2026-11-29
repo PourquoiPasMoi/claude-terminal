@@ -19,8 +19,8 @@ export interface NetworkHost {
   addProject(path: string): void;
   /** Conversations changed on disk, or the remote lists changed: redraw. */
   synced(): void;
-  /** Start Claude in a folder and give it a first prompt. */
-  startWith(cwd: string, prompt: string): void;
+  /** Start Claude in a folder and give it a first prompt (`terminal`: in the terminal view). */
+  startWith(cwd: string, prompt: string, terminal?: boolean): void;
 }
 
 /** A project another computer has. */
@@ -284,6 +284,7 @@ export class Network {
         `Find out how it is installed on this computer (${here}), install what it needs, then add it for my user ` +
         (item.kind === "mcp" ? "with `claude mcp add-json -s user`" : "") +
         `. Ask me before anything that needs administrator rights or a paid account, and tell me what you did.`,
+      true,
     );
   }
 
