@@ -6,7 +6,8 @@
 // the view are saved per project.
 
 import type { Backend, MapEdge, MapFile, MapScan } from "./backend";
-import { boardLayout, bounds, type Box, cardName, groupOf, type Layout, layout, linkPath, type Point, UNLINKED } from "./maplayout";
+import { boardLayout, bounds, type Box, cardName, groupOf, type Layout, layout, type Point, UNLINKED } from "./maplayout";
+import { LinkLayer } from "./maplinks";
 
 export interface MapHost {
   backend: Backend;
@@ -35,7 +36,6 @@ interface SavedMap {
   view?: { x: number; y: number; k: number };
 }
 
-const SVG = "http://www.w3.org/2000/svg";
 const MIN_K = 0.08;
 const MAX_K = 2.5;
 /** Below this zoom, cards drop their text and frames show big titles. */
@@ -76,10 +76,6 @@ function ago(at: number): string {
   return `${Math.floor(s / 86400)} d ago`;
 }
 
-function weightWidth(w: number): number {
-  return Math.min(3.4, 1 + Math.log2(w) * 0.45);
-}
-
 export class ProjectMap {
   readonly el: HTMLElement;
   private root = "";
@@ -93,7 +89,7 @@ export class ProjectMap {
 
   private stage: HTMLElement;
   private board: HTMLElement;
-  private links: SVGSVGElement;
+  private links = new LinkLayer();
   private bar: HTMLElement;
   private title: HTMLElement;
   private meta: HTMLElement;
@@ -110,7 +106,10 @@ export class ProjectMap {
   private status: HTMLElement;
   private cardEls = new Map<string, HTMLElement>();
   private frameEls = new Map<string, HTMLElement>();
-  private edgeEls: { edge: MapEdge; path: SVGPathElement }[] = [];
+  /** Each file's neighbours (both directions), for lighting a file's links. */
+  private adj = new Map<string, Set<string>>();
+  /** What applyFocus last lit, so only the changes touch the page. */
+  private lit = { sel: null as string | null, linked: new Set<string>(), match: new Set<string>(), q: "" };
   private saveTimer = 0;
 
   constructor(private host: MapHost) {
@@ -118,13 +117,8 @@ export class ProjectMap {
     this.stage = el("div", "map-stage");
     this.stage.tabIndex = 0;
     this.board = el("div", "map-board");
-    this.links = document.createElementNS(SVG, "svg");
-    this.links.classList.add("map-links");
-    this.links.innerHTML =
-      '<defs><marker id="map-arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L8 4L0 8z" class="map-arrow"/></marker>' +
-      '<marker id="map-arrow-ipc" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L8 4L0 8z" class="map-arrow ipc"/></marker></defs>';
-    this.board.append(this.links);
-    this.stage.append(this.board);
+    // Links are drawn on canvases under the cards (fast with thousands of them).
+    this.stage.append(this.links.el, this.board);
 
     // Toolbar, top left.
     this.bar = el("div", "map-bar");
@@ -323,8 +317,9 @@ export class ProjectMap {
     for (const e of [...this.cardEls.values(), ...this.frameEls.values()]) e.remove();
     this.cardEls.clear();
     this.frameEls.clear();
-    this.links.querySelectorAll("path.map-link").forEach((p) => p.remove());
-    this.edgeEls = [];
+    this.links.setData([], null, { board: true, dense: false });
+    this.adj = new Map();
+    this.lit = { sel: null, linked: new Set(), match: new Set(), q: "" };
     this.selected = null;
     this.hovered = null;
     this.info.hidden = true;
@@ -394,62 +389,23 @@ export class ProjectMap {
     // Links: every file link, or (dense projects) folder links plus the selection's.
     const dense = !board && edges.length > DENSE;
     this.el.classList.toggle("dense", dense);
-    for (const edge of edges) {
-      const path = document.createElementNS(SVG, "path");
-      path.classList.add("map-link", `k-${edge.kind}`);
-      path.setAttribute("stroke-width", String(weightWidth(edge.weight)));
-      path.setAttribute("marker-end", edge.kind === "ipc" ? "url(#map-arrow-ipc)" : "url(#map-arrow)");
-      this.links.append(path);
-      this.edgeEls.push({ edge, path });
+    this.el.classList.toggle("big", files.length > 300);
+    for (const e of edges) {
+      if (!this.adj.has(e.from)) this.adj.set(e.from, new Set());
+      if (!this.adj.has(e.to)) this.adj.set(e.to, new Set());
+      this.adj.get(e.from)!.add(e.to);
+      this.adj.get(e.to)!.add(e.from);
     }
-    if (!board) this.drawFolderLinks(edges);
-    this.route();
+    this.links.setData(edges, this.lay, { board, dense });
     this.drawLegend();
     this.drawMeta();
     if (fit) requestAnimationFrame(() => this.fit(false));
-  }
-
-  /** Thick links between folders, for maps with too many file links to draw. */
-  private drawFolderLinks(edges: MapEdge[]): void {
-    const sums = new Map<string, number>();
-    for (const e of edges) {
-      const a = groupOf(e.from);
-      const b = groupOf(e.to);
-      if (a !== b) sums.set(`${a}\n${b}`, (sums.get(`${a}\n${b}`) ?? 0) + e.weight);
-    }
-    for (const [key, w] of sums) {
-      const [a, b] = key.split("\n");
-      const path = document.createElementNS(SVG, "path");
-      path.classList.add("map-link", "folder");
-      path.dataset.a = a;
-      path.dataset.b = b;
-      path.setAttribute("stroke-width", String(Math.min(9, 1.5 + Math.log2(w))));
-      path.setAttribute("marker-end", "url(#map-arrow)");
-      this.links.prepend(path);
-    }
   }
 
   private place(e: HTMLElement, b: Box): void {
     e.style.transform = `translate(${b.x}px, ${b.y}px)`;
     e.style.width = `${b.w}px`;
     e.style.height = `${b.h}px`;
-  }
-
-  /** Recompute every link's curve (after layout or a frame moved). */
-  private route(): void {
-    const lay = this.lay;
-    if (!lay) return;
-    const board = this.isBoard;
-    for (const { edge, path } of this.edgeEls) {
-      const a = lay.cards.get(edge.from);
-      const b = lay.cards.get(edge.to);
-      if (a && b) path.setAttribute("d", linkPath(a, b, board));
-    }
-    this.links.querySelectorAll<SVGPathElement>("path.folder").forEach((p) => {
-      const a = lay.frames.get(p.dataset.a!);
-      const b = lay.frames.get(p.dataset.b!);
-      if (a && b) p.setAttribute("d", linkPath(a, b));
-    });
   }
 
   private drawMeta(): void {
@@ -521,26 +477,22 @@ export class ProjectMap {
   private applyFocus(): void {
     const focus = this.selected ?? this.hovered;
     const q = this.search.value.trim().toLowerCase();
-    const linked = new Set<string>();
-    if (focus) {
-      linked.add(focus);
-      for (const { edge } of this.edgeEls) {
-        if (edge.from === focus) linked.add(edge.to);
-        if (edge.to === focus) linked.add(edge.from);
-      }
-    }
+    const linked = new Set<string>(focus ? [focus, ...(this.adj.get(focus) ?? [])] : []);
+    const match = q === this.lit.q ? this.lit.match : new Set(q ? [...this.cardEls.keys()].filter((p) => p.toLowerCase().includes(q)) : []);
     this.el.classList.toggle("focusing", !!focus || !!q);
-    for (const [path, card] of this.cardEls) {
-      const match = !!q && path.toLowerCase().includes(q);
+    // Touch only the cards whose state changed (big maps have hundreds).
+    const touched = new Set<string>([...this.lit.linked, ...linked, ...this.lit.match, ...match]);
+    if (this.lit.sel) touched.add(this.lit.sel);
+    if (this.selected) touched.add(this.selected);
+    for (const path of touched) {
+      const card = this.cardEls.get(path);
+      if (!card) continue;
       card.classList.toggle("sel", path === this.selected);
       card.classList.toggle("linked", linked.has(path));
-      card.classList.toggle("match", match);
+      card.classList.toggle("match", match.has(path));
     }
-    for (const { edge, path } of this.edgeEls) {
-      const on = !!focus && (edge.from === focus || edge.to === focus);
-      path.classList.toggle("hot", on);
-      path.classList.toggle("out", on && edge.from === focus);
-    }
+    this.lit = { sel: this.selected, linked, match, q };
+    this.links.setFocus(focus, !!focus || !!q);
   }
 
   private drawInfo(): void {
@@ -611,9 +563,23 @@ export class ProjectMap {
     this.board.style.transform = `translate(${x}px, ${y}px) scale(${k})`;
     this.stage.style.backgroundPosition = `${x}px ${y}px`;
     this.stage.style.backgroundSize = `${22 * k}px ${22 * k}px`;
-    this.el.style.setProperty("--k", String(k));
-    this.el.classList.toggle("far", k < FAR_K);
+    // --k sizes the far-out labels; changing it restyles every card, so only
+    // when the zoom moved enough (and once more when zooming stops).
+    if (Math.abs(Math.log(k / this.kApplied)) > 0.18) this.applyK(k);
+    window.clearTimeout(this.kTimer);
+    this.kTimer = window.setTimeout(() => this.applyK(this.view.k), 140);
+    const far = k < FAR_K;
+    this.el.classList.toggle("far", far);
     this.zoomLabel.textContent = `${Math.round(k * 100)}%`;
+    this.links.setView(this.view, far);
+  }
+
+  private kApplied = 1;
+  private kTimer = 0;
+  private applyK(k: number): void {
+    if (k === this.kApplied) return;
+    this.kApplied = k;
+    this.el.style.setProperty("--k", String(k));
   }
 
   private viewChanged(): void {
@@ -816,8 +782,7 @@ export class ProjectMap {
     box.x = x;
     box.y = y;
     this.cardEls.get(path)!.style.transform = `translate(${x}px, ${y}px)`;
-    cancelAnimationFrame(this.routeFrame);
-    this.routeFrame = requestAnimationFrame(() => this.route());
+    this.links.invalidate();
   }
 
   private moveFrame(group: string, x: number, y: number): void {
@@ -833,8 +798,6 @@ export class ProjectMap {
       card.y = y + off.y;
       this.cardEls.get(path)!.style.transform = `translate(${card.x}px, ${card.y}px)`;
     }
-    cancelAnimationFrame(this.routeFrame);
-    this.routeFrame = requestAnimationFrame(() => this.route());
+    this.links.invalidate();
   }
-  private routeFrame = 0;
 }

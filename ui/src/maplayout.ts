@@ -227,40 +227,6 @@ export function bounds(boxes: Iterable<Box>): Box {
   return x1 === Infinity ? { x: 0, y: 0, w: 0, h: 0 } : { x: x1, y: y1, w: x2 - x1, h: y2 - y1 };
 }
 
-/**
- * A curved link between two boxes, leaving and entering on the sides that
- * face each other. `vertical` prefers top/bottom (the board runs top to bottom).
- */
-export function linkPath(a: Box, b: Box, vertical = false): string {
-  const ax = a.x + a.w / 2;
-  const ay = a.y + a.h / 2;
-  const bx = b.x + b.w / 2;
-  const by = b.y + b.h / 2;
-  const sideways = vertical ? Math.abs(by - ay) < (a.h + b.h) / 2 : Math.abs(bx - ax) > (a.w + b.w) / 2;
-  let x1: number, y1: number, x2: number, y2: number, c1: Point, c2: Point;
-  if (sideways) {
-    const dir = bx > ax ? 1 : -1;
-    x1 = ax + (dir * a.w) / 2;
-    x2 = bx - (dir * b.w) / 2;
-    y1 = ay;
-    y2 = by;
-    const bend = Math.max(40, Math.abs(x2 - x1) * 0.45);
-    c1 = { x: x1 + dir * bend, y: y1 };
-    c2 = { x: x2 - dir * bend, y: y2 };
-  } else {
-    const dir = by > ay ? 1 : -1;
-    x1 = ax;
-    x2 = bx;
-    y1 = ay + (dir * a.h) / 2;
-    y2 = by - (dir * b.h) / 2;
-    const bend = Math.max(30, Math.abs(y2 - y1) * 0.45);
-    c1 = { x: x1, y: y1 + dir * bend };
-    c2 = { x: x2, y: y2 - dir * bend };
-  }
-  const r = (n: number) => Math.round(n * 10) / 10;
-  return `M${r(x1)} ${r(y1)}C${r(c1.x)} ${r(c1.y)} ${r(c2.x)} ${r(c2.y)} ${r(x2)} ${r(y2)}`;
-}
-
 /** Board spacing: between ranks (rows), between wrapped sub-rows, between cards side by side. */
 const BOARD_RANK_GAP = 150;
 const BOARD_SUB_GAP = 40;
