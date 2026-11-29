@@ -9,6 +9,7 @@ import { createTerminal, type Shortcut, type TermView } from "./term";
 import type { Theme } from "./theme";
 import { WorkPanel } from "./work";
 import { ProjectMap } from "./map";
+import { enterMapFull, exitMapFull, isMapFull } from "./mapfull";
 
 export interface PaneHost {
   backend: Backend;
@@ -345,6 +346,7 @@ export class Pane {
 
   /** Show the chat view (Claude's terminal keeps running hidden behind it) or the terminal. */
   setChat(on: boolean, focus = true): void {
+    if (isMapFull(this.el)) this.leaveMapFull();
     this.autoTerminal = false;
     this.answeredTicks = 0;
     this.el.classList.remove("map-on");
@@ -376,10 +378,16 @@ export class Pane {
     if (!this.map) {
       this.map = new ProjectMap({
         backend: this.host.backend,
-        openFile: (path) => this.host.openFile(this, path),
-        prompt: (text) => {
-          this.setChat(true);
-          this.chat.insertText(text);
+        // The file viewer opens inside the normal layout: leave full screen first.
+        openFile: (path) => this.leaveMapFull(() => this.host.openFile(this, path)),
+        prompt: (text) =>
+          this.leaveMapFull(() => {
+            this.setChat(true);
+            this.chat.insertText(text);
+          }),
+        toggleFull: () => {
+          if (isMapFull(this.el)) this.leaveMapFull();
+          else void enterMapFull(this.el, () => this.map?.setFull(true));
         },
       });
       this.body.insertBefore(this.map.el, this.tray);
@@ -391,6 +399,15 @@ export class Pane {
     this.mapButton.setAttribute("aria-pressed", "true");
     void this.map.open(this.cwd);
     requestAnimationFrame(() => this.map?.focus());
+  }
+
+  /** Leave the map's full screen (if on), then run `then`. */
+  private leaveMapFull(then?: () => void): void {
+    if (!isMapFull(this.el)) {
+      then?.();
+      return;
+    }
+    void exitMapFull(() => this.map?.setFull(false)).then(() => then?.());
   }
 
   /** Shortcuts pressed in the chat's prompt box. */

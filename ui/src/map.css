@@ -761,3 +761,38 @@ button.map-chip:hover {
 .map.board.far .map-card-lang {
   display: none;
 }
+
+/* ---- full screen -------------------------------------------------------- */
+.pane.map-full-pane {
+  position: fixed;
+  z-index: 15;
+  background: var(--bg);
+}
+body.map-full #side,
+body.map-full #side-divider,
+body.map-full #hud-divider,
+body.map-full #hud {
+  visibility: hidden;
+}
+.map-wipe {
+  position: fixed;
+  z-index: 16;
+  pointer-events: none;
+}
+.map-full-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.map-full-btn svg {
+  width: 11px;
+  height: 11px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.3;
+}
+.map-full-btn[aria-pressed="true"] {
+  color: var(--bright);
+  border-color: var(--fg);
+  background: rgba(var(--fg-rgb), 0.14);
+}

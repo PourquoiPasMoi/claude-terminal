@@ -14,6 +14,8 @@ export interface MapHost {
   openFile(path: string): void;
   /** Put text in Claude's prompt box, without sending it. */
   prompt(text: string): void;
+  /** Full screen on or off. */
+  toggleFull(): void;
 }
 
 interface SavedMap {
@@ -97,6 +99,8 @@ export class ProjectMap {
   private meta: HTMLElement;
   private search: HTMLInputElement;
   private updateButton: HTMLButtonElement;
+  private fullButton: HTMLButtonElement;
+  private full = false;
   private boardButton: HTMLButtonElement;
   private foldersButton: HTMLButtonElement;
   private zoomLabel: HTMLElement;
@@ -150,7 +154,9 @@ export class ProjectMap {
     this.boardButton = button("map-btn", "BOARD", "Every file on its own, with every link", () => this.setMode("board"));
     this.foldersButton = button("map-btn", "FOLDERS", "Files packed in a frame per folder", () => this.setMode("folders"));
     modes.append(this.boardButton, this.foldersButton);
-    this.bar.append(mark, names, this.search, modes, this.updateButton, tidy);
+    this.fullButton = button("map-btn map-full-btn", "", "Full screen (Esc to leave)", () => this.host.toggleFull());
+    this.fullButton.innerHTML = '<svg viewBox="0 0 12 12"><path d="M1 4.5V1h3.5M7.5 1H11v3.5M11 7.5V11H7.5M4.5 11H1V7.5"/></svg><span>FULL</span>';
+    this.bar.append(mark, names, this.search, modes, this.updateButton, tidy, this.fullButton);
 
     // Zoom, bottom right.
     const zoom = el("div", "map-zoom");
@@ -219,6 +225,17 @@ export class ProjectMap {
 
   focus(): void {
     this.stage.focus({ preventScroll: true });
+  }
+
+  /** The pane went full screen or came back. */
+  setFull(on: boolean): void {
+    this.full = on;
+    this.fullButton.setAttribute("aria-pressed", String(on));
+    this.fullButton.querySelector("span")!.textContent = on ? "EXIT" : "FULL";
+    this.fullButton.title = on ? "Leave full screen (Esc)" : "Full screen (Esc to leave)";
+    this.focus();
+    // The board has a new size: show all of it again.
+    requestAnimationFrame(() => this.fit(true));
   }
 
   // ---- building ----------------------------------------------------------
@@ -779,7 +796,10 @@ export class ProjectMap {
 
     stage.addEventListener("keydown", (e) => {
       if (e.metaKey || e.ctrlKey || e.altKey) return;
-      if (e.key === "Escape") this.select(null);
+      if (e.key === "Escape") {
+        if (this.selected || !this.full) this.select(null);
+        else this.host.toggleFull();
+      }
       else if (e.key === "f" || e.key === "F") this.fit(true);
       else if (e.key === "+" || e.key === "=") this.zoomBy(1.25);
       else if (e.key === "-") this.zoomBy(1 / 1.25);
