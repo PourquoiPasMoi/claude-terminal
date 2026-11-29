@@ -114,18 +114,6 @@ fn is_claude(program: &Path) -> bool {
         .unwrap_or(false)
 }
 
-/// Every disk root: "/" on macOS and Linux, each existing drive on Windows.
-fn disk_roots() -> Vec<String> {
-    if cfg!(windows) {
-        (b'C'..=b'Z')
-            .map(|letter| format!("{}:\\", letter as char))
-            .filter(|root| Path::new(root).is_dir())
-            .collect()
-    } else {
-        vec!["/".to_string()]
-    }
-}
-
 /// Start a program in a new PTY. Output arrives on `on_data` as raw bytes;
 /// when the program ends one JSON message `{"exit": <code>}` follows.
 #[tauri::command(async)]
@@ -181,23 +169,8 @@ pub fn pty_spawn(
     }
     // Extra arguments, e.g. `--resume <session id>` to reopen a conversation.
     let args = args.unwrap_or_default();
-    let skip_permissions = args.iter().any(|a| a == "--dangerously-skip-permissions");
     for arg in args {
         cmd.arg(arg);
-    }
-    // "Skip all permission checks" must really mean no prompts. Claude Code's
-    // `blockReadsOutsideWorkingDirectories` setting still asks before every
-    // read outside the project, even in this mode, and a settings file cannot
-    // turn it back off. Making the whole disk a working directory does.
-    // Added last because `--add-dir` takes every value that follows it.
-    if skip_permissions && is_claude(&resolved) {
-        let roots = disk_roots();
-        if !roots.is_empty() {
-            cmd.arg("--add-dir");
-            for root in roots {
-                cmd.arg(root);
-            }
-        }
     }
 
     let dir = cwd

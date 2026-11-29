@@ -20,13 +20,29 @@ import { Sidebar } from "./sidebar";
 import { applyTheme, type Theme } from "./theme";
 import { getTheme } from "./themes";
 import { Viewer } from "./viewer";
-import { Workspace } from "./workspace";
+import { Workspace, type Layout } from "./workspace";
 
 const el = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
 function load(key: string): string | null {
   try {
     return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+/** A layout read back from storage, or null when it is missing or damaged. */
+function storedLayout(raw: string | null): Layout | null {
+  if (!raw) return null;
+  try {
+    const ok = (l: unknown): l is Layout => {
+      if (!l || typeof l !== "object") return false;
+      const o = l as Record<string, unknown>;
+      if ("cwd" in o) return typeof o.cwd === "string" && o.cwd !== "" && (o.resume === null || typeof o.resume === "string");
+      return (o.dir === "row" || o.dir === "col") && ok(o.a) && ok(o.b);
+    };
+    const parsed: unknown = JSON.parse(raw);
+    return ok(parsed) ? parsed : null;
   } catch {
     return null;
   }
@@ -196,7 +212,14 @@ async function main(): Promise<void> {
     pane.showActivity();
   }
 
-  const workspace = new Workspace(
+  // What is open (folders, conversations, splits) is kept so the app comes
+  // back the same after a restart or an update.
+  let restored = false;
+  const remember = () => {
+    if (!restored || !workspace?.active) return;
+    save("lastLayout", JSON.stringify(workspace.snapshot()));
+  };
+  const workspace: Workspace = new Workspace(
     el("workspace"),
     {
       backend,
@@ -227,12 +250,15 @@ async function main(): Promise<void> {
         else if (which === "zoom-reset") zoom(0, theme.terminal.fontSize);
       },
       cwdChanged: (pane) => {
-        save("cwd", pane.cwd);
+        if (pane === workspace.active) save("cwd", pane.cwd);
+        remember();
         if (pane === workspace.active) hud.bind(pane.model);
         sidebar.syncPanes();
       },
     },
     (pane) => {
+      save("cwd", pane.cwd);
+      remember();
       hud.bind(pane.model);
       entity.setActivity(pane.model.activity);
       updatePower(pane);
@@ -240,6 +266,7 @@ async function main(): Promise<void> {
     },
     () => {
       for (const pane of workspace.panes) watch(pane);
+      remember();
       document.body.classList.toggle("multi", workspace.panes.length > 1);
       updateRain();
       sidebar.syncPanes();
@@ -737,17 +764,30 @@ async function main(): Promise<void> {
   // Reopen the most recent conversation in this folder instead of starting
   // an empty one (unless turned off in Settings).
   let latest: string | null = null;
-  if (launchLatest()) {
+  if (launchLatest() && !storedLayout(load("lastLayout"))) {
     try {
       latest = (await backend.listSessions(cwd))[0]?.id ?? null;
     } catch {
       /* start fresh */
     }
   }
-  const first = workspace.open(cwd, latest);
-  void first.start();
-  await playBoot(theme, cwd);
-  first.fit();
+  // Reopen the terminals that were open last time; conversation ids are only
+  // known once Claude reports them, so the layout is saved again now and then.
+  const lastLayout = launchLatest() ? storedLayout(load("lastLayout")) : null;
+  let first: Pane;
+  if (lastLayout) {
+    await workspace.load(lastLayout, true);
+    first = workspace.active;
+  } else {
+    first = workspace.open(cwd, latest);
+    void first.start();
+  }
+  restored = true;
+  remember();
+  window.setInterval(remember, 5000);
+  window.addEventListener("beforeunload", remember);
+  await playBoot(theme, first.cwd);
+  for (const pane of workspace.panes) pane.fit();
   first.focus();
   // "#vision" opens the VISION tab (handy for previews).
   if (location.hash === "#vision") {

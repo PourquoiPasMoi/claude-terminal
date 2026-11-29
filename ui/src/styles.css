@@ -124,6 +124,9 @@ button:focus-visible {
 .win button:hover {
   background: rgba(var(--fg-rgb), 0.12);
 }
+body:not(.mac) #win-full {
+  display: none;
+}
 #win-full .exit,
 #win-full.on .enter {
   display: none;
