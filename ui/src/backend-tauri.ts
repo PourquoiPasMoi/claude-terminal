@@ -93,6 +93,10 @@ export function createBackend(): Backend {
       return invoke<SessionInfo[]>("list_sessions", { cwd });
     },
 
+    openSessions() {
+      return invoke<string[]>("open_sessions");
+    },
+
     visionSince(path, offset) {
       return invoke<VisionChunk>("vision_since", { path, offset });
     },

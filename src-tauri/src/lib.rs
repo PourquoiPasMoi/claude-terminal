@@ -4,6 +4,7 @@ mod commands;
 mod files;
 mod git;
 mod hooks;
+mod live;
 mod notify;
 mod pty;
 mod sessions;
@@ -110,6 +111,7 @@ pub fn run() {
             usage::project_stats,
             sessions::list_dir,
             sessions::list_sessions,
+            live::open_sessions,
             sessions::read_session,
             sessions::delete_session,
             account::plan_usage,

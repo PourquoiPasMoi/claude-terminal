@@ -87,12 +87,15 @@ export class Viewer {
       if (path) this.backend.revealFile(path).catch((err) => console.error(err));
     });
     let armed = 0;
-    this.resumeButton.addEventListener("click", () => {
+    this.resumeButton.addEventListener("click", async () => {
       const shown = this.current;
       if (shown?.kind !== "chat") return;
-      // Used minutes ago: it may still be open in the Claude app. Ask once.
-      if (Date.now() - shown.session.modified < 3 * 60_000 && !armed) {
-        this.resumeButton.textContent = "MAYBE OPEN IN THE CLAUDE APP - CLICK AGAIN";
+      // Still running in another Claude (a terminal or the Claude app): ask once,
+      // since two copies writing the same conversation would mix it up.
+      const elsewhere = !armed && (await this.backend.openSessions().catch(() => [] as string[])).includes(shown.session.id);
+      if (this.current !== shown) return;
+      if (elsewhere) {
+        this.resumeButton.textContent = "STILL OPEN IN ANOTHER WINDOW - CLICK AGAIN TO RESUME HERE";
         armed = window.setTimeout(() => {
           armed = 0;
           this.resumeButton.textContent = "RESUME";

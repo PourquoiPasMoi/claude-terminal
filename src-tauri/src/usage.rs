@@ -456,7 +456,7 @@ fn cached_scan(cache: &mut HashMap<PathBuf, FileScan>, path: &Path) -> Option<Fi
     Some(scan)
 }
 
-fn claude_dir() -> Option<PathBuf> {
+pub(crate) fn claude_dir() -> Option<PathBuf> {
     std::env::var_os("CLAUDE_CONFIG_DIR").map(PathBuf::from).or_else(|| {
         std::env::var_os("USERPROFILE")
             .or_else(|| std::env::var_os("HOME"))

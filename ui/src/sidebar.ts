@@ -30,8 +30,6 @@ export interface SidebarHost {
 
 const SHOWN = 8;
 
-/** Used this recently, a conversation may still be open in the Claude app or another terminal. */
-export const RECENT_MS = 3 * 60_000;
 
 /** "3h 20m", "45m", "under a minute". */
 export function duration(ms: number): string {
@@ -100,6 +98,8 @@ export class Sidebar {
   private open = new Set(readList("projectsOpen"));
   private expanded = new Set<string>();
   private sessions = new Map<string, SessionInfo[]>();
+  /** Conversations open right now in another Claude (a terminal or the Claude app). */
+  private elsewhere = new Set<string>();
   private pending = new Map<string, number>();
   private list: HTMLElement;
   private search: HTMLInputElement;
@@ -400,7 +400,7 @@ export class Sidebar {
           );
           const b = entry.firstElementChild as HTMLElement;
           const stat = this.stats.get(session.id);
-          const recent = !pane && Date.now() - session.modified < RECENT_MS;
+          const recent = !pane && this.elsewhere.has(session.id);
           b.title =
             `${session.title}\n${session.prompts} prompt${session.prompts === 1 ? "" : "s"} - ` +
             `${new Date(session.modified).toLocaleString()}\n` +
@@ -409,17 +409,18 @@ export class Sidebar {
             (pane
               ? "Running - click to go to its terminal"
               : recent
-                ? "Used in the last few minutes, maybe still open in the Claude app. Click to read it first."
+                ? "Still open in another window (a terminal or the Claude app). Click to read it."
                 : "Click to read, double-click to resume");
           b.addEventListener("click", () => {
             const running = live.get(session.id);
             if (running) this.host.focus(running);
             else this.host.preview(path, session);
           });
-          b.addEventListener("dblclick", () => {
+          b.addEventListener("dblclick", async () => {
             if (live.has(session.id)) return;
-            // Possibly still open elsewhere: show it, RESUME asks once more.
-            if (Date.now() - session.modified < RECENT_MS) this.host.preview(path, session);
+            // Still open elsewhere: show it, RESUME asks once more.
+            const open = await this.host.backend.openSessions().catch(() => [] as string[]);
+            if (open.includes(session.id)) this.host.preview(path, session);
             else this.host.resume(path, session);
           });
           entry.addEventListener("contextmenu", (event) => {
@@ -431,10 +432,9 @@ export class Sidebar {
               {
                 label: "Resume in a terminal",
                 disabled: Boolean(running),
-                confirm:
-                  Date.now() - session.modified < RECENT_MS
-                    ? "Used minutes ago, maybe still open in the Claude app. Click again"
-                    : undefined,
+                confirm: this.elsewhere.has(session.id)
+                  ? "Still open in another window. Click again to resume here"
+                  : undefined,
                 action: () => this.host.resume(path, session),
               },
               { label: "Export as Markdown", action: () => this.host.exportSession(path, session, "md") },
@@ -598,7 +598,12 @@ export class Sidebar {
       key,
       window.setTimeout(async () => {
         try {
-          this.sessions.set(key, await this.host.backend.listSessions(path));
+          const [sessions, open] = await Promise.all([
+            this.host.backend.listSessions(path),
+            this.host.backend.openSessions().catch(() => [] as string[]),
+          ]);
+          this.sessions.set(key, sessions);
+          this.elsewhere = new Set(open);
         } catch (err) {
           console.error("sessions", err);
           this.sessions.set(key, []);

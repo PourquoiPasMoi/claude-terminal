@@ -272,6 +272,8 @@ export interface Backend {
   listDir(path: string): Promise<DirEntry[]>;
   /** Past conversations for a project folder, newest first. */
   listSessions(cwd: string): Promise<SessionInfo[]>;
+  /** Ids of the conversations open right now in a running Claude (this app, another terminal or the Claude app). */
+  openSessions(): Promise<string[]>;
   readSession(path: string): Promise<Conversation>;
   /** Images Claude saw, added to a conversation file since byte `offset`. */
   visionSince(path: string, offset: number): Promise<VisionChunk>;

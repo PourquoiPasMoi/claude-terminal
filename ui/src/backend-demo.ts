@@ -209,6 +209,9 @@ export function createBackend(): Backend {
       const key = path.replaceAll("\\", "/").replace(/\/$/, "");
       return (tree[key] ?? []).map(([name, dir]) => ({ name, dir, path: `${key}/${name}`, size: dir ? 0 : 1200 }));
     },
+    async openSessions() {
+      return [];
+    },
     async listSessions() {
       const hour = 3_600_000;
       const now = Date.now();
