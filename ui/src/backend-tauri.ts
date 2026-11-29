@@ -14,6 +14,7 @@ import type {
   DirEntry,
   FileView,
   GitStatus,
+  MapScan,
   HistoryRow,
   HookEvent,
   Peer,
@@ -161,6 +162,15 @@ export function createBackend(): Backend {
       return invoke<SearchHit[]>("search_sessions", { cwds, query });
     },
 
+    mapScan(root, index) {
+      return invoke<MapScan>("map_scan", { root, index });
+    },
+    mapLoad(root) {
+      return invoke<string | null>("map_load", { root });
+    },
+    mapSave(root, data) {
+      return invoke<void>("map_save", { root, data });
+    },
     gitStatus(cwd) {
       return invoke<GitStatus>("git_status", { cwd });
     },

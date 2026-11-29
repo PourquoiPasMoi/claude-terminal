@@ -8,6 +8,7 @@ import { type FileEntry, type LogEntry, PaneModel } from "./model";
 import { createTerminal, type Shortcut, type TermView } from "./term";
 import type { Theme } from "./theme";
 import { WorkPanel } from "./work";
+import { ProjectMap } from "./map";
 
 export interface PaneHost {
   backend: Backend;
@@ -58,6 +59,7 @@ const ICONS = {
     '<svg viewBox="0 0 14 12"><path d="M1.5 1.5h11v9h-11zM7 1.5v9"/><path class="fill" d="M8 2.5h3.5v7H8z"/></svg><span>SPLIT RIGHT</span>',
   down: '<svg viewBox="0 0 14 12"><path d="M1.5 1.5h11v9h-11zM1.5 6h11"/><path class="fill" d="M2.5 7h9v2.5h-9z"/></svg><span>SPLIT DOWN</span>',
   close: '<svg viewBox="0 0 14 12"><path d="M4 2.5l6 7M10 2.5l-6 7"/></svg><span>CLOSE</span>',
+  map: '<svg viewBox="0 0 14 12"><path d="M1 1.5h4v3H1zM9 1.5h4v3H9zM5 7.5h4v3H5zM5 3h4M3 4.5l3 3M11 4.5l-3 3"/></svg><span>MAP</span>',
 };
 
 // Escape sequences and control characters, removed before counting text.
@@ -114,6 +116,10 @@ export class Pane {
   /** CHAT and TERMINAL in the header: the view in use is lit. */
   private chatButton!: HTMLButtonElement;
   private termButton!: HTMLButtonElement;
+  private mapButton!: HTMLButtonElement;
+  /** The project map, made the first time MAP is pressed. */
+  private map: ProjectMap | null = null;
+  private body!: HTMLElement;
   private chatTimer = 0;
   private remoteButton!: HTMLButtonElement;
   private dangerBadge!: HTMLElement;
@@ -184,8 +190,10 @@ export class Pane {
     };
     this.chatButton = button(ICONS.chat, "Chat view (Ctrl+Shift+T switches)", () => this.setChat(true));
     this.termButton = button(ICONS.terminal, "The real terminal (Ctrl+Shift+T switches)", () => this.setChat(false));
+    this.mapButton = button(ICONS.map, "Project map: how the files connect", () => this.showMap());
     this.chatButton.classList.add("pane-mode-btn");
     this.termButton.classList.add("pane-mode-btn");
+    this.mapButton.classList.add("pane-mode-btn");
     this.remoteButton = button(ICONS.remote, "Remote Control", () => this.toggleRemote());
     this.remoteButton.classList.add("pane-remote-btn");
     this.drawRemote();
@@ -197,6 +205,7 @@ export class Pane {
 
     const body = document.createElement("div");
     body.className = "pane-body";
+    this.body = body;
     const termBox = document.createElement("div");
     termBox.className = "term-box";
     this.termBox = termBox;
@@ -338,6 +347,8 @@ export class Pane {
   setChat(on: boolean, focus = true): void {
     this.autoTerminal = false;
     this.answeredTicks = 0;
+    this.el.classList.remove("map-on");
+    this.mapButton.setAttribute("aria-pressed", "false");
     this.el.classList.toggle("chat-on", on);
     this.chatButton.setAttribute("aria-pressed", String(on));
     this.termButton.setAttribute("aria-pressed", String(!on));
@@ -358,6 +369,28 @@ export class Pane {
         }
       });
     }
+  }
+
+  /** Show the project map of this terminal's folder (Claude keeps running behind it). */
+  showMap(): void {
+    if (!this.map) {
+      this.map = new ProjectMap({
+        backend: this.host.backend,
+        openFile: (path) => this.host.openFile(this, path),
+        prompt: (text) => {
+          this.setChat(true);
+          this.chat.insertText(text);
+        },
+      });
+      this.body.insertBefore(this.map.el, this.tray);
+    }
+    this.autoTerminal = false;
+    this.el.classList.add("map-on");
+    this.chatButton.setAttribute("aria-pressed", "false");
+    this.termButton.setAttribute("aria-pressed", "false");
+    this.mapButton.setAttribute("aria-pressed", "true");
+    void this.map.open(this.cwd);
+    requestAnimationFrame(() => this.map?.focus());
   }
 
   /** Shortcuts pressed in the chat's prompt box. */
@@ -410,7 +443,8 @@ export class Pane {
   }
 
   focus(): void {
-    if (this.el.classList.contains("chat-on")) this.chat.focus();
+    if (this.el.classList.contains("map-on")) this.map?.focus();
+    else if (this.el.classList.contains("chat-on")) this.chat.focus();
     else this.view.term.focus();
   }
 
@@ -845,6 +879,7 @@ Thinking effort: ${effort}
     this.resumed = null;
     this.model.setCwd(picked);
     this.showCwd();
+    if (this.el.classList.contains("map-on")) void this.map?.open(picked);
     this.host.cwdChanged(this);
     await this.stop();
     void this.start();

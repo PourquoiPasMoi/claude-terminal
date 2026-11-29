@@ -7,6 +7,7 @@ mod files;
 mod git;
 mod hooks;
 mod netsync;
+mod projectmap;
 mod toolsync;
 mod live;
 mod notify;
@@ -101,6 +102,9 @@ pub fn run() {
             usage::project_usage,
             commands::list_commands,
             files::read_file,
+            projectmap::map_scan,
+            projectmap::map_load,
+            projectmap::map_save,
             files::reveal_file,
             files::save_image,
             files::save_text,

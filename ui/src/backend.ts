@@ -342,6 +342,35 @@ export interface Conversation {
   truncated: boolean;
 }
 
+/** One file on a project map. */
+export interface MapFile {
+  /** Relative to the project, with "/". */
+  path: string;
+  lang: string;
+  lines: number;
+  symbols: number;
+  /** The file's leading comment, short. */
+  doc: string;
+}
+
+/** One file using another: imports, calls, ipc (front end to a Rust command)... */
+export interface MapEdge {
+  from: string;
+  to: string;
+  kind: string;
+  weight: number;
+}
+
+export interface MapScan {
+  /** "codegraph" when the links come from CodeGraph's index, "scan" from reading imports. */
+  source: string;
+  files: MapFile[];
+  edges: MapEdge[];
+  /** Why CodeGraph was not used. */
+  note: string;
+  at: number;
+}
+
 /**
  * Everything the UI needs from the outside world. The real one talks to the
  * Rust side; the demo one fakes sessions so the skin can be previewed in a
@@ -392,6 +421,11 @@ export interface Backend {
   contextInfo(cwd: string): Promise<ContextInfo>;
   /** Conversations in these project folders that mention `query`. */
   searchSessions(cwds: string[], query: string): Promise<SearchHit[]>;
+  /** Files and links of a project. `index` builds or syncs CodeGraph's index first when it is installed. */
+  mapScan(root: string, index: boolean): Promise<MapScan>;
+  /** The saved map of a project (JSON), null when it was never built. */
+  mapLoad(root: string): Promise<string | null>;
+  mapSave(root: string, data: string): Promise<void>;
   gitStatus(cwd: string): Promise<GitStatus>;
   gitDiff(root: string, path: string, untracked: boolean): Promise<string>;
   gitCommit(root: string, message: string, paths: string[]): Promise<string>;

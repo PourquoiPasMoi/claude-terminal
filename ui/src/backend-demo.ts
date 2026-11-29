@@ -1,4 +1,5 @@
-import type { Backend, HookEvent, SpawnOptions, ToolReport } from "./backend";
+import type { Backend, HookEvent, MapScan, SpawnOptions, ToolReport } from "./backend";
+import { demoMap } from "./mapdemo";
 
 const demoTools: ToolReport = {
   computer: "MacBook Air",
@@ -347,6 +348,18 @@ export function createBackend(): Backend {
           const at = snippet.toLowerCase().indexOf(q);
           return { cwd: root, session, snippet, start: Math.max(0, at), end: at < 0 ? 0 : at + q.length, matches: 1 };
         });
+    },
+    async mapScan(_root, index) {
+      await new Promise((r) => setTimeout(r, index ? 900 : 300));
+      const extra = localStorage.getItem("demoMapBuilt") === "1";
+      localStorage.setItem("demoMapBuilt", "1");
+      return demoMap(extra) as MapScan;
+    },
+    async mapLoad(r) {
+      return localStorage.getItem(`demoMap:${r}`);
+    },
+    async mapSave(r, data) {
+      localStorage.setItem(`demoMap:${r}`, data);
     },
     async gitStatus() {
       return {

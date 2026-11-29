@@ -1,6 +1,6 @@
 [package]
 name = "claude-terminal"
-version = "0.31.0"
+version = "0.32.0"
 edition = "2021"
 description = "Claude Terminal - a themed terminal for the Claude CLI"
 publish = false
@@ -25,6 +25,7 @@ rfd = "0.15"
 tauri-plugin-updater = "2"
 tauri-plugin-single-instance = "2"
 reqwest = { version = "0.13", features = ["json"] }
+rusqlite = { version = "=0.32.1", features = ["bundled"] }
 
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.62", features = ["Foundation", "Data_Xml_Dom", "UI_Notifications"] }
