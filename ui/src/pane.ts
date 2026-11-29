@@ -120,6 +120,7 @@ export class Pane {
   /** Claude's latest reply text, spoken once it stops working. */
   private lastReply = "";
   private quietTicks = 0;
+  private lastLog: LogEntry | undefined;
   private typingNow = false;
   private remoteButton!: HTMLButtonElement;
   private dangerBadge!: HTMLElement;
@@ -378,9 +379,27 @@ export class Pane {
 
   /** What the orb shows, and speaking the reply once Claude has finished. */
   private voiceTick(): void {
+    const a = this.model.activity;
     const state: OrbState =
-      this.model.activity === "offline" ? "offline" : this.model.working ? "thinking" : this.typingNow ? "listening" : "idle";
+      a === "offline"
+        ? "offline"
+        : a === "waiting"
+          ? "waiting"
+          : this.model.working
+            ? a === "writing"
+              ? "writing"
+              : a === "thinking"
+                ? "thinking"
+                : "tool"
+            : this.typingNow
+              ? "listening"
+              : "idle";
     this.orb.setState(state);
+    const top = this.model.log[0];
+    if (top !== this.lastLog) {
+      this.lastLog = top;
+      if (top?.label === "FAILED") this.orb.glitch();
+    }
     if (!this.lastReply) return;
     if (this.model.working) {
       this.quietTicks = 0;

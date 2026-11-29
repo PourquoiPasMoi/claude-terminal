@@ -40,7 +40,7 @@
 }
 .orb-name.on {
   color: var(--bright);
-  text-shadow: 0 0 10px rgba(150, 170, 255, 0.7);
+  text-shadow: 0 0 10px rgba(var(--fg-rgb), 0.7);
 }
 .orb-caption {
   width: min(640px, calc(100% - 48px));
