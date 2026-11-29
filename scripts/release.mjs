@@ -185,14 +185,23 @@ console.log(`\n  Files ready in ${out}`);
 
 if (!publish) process.exit(0);
 
-const create = spawnSync(
-  "gh",
-  [
-    "release", "create", `v${version}`,
-    path.join(out, setupName), path.join(out, "ClaudeTerminal.exe"), ...macFiles, path.join(out, "latest.json"),
-    "--repo", REPO, "--title", `Claude Terminal ${version}`, "--notes-file", notesFile, "--latest",
-  ],
+// Create a draft, upload each file (retrying, since big uploads can time out),
+// then publish. latest.json goes last, so the updater never sees a half release.
+const create = gh(
+  ["release", "create", `v${version}`, "--repo", REPO, "--title", `Claude Terminal ${version}`, "--notes-file", notesFile, "--target", "main", "--draft"],
   { stdio: "inherit" },
 );
 if (create.status !== 0) fail("gh release create failed");
+const files = [path.join(out, setupName), path.join(out, "ClaudeTerminal.exe"), ...macFiles, path.join(out, "latest.json")];
+for (const file of files) {
+  let ok = false;
+  for (let attempt = 1; attempt <= 4 && !ok; attempt++) {
+    ok = gh(["release", "upload", `v${version}`, file, "--repo", REPO, "--clobber"], { stdio: "ignore" }).status === 0;
+    if (!ok) console.log(`  upload of ${path.basename(file)} failed (attempt ${attempt}), retrying...`);
+  }
+  if (!ok) fail(`could not upload ${path.basename(file)}; the draft release v${version} is still on GitHub, rerun the upload or delete it`);
+  console.log(`  uploaded ${path.basename(file)}`);
+}
+const live = gh(["release", "edit", `v${version}`, "--repo", REPO, "--draft=false", "--latest"], { stdio: "inherit" });
+if (live.status !== 0) fail("could not publish the draft release");
 console.log(`\n  Released: https://github.com/${REPO}/releases/tag/v${version}\n`);
