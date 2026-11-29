@@ -184,6 +184,11 @@ export class Voice implements VoiceSource {
     return this.smooth;
   }
 
+  /** Saying something, or about to. */
+  busy(): boolean {
+    return this.running || this.isSpeaking || this.queue.length > 0;
+  }
+
   /** Read this aloud (when voice is on). Queued behind what is already being said. */
   say(markdown: string): void {
     if (!speechOn()) return;

@@ -124,7 +124,12 @@ export class Pane {
   /** The orb that stands in for the chat's list when the orb view is on. */
   private orb: OrbView;
   /** Claude's latest reply text, spoken once it stops working. */
-  private lastReply = "";
+  /** Reply text Claude wrote that has not been read aloud yet. */
+  private unspoken: string[] = [];
+  /** Voice view: when this turn's work started, when Lou last said something, when she last asked for an answer. */
+  private workSince = 0;
+  private heardAt = 0;
+  private askedAt = 0;
   private lastLog: LogEntry | undefined;
   private typingNow = false;
   /** This pane is the one listening to the microphone. */
@@ -279,7 +284,7 @@ export class Pane {
     this.chat = new ChatView({
       reply: (text, recent) => {
         if (!recent) return;
-        this.lastReply = text;
+        this.unspoken.push(text);
         this.orb.setCaption(caption(text));
       },
       typing: (on) => (this.typingNow = on),
@@ -453,12 +458,66 @@ export class Pane {
       this.lastLog = top;
       if (top?.label === "FAILED") this.orb.glitch();
     }
-    if (!this.lastReply) return;
-    // Spoken once Claude has finished its turn (its last text is the answer).
-    if (this.model.working) return;
-    const text = this.lastReply;
-    this.lastReply = "";
-    voice()?.say(text);
+    this.voiceUpdates();
+  }
+
+  /**
+   * Out loud: every bit of text Claude writes is read as it arrives (its
+   * updates along the way, then the answer). In the voice view, when Claude
+   * works for a while without writing anything, Lou says what it is doing,
+   * and she says when it needs an answer on the screen. You may not be
+   * looking at the screen at all.
+   */
+  private voiceUpdates(): void {
+    const v = voice();
+    if (!v) return;
+    const now = Date.now();
+    for (const text of this.unspoken.splice(0)) {
+      v.say(text);
+      this.heardAt = now;
+    }
+    if (!orbView()) return;
+    if (v.busy()) this.heardAt = now;
+
+    if (this.model.activity === "waiting") {
+      if (now - this.askedAt > 120_000) {
+        v.say("Claude needs your answer on the screen before it can go on.");
+        this.askedAt = this.heardAt = now;
+      }
+      return;
+    }
+    this.askedAt = 0;
+    if (!this.model.working) {
+      this.workSince = 0;
+      return;
+    }
+    if (!this.workSince) this.workSince = now;
+    // The first word after 25 quiet seconds, then one every 50.
+    const quiet = now - Math.max(this.heardAt, this.workSince);
+    const firstYet = this.heardAt > this.workSince;
+    if (quiet < (firstYet ? 50_000 : 25_000)) return;
+    v.say(this.statusLine(now));
+    this.heardAt = now;
+  }
+
+  /** "Still working, 3 minutes in. Editing pane.ts." */
+  private statusLine(now: number): string {
+    const minutes = Math.floor((now - this.workSince) / 60_000);
+    const time = minutes >= 1 ? `, ${minutes} minute${minutes === 1 ? "" : "s"} in` : "";
+    const name = (this.model.log[0]?.detail ?? "").split(/[\\/]/).pop()?.trim().slice(0, 40) ?? "";
+    const on = name && !/\s/.test(name) ? ` ${name}` : " a file";
+    const doing: Record<string, string> = {
+      read: `Reading${on}.`,
+      edit: `Editing${on}.`,
+      run: "Running a command.",
+      search: "Searching the code.",
+      web: "Looking something up online.",
+      agent: "A helper agent is working on part of it.",
+      tool: "Using a tool.",
+      writing: "Writing the answer.",
+    };
+    const extra = this.model.background.size ? " A background task is running too." : "";
+    return `Still working${time}. ${doing[this.model.activity] ?? "Thinking it through."}${extra}`;
   }
 
   /** Show the chat view (Claude's terminal keeps running hidden behind it) or the terminal. */
@@ -566,7 +625,7 @@ export class Pane {
     if (!this.running) return false;
     // Talking over Claude: it stops speaking and forgets the reply it was about to say.
     voice()?.stop();
-    this.lastReply = "";
+    this.unspoken = [];
     if (/^\/\S+( [^\n]*)?$/.test(text)) return this.command(text);
     const id = this.sessionId;
     this.host.backend.write(id, `\x1b[200~${text}\x1b[201~`);
