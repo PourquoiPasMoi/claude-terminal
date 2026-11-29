@@ -3,6 +3,7 @@ import { matchKey, type RemoteProject } from "./network";
 import { mascot } from "./mascot";
 import { showMenu } from "./menu";
 import type { Pane } from "./pane";
+import { confirmBox } from "./confirm";
 
 export interface SidebarHost {
   backend: Backend;
@@ -458,7 +459,7 @@ export class Sidebar {
     add.addEventListener("click", () => this.host.newSession(path));
     const remove = button("proj-btn proj-del", "Remove from this list (nothing is deleted)");
     remove.textContent = "×";
-    remove.addEventListener("click", () => this.removeProject(key));
+    remove.addEventListener("click", () => void this.removeProject(key));
     row.append(toggle, add, remove);
     row.addEventListener("contextmenu", (event) =>
       showMenu(event, [
@@ -473,7 +474,7 @@ export class Sidebar {
         { label: "Open in terminal", action: () => void this.host.backend.openTerminal(path).catch(() => {}) },
         { label: "Copy path", action: () => void navigator.clipboard.writeText(path).catch(() => {}) },
         "-",
-        { label: "Remove from list", action: () => this.removeProject(key) },
+        { label: "Remove from list…", action: () => void this.removeProject(key) },
       ]),
     );
     item.append(row);
@@ -728,7 +729,16 @@ export class Sidebar {
     return any ? { cost, active } : null;
   }
 
-  private removeProject(key: string): void {
+  /** Ask first, then take a project off the list (its folder and conversations stay). */
+  private async removeProject(key: string): Promise<void> {
+    const path = this.projects.find((p) => keyOf(p) === key) ?? key;
+    const name = path.replace(/[\\/]+$/, "").split(/[\\/]/).pop() || path;
+    const yes = await confirmBox({
+      title: `REMOVE ${name.toUpperCase()} FROM THE LIST?`,
+      text: `Nothing is deleted: the folder, its files and its conversations stay where they are. To bring it back later, press FIND at the top of this panel, or + PROJECT and pick ${path}.`,
+      action: "REMOVE",
+    });
+    if (!yes) return;
     this.projects = this.projects.filter((p) => keyOf(p) !== key);
     this.hidden.add(key);
     this.open.delete(key);
