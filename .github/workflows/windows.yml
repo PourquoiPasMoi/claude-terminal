@@ -1,0 +1,46 @@
+name: Windows build
+
+# Builds the Windows installer for a release made from a Mac. The release
+# script starts it, waits for it, downloads the files and signs the installer
+# with the updater key, which stays offline.
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - run: npm ci
+
+      # The installer is signed later, offline, so update signatures are left out here.
+      - name: Build
+        shell: bash
+        run: npx tauri build --bundles nsis --config '{"bundle":{"createUpdaterArtifacts":false}}'
+
+      - name: Collect the files
+        shell: bash
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          mkdir -p out
+          cp "src-tauri/target/release/bundle/nsis/Claude Terminal_${VERSION}_x64-setup.exe" "out/ClaudeTerminal_${VERSION}_x64-setup.exe"
+          cp src-tauri/target/release/ClaudeTerminal.exe out/ClaudeTerminal.exe
+          ls -la out
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: out/*
+          retention-days: 7
