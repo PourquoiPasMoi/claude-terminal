@@ -355,8 +355,19 @@ export interface Backend {
   netsyncStart(name: string, code: string): Promise<number>;
   netsyncStop(): Promise<void>;
   netsyncPeers(): Promise<Peer[]>;
-  /** One sync round with every paired computer. */
-  netsyncPull(): Promise<SyncReport>;
+  /** One sync round with every paired computer (also for these listed project folders). */
+  netsyncPull(folders: string[]): Promise<SyncReport>;
+  /** Files and bytes in a project's folder on another computer. */
+  netsyncTree(id: string, project: string, git: boolean): Promise<{ files: number; bytes: number }>;
+  /** Copy a project's folder from another computer into `target` (missing or newer files). */
+  netsyncGetProject(
+    id: string,
+    project: string,
+    target: string,
+    git: boolean,
+  ): Promise<{ copied: number; skipped: number; bytes: number; errors: string[] }>;
+  /** Progress of a project copy; returns a function that stops listening. */
+  onNetProgress(listener: (p: { done: number; total: number; bytes: number }) => void): () => void;
   netsyncRemoteIndex(id: string): Promise<RemoteIndex>;
   /** Copy a conversation from another computer into a temp file; returns its path. */
   netsyncFetch(id: string, dir: string, session: string): Promise<string>;

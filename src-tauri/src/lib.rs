@@ -138,6 +138,8 @@ pub fn run() {
             netsync::netsync_pull,
             netsync::netsync_remote_index,
             netsync::netsync_fetch,
+            netsync::netsync_tree,
+            netsync::netsync_get_project,
             storage::storage_info,
             storage::storage_move,
         ])

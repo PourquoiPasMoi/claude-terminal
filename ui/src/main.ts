@@ -9,7 +9,8 @@ import { Hud } from "./hud";
 import { Layouts } from "./layouts";
 import { inUse, launchLatest, power } from "./launch";
 import { showMenu } from "./menu";
-import { Network } from "./network";
+import { Network, type RemoteProject } from "./network";
+import type { SessionInfo } from "./backend";
 import { Notifier } from "./notify";
 import { Palette } from "./palette";
 import type { Pane } from "./pane";
@@ -286,8 +287,14 @@ async function main(): Promise<void> {
     },
   );
 
+  let remoteProjects: () => RemoteProject[] = () => [];
+  let getRemote: (project: RemoteProject, local: string | null) => void = () => {};
+  let previewRemote: (project: RemoteProject, session: SessionInfo) => void = () => {};
   const sidebar = new Sidebar(el("side"), {
     backend,
+    remote: () => remoteProjects(),
+    getRemote: (project, local) => getRemote(project, local),
+    previewRemote: (project, session) => previewRemote(project, session),
     panes: () => workspace.panes,
     active: () => workspace.active,
     focus: (pane) => {
@@ -346,20 +353,29 @@ async function main(): Promise<void> {
   });
   el("side").append(layouts.el);
 
-  // Network sync: the other computers' sessions, and live sync of shared projects.
+  // Network sync: shared projects stay in step; the other computers'
+  // projects show in the sessions panel and come over when asked.
   const network = new Network({
     backend,
     folders: () => sidebar.folders,
-    preview: (session, cwd) => {
-      // A project this computer has too: its conversations are synced, so RESUME works here.
-      const local = sidebar.folders.some((f) => f.replace(/\\/g, "/").toLowerCase() === cwd.replace(/\\/g, "/").toLowerCase());
-      void viewer.openConversation(session, cwd, () => {
-        if (local) workspace.openSession(cwd, session.id);
-      });
+    addProject: (path) => sidebar.addPath(path),
+    synced: () => {
+      sidebar.reload();
+      sidebar.render();
     },
-    synced: () => sidebar.reload(),
+    startWith: (cwd, prompt) => {
+      viewer.close();
+      workspace.openSession(cwd).sendWhenReady(prompt);
+    },
   });
-  el("side").insertBefore(network.el, layouts.el);
+  remoteProjects = () => network.projects();
+  getRemote = (project, local) => void network.getProject(project, local);
+  previewRemote = (project, session) => {
+    void network
+      .fetch(project, session)
+      .then((s) => viewer.openConversation(s, project.cwd, () => void network.getProject(project, null)))
+      .catch((err) => console.error("remote session", err));
+  };
   settings.attachNetwork(network);
 
   // How strong the falling-glyph background is (Settings > Appearance).

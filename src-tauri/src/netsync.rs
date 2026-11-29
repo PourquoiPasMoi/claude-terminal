@@ -137,7 +137,15 @@ fn project_cwd(dir: &Path) -> Option<String> {
 }
 
 fn folder_name(cwd: &str) -> String {
-    cwd.trim_end_matches(['\\', '/']).rsplit(['\\', '/']).next().unwrap_or(cwd).to_lowercase()
+    // "Claude Terminal" on one computer is "claude-terminal" on another.
+    cwd.trim_end_matches(['\\', '/'])
+        .rsplit(['\\', '/'])
+        .next()
+        .unwrap_or(cwd)
+        .chars()
+        .filter(|c| c.is_alphanumeric())
+        .flat_map(char::to_lowercase)
+        .collect()
 }
 
 fn walk(dir: &Path, base: &Path, out: &mut Vec<(String, u64, u64)>) {
@@ -299,7 +307,96 @@ fn serve(mut stream: TcpStream, app: &AppHandle, code: &str, name: &str) -> io::
         }
         return respond(&mut stream, "200 OK", "application/octet-stream", &bytes);
     }
+    if path.starts_with("/tree") || path.starts_with("/raw") {
+        let q = query(&path);
+        let project = q.get("project").cloned().unwrap_or_default();
+        // Only the folders of projects this computer has conversations for.
+        if project.is_empty() || !known_projects().iter().any(|p| same_path(p, &project)) {
+            return respond(&mut stream, "403 Forbidden", "text/plain", b"not a project here");
+        }
+        let base = PathBuf::from(&project);
+        if path.starts_with("/tree") {
+            let git = q.get("git").map(|v| v == "1").unwrap_or(false);
+            let mut files = Vec::new();
+            tree(&base, &base, git, &mut files);
+            let body = serde_json::to_vec(&json!({
+                "files": files.iter().map(|(p, s, m)| json!({ "path": p, "size": s, "modified": m })).collect::<Vec<_>>(),
+            }))
+            .unwrap_or_default();
+            return respond(&mut stream, "200 OK", "application/json", &body);
+        }
+        let rel = q.get("path").cloned().unwrap_or_default();
+        if !rel.split('/').all(safe) {
+            return respond(&mut stream, "400 Bad Request", "text/plain", b"bad path");
+        }
+        let file = base.join(&rel);
+        let Ok(mut f) = File::open(&file) else {
+            return respond(&mut stream, "404 Not Found", "text/plain", b"");
+        };
+        let len = f.metadata().map(|m| m.len()).unwrap_or(0);
+        stream.write_all(
+            format!("HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: {len}\r\nConnection: close\r\n\r\n").as_bytes(),
+        )?;
+        io::copy(&mut f, &mut stream)?;
+        return stream.flush();
+    }
     respond(&mut stream, "404 Not Found", "text/plain", b"")
+}
+
+/// Folders that are rebuilt on each computer (packages, build output,
+/// caches): never copied between machines.
+const SKIP_DIRS: &[&str] = &[
+    "node_modules", "target", "target-build", "dist", "build", "out", ".next", ".nuxt", ".svelte-kit", ".turbo",
+    ".venv", "venv", "env", "__pycache__", ".pytest_cache", ".mypy_cache", ".gradle", ".idea", ".vs", ".cache",
+    "coverage", ".codegraph", ".parcel-cache", "Pods", "DerivedData",
+];
+const SKIP_FILES: &[&str] = &[".DS_Store", "Thumbs.db", "desktop.ini"];
+
+fn tree(dir: &Path, base: &Path, git: bool, out: &mut Vec<(String, u64, u64)>) {
+    if out.len() > 100_000 {
+        return;
+    }
+    let Ok(entries) = fs::read_dir(dir) else { return };
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let Ok(meta) = entry.metadata() else { continue };
+        let path = entry.path();
+        if meta.is_dir() {
+            if SKIP_DIRS.contains(&name.as_str()) || (name == ".git" && !git) {
+                continue;
+            }
+            tree(&path, base, git, out);
+        } else if meta.is_file() {
+            if SKIP_FILES.contains(&name.as_str()) || name.ends_with(".lock") && path.components().any(|c| c.as_os_str() == ".git") {
+                continue;
+            }
+            let rel = path.strip_prefix(base).unwrap_or(&path).to_string_lossy().replace('\\', "/");
+            let modified = meta
+                .modified()
+                .ok()
+                .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+                .map(|d| d.as_millis() as u64)
+                .unwrap_or(0);
+            out.push((rel, meta.len(), modified));
+        }
+    }
+}
+
+fn same_path(a: &str, b: &str) -> bool {
+    let norm = |p: &str| p.replace('\\', "/").trim_end_matches('/').to_lowercase();
+    norm(a) == norm(b)
+}
+
+/// Project folders this computer has conversations for.
+fn known_projects() -> Vec<String> {
+    let Some(root) = projects_root() else { return Vec::new() };
+    fs::read_dir(&root)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|e| e.path().is_dir())
+        .filter_map(|e| project_cwd(&e.path()))
+        .collect()
 }
 
 /// Turn network sync on (or update its name and code). Returns the server port.
@@ -316,7 +413,19 @@ pub fn netsync_start(app: AppHandle, state: State<'_, NetSync>, name: String, co
     }
     let listener = TcpListener::bind("0.0.0.0:0").map_err(|e| format!("Cannot open the sync server: {e}"))?;
     let port = listener.local_addr().map_err(|e| e.to_string())?.port();
-    let beacon = UdpSocket::bind(("0.0.0.0", BEACON_PORT)).or_else(|_| UdpSocket::bind("0.0.0.0:0")).map_err(|e| e.to_string())?;
+    let mut beacon = None;
+    for _ in 0..40 {
+        match UdpSocket::bind(("0.0.0.0", BEACON_PORT)) {
+            Ok(sock) => {
+                beacon = Some(sock);
+                break;
+            }
+            Err(_) => thread::sleep(Duration::from_millis(150)),
+        }
+    }
+    let beacon = beacon.ok_or_else(|| {
+        format!("Port {BEACON_PORT} (used to find the other computers) is busy. Restart Claude Terminal and try again.")
+    })?;
     beacon.set_broadcast(true).map_err(|e| e.to_string())?;
     beacon.set_read_timeout(Some(Duration::from_millis(500))).ok();
     let running = Arc::new(AtomicBool::new(true));
@@ -493,7 +602,7 @@ pub struct SyncReport {
 /// One sync round: pull new and grown conversations, for the projects this
 /// computer also has, from every paired computer.
 #[tauri::command]
-pub async fn netsync_pull(app: AppHandle, state: State<'_, NetSync>) -> Result<SyncReport, String> {
+pub async fn netsync_pull(app: AppHandle, state: State<'_, NetSync>, folders: Option<Vec<String>>) -> Result<SyncReport, String> {
     let (peers, code, name) = {
         let inner = state.0.lock().map_err(|_| "busy")?;
         if inner.running.is_none() {
@@ -509,6 +618,10 @@ pub async fn netsync_pull(app: AppHandle, state: State<'_, NetSync>) -> Result<S
         if let (Some(folder), Some(dir)) = (p["folder"].as_str(), p["dir"].as_str()) {
             local.entry(folder.to_string()).or_insert_with(|| dir.to_string());
         }
+    }
+    for path in folders.unwrap_or_default() {
+        let encoded: String = path.trim_end_matches(['\\', '/']).chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect();
+        local.entry(folder_name(&path)).or_insert(encoded);
     }
     let client = reqwest::Client::new();
     let mut report = SyncReport::default();
@@ -587,4 +700,105 @@ pub async fn netsync_fetch(state: State<'_, NetSync>, id: String, dir: String, s
     let file = out.join(format!("{session}.jsonl"));
     fs::write(&file, &bytes).map_err(|e| e.to_string())?;
     Ok(file.to_string_lossy().into_owned())
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TreeInfo {
+    files: usize,
+    bytes: u64,
+}
+
+async fn remote_tree(client: &reqwest::Client, peer: &Peer, code: &str, project: &str, git: bool) -> Result<Vec<Value>, String> {
+    let path = format!("/tree?project={}&git={}", enc(project), if git { 1 } else { 0 });
+    let v: Value = get(client, peer, code, &path).await?.json().await.map_err(|e| e.to_string())?;
+    Ok(v["files"].as_array().cloned().unwrap_or_default())
+}
+
+/// How many files and bytes a project's folder holds on another computer.
+#[tauri::command]
+pub async fn netsync_tree(state: State<'_, NetSync>, id: String, project: String, git: bool) -> Result<TreeInfo, String> {
+    let (peer, code) = peer_and_code(&state, &id)?;
+    let files = remote_tree(&reqwest::Client::new(), &peer, &code, &project, git).await?;
+    Ok(TreeInfo { files: files.len(), bytes: files.iter().filter_map(|f| f["size"].as_u64()).sum() })
+}
+
+#[derive(Serialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct CopyReport {
+    copied: usize,
+    skipped: usize,
+    bytes: u64,
+    errors: Vec<String>,
+}
+
+/// Copy a project's folder from another computer into `target`: files that
+/// are missing here or newer there. Nothing here is deleted. Progress goes
+/// out as "netsync-progress" events.
+#[tauri::command]
+pub async fn netsync_get_project(
+    app: AppHandle,
+    state: State<'_, NetSync>,
+    id: String,
+    project: String,
+    target: String,
+    git: bool,
+) -> Result<CopyReport, String> {
+    use tauri::Emitter;
+    let (peer, code) = peer_and_code(&state, &id)?;
+    let client = reqwest::Client::new();
+    let files = remote_tree(&client, &peer, &code, &project, git).await?;
+    let base = PathBuf::from(&target);
+    fs::create_dir_all(&base).map_err(|e| format!("Cannot create {}: {e}", base.display()))?;
+    let total = files.len();
+    let mut report = CopyReport::default();
+    for (i, file) in files.iter().enumerate() {
+        let (Some(rel), Some(size), Some(modified)) = (file["path"].as_str(), file["size"].as_u64(), file["modified"].as_u64()) else {
+            continue;
+        };
+        if !rel.split('/').all(safe) {
+            continue;
+        }
+        let dest = base.join(rel);
+        let newer = match fs::metadata(&dest) {
+            Ok(meta) => {
+                let mine = meta.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map(|d| d.as_millis() as u64).unwrap_or(0);
+                // A second of slack: file systems store times differently.
+                meta.len() != size && modified > mine || modified > mine + 2000
+            }
+            Err(_) => true,
+        };
+        if !newer {
+            report.skipped += 1;
+        } else {
+            let path = format!("/raw?project={}&path={}", enc(&project), enc(rel));
+            match get(&client, &peer, &code, &path).await {
+                Ok(res) => match res.bytes().await {
+                    Ok(bytes) => {
+                        if let Some(dir) = dest.parent() {
+                            let _ = fs::create_dir_all(dir);
+                        }
+                        let tmp = dest.with_extension("ct-download");
+                        let done = fs::write(&tmp, &bytes).and_then(|_| fs::rename(&tmp, &dest)).and_then(|_| {
+                            let when = UNIX_EPOCH + Duration::from_millis(modified);
+                            File::options().write(true).open(&dest)?.set_modified(when)
+                        });
+                        match done {
+                            Ok(()) => {
+                                report.copied += 1;
+                                report.bytes += bytes.len() as u64;
+                            }
+                            Err(e) => report.errors.push(format!("{rel}: {e}")),
+                        }
+                    }
+                    Err(e) => report.errors.push(format!("{rel}: {e}")),
+                },
+                Err(e) => report.errors.push(format!("{rel}: {e}")),
+            }
+        }
+        if i % 10 == 0 || i + 1 == total {
+            let _ = app.emit("netsync-progress", json!({ "done": i + 1, "total": total, "bytes": report.bytes }));
+        }
+    }
+    Ok(report)
 }

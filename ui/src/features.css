@@ -1175,3 +1175,33 @@ input.switch.danger:checked::after {
 .net-row.other b {
   color: var(--dim);
 }
+
+/* Projects another computer has (network sync). */
+.project.remote .proj-name b {
+  color: var(--dim);
+}
+.remote-tag {
+  flex: none;
+  margin-left: 6px;
+  padding: 0 4px;
+  font-style: normal;
+  font-size: 9px;
+  letter-spacing: 0.08em;
+  color: var(--bg);
+  background: var(--dim);
+}
+.proj-get {
+  width: auto;
+  padding: 0 7px;
+  font-size: 10px;
+  letter-spacing: 0.1em;
+  color: var(--fg);
+}
+.net-dialog p {
+  margin: 10px 0;
+}
+.net-dialog .set-check {
+  display: flex;
+  gap: 8px;
+  margin: 6px 0;
+}

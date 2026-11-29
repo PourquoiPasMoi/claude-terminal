@@ -461,6 +461,19 @@ export class Pane {
     }
   }
 
+  /** Send a prompt as soon as Claude has started (a few seconds after launch). */
+  sendWhenReady(text: string): void {
+    const began = Date.now();
+    const tick = () => {
+      if (this.running && Date.now() - began > 4000) {
+        this.say(text);
+        return;
+      }
+      if (Date.now() - began < 60_000) window.setTimeout(tick, 500);
+    };
+    window.setTimeout(tick, 500);
+  }
+
   /** Type a slash command (or any line) into Claude's prompt and send it. */
   command(text: string): boolean {
     if (!this.running) return false;

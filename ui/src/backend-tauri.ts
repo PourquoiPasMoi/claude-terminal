@@ -220,8 +220,28 @@ export function createBackend(): Backend {
     netsyncPeers() {
       return invoke<Peer[]>("netsync_peers");
     },
-    netsyncPull() {
-      return invoke<SyncReport>("netsync_pull");
+    netsyncPull(folders) {
+      return invoke<SyncReport>("netsync_pull", { folders });
+    },
+    netsyncTree(id, project, git) {
+      return invoke<{ files: number; bytes: number }>("netsync_tree", { id, project, git });
+    },
+    netsyncGetProject(id, project, target, git) {
+      return invoke<{ copied: number; skipped: number; bytes: number; errors: string[] }>("netsync_get_project", { id, project, target, git });
+    },
+    onNetProgress(listener) {
+      let stop = () => {};
+      let stopped = false;
+      listen<{ done: number; total: number; bytes: number }>("netsync-progress", (e) => listener(e.payload))
+        .then((un) => {
+          if (stopped) un();
+          else stop = un;
+        })
+        .catch(report("listen progress"));
+      return () => {
+        stopped = true;
+        stop();
+      };
     },
     netsyncRemoteIndex(id) {
       return invoke<RemoteIndex>("netsync_remote_index", { id });

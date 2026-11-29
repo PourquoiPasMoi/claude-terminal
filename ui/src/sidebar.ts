@@ -1,10 +1,17 @@
 import type { Backend, ProjectStat, SearchHit, SessionInfo, SessionStat } from "./backend";
+import { matchKey, type RemoteProject } from "./network";
 import { mascot } from "./mascot";
 import { showMenu } from "./menu";
 import type { Pane } from "./pane";
 
 export interface SidebarHost {
   backend: Backend;
+  /** Projects the other computers on the network have (network sync). */
+  remote(): RemoteProject[];
+  /** Copy a project from another computer (new, or newer files into `local`). */
+  getRemote(project: RemoteProject, local: string | null): void;
+  /** Read a conversation that is on another computer. */
+  previewRemote(project: RemoteProject, session: SessionInfo): void;
   panes(): Pane[];
   active(): Pane;
   focus(pane: Pane): void;
@@ -361,6 +368,10 @@ export class Sidebar {
           { label: "Dashboard", action: () => this.host.dashboard(path) },
           { label: isOpen ? "Collapse" : "Expand", action: () => this.toggle(key) },
           { label: "Show in Explorer", action: () => void this.host.backend.revealFile(path) },
+          ...this.host
+            .remote()
+            .filter((r) => r.folder === matchKey(path))
+            .map((r) => ({ label: `Get newer files from ${r.peer.name}…`, action: () => this.host.getRemote(r, path) })),
           { label: "Open in terminal", action: () => void this.host.backend.openTerminal(path).catch(() => {}) },
           { label: "Copy path", action: () => void navigator.clipboard.writeText(path).catch(() => {}) },
           "-",
@@ -473,6 +484,17 @@ export class Sidebar {
       items.push(item);
     }
 
+    // Projects only another computer has: listed like the others, marked
+    // with that computer's name. Their folder comes over when asked.
+    const mine = new Set(this.projects.map((p) => matchKey(p)));
+    const listed = new Set<string>();
+    for (const remote of this.host.remote()) {
+      const key = `${remote.peer.id}:${remote.folder}`;
+      if (mine.has(remote.folder) || listed.has(key) || !remote.sessions.length) continue;
+      listed.add(key);
+      items.push(this.remoteItem(remote));
+    }
+
     if (!items.length) {
       const empty = document.createElement("li");
       empty.className = "side-empty";
@@ -482,6 +504,68 @@ export class Sidebar {
     const scroll = this.list.scrollTop;
     this.list.replaceChildren(...items);
     this.list.scrollTop = scroll;
+  }
+
+  private remoteItem(remote: RemoteProject): HTMLElement {
+    const key = `remote:${remote.peer.id}:${remote.folder}`;
+    const isOpen = this.open.has(key);
+    const item = document.createElement("li");
+    item.className = `project remote${isOpen ? " open" : ""}`;
+    const row = document.createElement("div");
+    row.className = "proj-row";
+    const chevron = button("proj-chev", isOpen ? "Collapse" : "Expand");
+    chevron.textContent = isOpen ? "▾" : "▸";
+    const toggle = () => {
+      if (this.open.has(key)) this.open.delete(key);
+      else this.open.add(key);
+      this.render();
+    };
+    chevron.addEventListener("click", toggle);
+    const name = button("proj-name");
+    name.title = `${remote.cwd}\nOn ${remote.peer.name} (${remote.peer.os}), not on this computer yet.\nGET copies its folder and conversations here.`;
+    const b = document.createElement("b");
+    b.textContent = nameOf(remote.cwd);
+    const tag = document.createElement("em");
+    tag.className = "remote-tag";
+    tag.textContent = remote.peer.name;
+    name.append(b, tag);
+    name.addEventListener("click", toggle);
+    const get = button("proj-btn proj-get", `Copy this project from ${remote.peer.name}`);
+    get.textContent = "GET";
+    get.addEventListener("click", () => this.host.getRemote(remote, null));
+    row.append(chevron, name, get);
+    row.addEventListener("contextmenu", (event) =>
+      showMenu(event, [
+        { label: `Get this project from ${remote.peer.name}…`, action: () => this.host.getRemote(remote, null) },
+        { label: isOpen ? "Collapse" : "Expand", action: toggle },
+      ]),
+    );
+    item.append(row);
+    if (isOpen) {
+      const list = document.createElement("ol");
+      list.className = "sessions";
+      for (const session of [...remote.sessions].sort((a, z) => z.modified - a.modified).slice(0, 12)) {
+        const live = Date.now() - session.modified < 3 * 60_000;
+        const entry = this.entry(session.title, live ? "live" : ago(session.modified), live, false, this.host.previewing() === session.id);
+        const btn = entry.firstElementChild as HTMLElement;
+        btn.title = `${session.title}\nOn ${remote.peer.name}. Click to read it; GET the project to continue it here.`;
+        btn.addEventListener("click", () => this.host.previewRemote(remote, session));
+        list.append(entry);
+      }
+      item.append(list);
+    }
+    return item;
+  }
+
+  /** Add a project folder to the list (a project copied from another computer). */
+  addPath(path: string): void {
+    const key = keyOf(path);
+    if (!this.projects.some((p) => keyOf(p) === key)) this.projects.unshift(path);
+    this.hidden.delete(key);
+    this.open.add(key);
+    this.save();
+    this.refresh(key);
+    this.render();
   }
 
   private entry(
