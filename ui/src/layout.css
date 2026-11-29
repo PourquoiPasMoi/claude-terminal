@@ -112,8 +112,6 @@ body.multi .pane.active {
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
-  direction: rtl; /* keep the end of long paths visible */
-  text-align: left;
 }
 .pane-btn {
   flex: none;
@@ -952,12 +950,15 @@ body.side-on #side {
   color: var(--bg);
   background: var(--fg);
 }
-.proj-del {
-  visibility: hidden;
+/* The row's buttons show on hover (and stay for the project in use), so
+   the names get the room. */
+.proj-row .proj-btn:not(.proj-get) {
+  display: none;
 }
-.proj-row:hover .proj-del,
-.proj-del:focus-visible {
-  visibility: visible;
+.proj-row:hover .proj-btn,
+.proj-row:focus-within .proj-btn,
+.project.current .proj-row .proj-btn:not(.proj-del) {
+  display: block;
 }
 .sess {
   display: grid;
@@ -1672,9 +1673,13 @@ body.dragging-x .term-box {
 .pane-btn[aria-pressed="true"] {
   color: var(--fg);
 }
-@container (max-width: 640px) {
+/* Words only when the terminal is wide; icons (with tooltips) otherwise. */
+@container (max-width: 1000px) {
   .pane-btn span {
     display: none;
+  }
+  .pane-btn {
+    padding: 0 8px;
   }
 }
 

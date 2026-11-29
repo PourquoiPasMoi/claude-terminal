@@ -36,6 +36,9 @@ export interface SidebarHost {
 }
 
 const SHOWN = 8;
+/** Projects not used for this long fold away under OLDER. */
+const OLDER_AFTER = 21 * 24 * 3600_000;
+const OLDER = "group:older";
 
 /** Newest conversation of a project on another computer. */
 function latest(r: RemoteProject): number {
@@ -113,6 +116,8 @@ export class Sidebar {
   private hidden = new Set(readList("projectsHidden"));
   /** Cost and time of each conversation, by id. */
   private stats = new Map<string, SessionStat>();
+  /** When each project was last used (from Claude's records), by key. */
+  private lastUsed = new Map<string, number>();
   private open = new Set(readList("projectsOpen"));
   private expanded = new Set<string>();
   private sessions = new Map<string, SessionInfo[]>();
@@ -233,6 +238,7 @@ export class Sidebar {
   discover(found: ProjectStat[], all: boolean): number {
     this.stats.clear();
     for (const project of found) for (const s of project.sessions) this.stats.set(s.id, s);
+    this.lastUsed = new Map(found.map((p) => [keyOf(p.cwd), p.last < 1e12 ? p.last * 1000 : p.last]));
     let added = 0;
     for (const project of [...found].sort((a, b) => b.last - a.last)) {
       const key = keyOf(project.cwd);
@@ -329,170 +335,30 @@ export class Sidebar {
     const shown = this.host.previewing();
     const items: HTMLElement[] = [];
 
-    for (const path of this.projects) {
-      const key = keyOf(path);
-      const isOpen = this.open.has(key);
-      const sessions = this.sessions.get(key);
-      const here = panes.filter((p) => keyOf(p.cwd) === key);
-      const live = new Map<string, Pane>();
-      for (const pane of here) {
-        const id = pane.conversation;
-        if (pane.isRunning && id) live.set(id, pane);
-      }
-
-      const item = document.createElement("li");
-      const dashing = this.host.dashboardShown() === `dash:${key}`;
-      item.className = `project${isOpen ? " open" : ""}${here.some((p) => p === active) ? " current" : ""}${dashing ? " dash" : ""}`;
-
-      const row = document.createElement("div");
-      row.className = "proj-row";
-      // The arrow folds the list; the name opens the project's dashboard
-      // and unfolds its conversations.
-      const chevron = button("proj-chev", isOpen ? "Collapse" : "Expand");
-      chevron.textContent = isOpen ? "▾" : "▸";
-      chevron.addEventListener("click", () => this.toggle(key));
-      const toggle = button("proj-name");
-      toggle.title = `${path}\nClick for this project's dashboard`;
-      const name = document.createElement("b");
-      name.textContent = nameOf(path);
+    // Projects used lately first; the rest (old, temporary, the home
+    // folder) fold away under OLDER so the list stays short.
+    const recent: string[] = [];
+    const older: string[] = [];
+    for (const path of this.projects) (this.isOlder(path, panes) ? older : recent).push(path);
+    for (const path of recent) items.push(this.projectItem(path, panes, active, shown));
+    if (older.length) {
+      const folded = !this.open.has(OLDER);
+      const head = document.createElement("li");
+      head.className = "remote-head older-head";
+      const b = button("remote-head-btn", "Projects not used in the last few weeks, temporary folders and your home folder");
+      b.textContent = `${folded ? "▸" : "▾"} OLDER`;
       const count = document.createElement("small");
-      count.textContent = sessions ? String(sessions.length) : "";
-      toggle.append(name, count);
-      toggle.addEventListener("click", () => {
-        if (!this.open.has(key)) this.toggle(key);
-        this.host.dashboard(path);
+      count.textContent = String(older.length);
+      b.append(count);
+      b.addEventListener("click", () => {
+        if (this.open.has(OLDER)) this.open.delete(OLDER);
+        else this.open.add(OLDER);
+        this.save();
         this.render();
       });
-      row.append(chevron);
-      const stat = this.projectStat(key);
-      if (stat) toggle.title += `\n${money(stat.cost)} · ${duration(stat.active)} worked`;
-      const add = button("proj-btn", "New session in this project");
-      add.textContent = "+";
-      add.addEventListener("click", () => this.host.newSession(path));
-      const remove = button("proj-btn proj-del", "Remove from this list (nothing is deleted)");
-      remove.textContent = "×";
-      remove.addEventListener("click", () => this.removeProject(key));
-      row.append(toggle, add, remove);
-      row.addEventListener("contextmenu", (event) =>
-        showMenu(event, [
-          { label: "New session", action: () => this.host.newSession(path) },
-          { label: "Dashboard", action: () => this.host.dashboard(path) },
-          { label: isOpen ? "Collapse" : "Expand", action: () => this.toggle(key) },
-          { label: "Show in Explorer", action: () => void this.host.backend.revealFile(path) },
-          ...this.host
-            .remote()
-            .filter((r) => r.folder === matchKey(path))
-            .map((r) => ({ label: `Get newer files from ${r.peer.name}…`, action: () => this.host.getRemote(r, path) })),
-          { label: "Open in terminal", action: () => void this.host.backend.openTerminal(path).catch(() => {}) },
-          { label: "Copy path", action: () => void navigator.clipboard.writeText(path).catch(() => {}) },
-          "-",
-          { label: "Remove from list", action: () => this.removeProject(key) },
-        ]),
-      );
-      item.append(row);
-
-      if (isOpen) {
-        const list = document.createElement("ol");
-        list.className = "sessions";
-
-        // Terminals that have not said anything yet have no conversation file.
-        for (const pane of here) {
-          const id = pane.conversation;
-          if (!pane.isRunning || (id && sessions?.some((s) => s.id === id))) continue;
-          const entry = this.entry("New session", "live", true, pane === active, false, pane.model.working);
-          entry.firstElementChild!.addEventListener("click", () => this.host.focus(pane));
-          entry.addEventListener("contextmenu", (event) =>
-            showMenu(event, [{ label: "Go to terminal", action: () => this.host.focus(pane) }]),
-          );
-          list.append(entry);
-        }
-
-        const all = sessions ?? [];
-        const limit = this.expanded.has(key) ? all.length : SHOWN;
-        for (const session of all.slice(0, limit)) {
-          const pane = live.get(session.id);
-          const entry = this.entry(
-            session.title,
-            pane ? "live" : ago(session.modified),
-            Boolean(pane),
-            Boolean(pane && pane === active),
-            shown === session.id,
-            Boolean(pane?.model.working),
-            session.source === "desktop" ? "APP" : "",
-          );
-          const b = entry.firstElementChild as HTMLElement;
-          const stat = this.stats.get(session.id);
-          const recent = !pane && this.elsewhere.has(session.id);
-          b.title =
-            `${session.title}\n${session.prompts} prompt${session.prompts === 1 ? "" : "s"} - ` +
-            `${new Date(session.modified).toLocaleString()}\n` +
-            (session.source === "desktop" ? "Started in the Claude app\n" : "") +
-            (stat ? `${money(stat.cost)} · ${duration(stat.active)} worked\n` : "") +
-            (pane
-              ? "Running - click to go to its terminal"
-              : recent
-                ? "Still open in another window (a terminal or the Claude app). Click to read it."
-                : "Click to read, double-click to resume");
-          b.addEventListener("click", () => {
-            const running = live.get(session.id);
-            if (running) this.host.focus(running);
-            else this.host.preview(path, session);
-          });
-          b.addEventListener("dblclick", async () => {
-            if (live.has(session.id)) return;
-            // Still open elsewhere: show it, RESUME asks once more.
-            const open = await this.host.backend.openSessions().catch(() => [] as string[]);
-            if (open.includes(session.id)) this.host.preview(path, session);
-            else this.host.resume(path, session);
-          });
-          entry.addEventListener("contextmenu", (event) => {
-            const running = live.get(session.id);
-            showMenu(event, [
-              running
-                ? { label: "Go to terminal", action: () => this.host.focus(running) }
-                : { label: "Read", action: () => this.host.preview(path, session) },
-              {
-                label: "Resume in a terminal",
-                disabled: Boolean(running),
-                confirm: this.elsewhere.has(session.id)
-                  ? "Still open in another window. Click again to resume here"
-                  : undefined,
-                action: () => this.host.resume(path, session),
-              },
-              { label: "Export as Markdown", action: () => this.host.exportSession(path, session, "md") },
-              { label: "Export as web page", action: () => this.host.exportSession(path, session, "html") },
-              { label: "Copy session ID", action: () => void navigator.clipboard.writeText(session.id).catch(() => {}) },
-              "-",
-              {
-                label: running ? "Delete (close its terminal first)" : "Delete session",
-                danger: true,
-                disabled: Boolean(running),
-                confirm: "Click again to delete for good",
-                action: () => void this.deleteSession(key, path, session),
-              },
-            ]);
-          });
-          list.append(entry);
-        }
-
-        if (all.length > limit) {
-          const more = button("sess-more");
-          more.textContent = `show ${all.length - limit} more`;
-          more.addEventListener("click", () => {
-            this.expanded.add(key);
-            this.render();
-          });
-          const li = document.createElement("li");
-          li.append(more);
-          list.append(li);
-        } else if (!sessions) {
-          list.append(this.note("loading"));
-        } else if (!list.children.length) {
-          list.append(this.note("No conversations yet. Press + to start one."));
-        }
-        item.append(list);
-      }
-      items.push(item);
+      head.append(b);
+      items.push(head);
+      if (!folded) for (const path of older) items.push(this.projectItem(path, panes, active, shown));
     }
 
     // Projects only another computer has: listed like the others, marked
@@ -539,6 +405,181 @@ export class Sidebar {
     const scroll = this.list.scrollTop;
     this.list.replaceChildren(...items);
     this.list.scrollTop = scroll;
+  }
+
+  /** Not used for a while, a temporary folder, or the home folder (and no terminal open in it). */
+  private isOlder(path: string, panes: Pane[]): boolean {
+    const key = keyOf(path);
+    if (panes.some((p) => keyOf(p.cwd) === key) || this.open.has(key)) return false;
+    if (scratch(path) || /^(\/users\/[^/]+|[a-z]:\/users\/[^/]+|\/home\/[^/]+)$/.test(key)) return true;
+    const used = Math.max(this.lastUsed.get(key) ?? 0, ...(this.sessions.get(key) ?? []).map((s) => s.modified));
+    return used > 0 && Date.now() - used > OLDER_AFTER;
+  }
+
+  private projectItem(path: string, panes: Pane[], active: Pane | null, shown: string | null): HTMLElement {
+    const key = keyOf(path);
+    const isOpen = this.open.has(key);
+    const sessions = this.sessions.get(key);
+    const here = panes.filter((p) => keyOf(p.cwd) === key);
+    const live = new Map<string, Pane>();
+    for (const pane of here) {
+      const id = pane.conversation;
+      if (pane.isRunning && id) live.set(id, pane);
+    }
+
+    const item = document.createElement("li");
+    const dashing = this.host.dashboardShown() === `dash:${key}`;
+    item.className = `project${isOpen ? " open" : ""}${here.some((p) => p === active) ? " current" : ""}${dashing ? " dash" : ""}`;
+
+    const row = document.createElement("div");
+    row.className = "proj-row";
+    // The arrow folds the list; the name opens the project's dashboard
+    // and unfolds its conversations.
+    const chevron = button("proj-chev", isOpen ? "Collapse" : "Expand");
+    chevron.textContent = isOpen ? "▾" : "▸";
+    chevron.addEventListener("click", () => this.toggle(key));
+    const toggle = button("proj-name");
+    toggle.title = `${path}\nClick for this project's dashboard`;
+    const name = document.createElement("b");
+    name.textContent = nameOf(path);
+    const count = document.createElement("small");
+    count.textContent = sessions ? String(sessions.length) : "";
+    toggle.append(name, count);
+    toggle.addEventListener("click", () => {
+      if (!this.open.has(key)) this.toggle(key);
+      this.host.dashboard(path);
+      this.render();
+    });
+    row.append(chevron);
+    const stat = this.projectStat(key);
+    if (stat) toggle.title += `\n${money(stat.cost)} · ${duration(stat.active)} worked`;
+    const add = button("proj-btn", "New session in this project");
+    add.textContent = "+";
+    add.addEventListener("click", () => this.host.newSession(path));
+    const remove = button("proj-btn proj-del", "Remove from this list (nothing is deleted)");
+    remove.textContent = "×";
+    remove.addEventListener("click", () => this.removeProject(key));
+    row.append(toggle, add, remove);
+    row.addEventListener("contextmenu", (event) =>
+      showMenu(event, [
+        { label: "New session", action: () => this.host.newSession(path) },
+        { label: "Dashboard", action: () => this.host.dashboard(path) },
+        { label: isOpen ? "Collapse" : "Expand", action: () => this.toggle(key) },
+        { label: "Show in Explorer", action: () => void this.host.backend.revealFile(path) },
+        ...this.host
+          .remote()
+          .filter((r) => r.folder === matchKey(path))
+          .map((r) => ({ label: `Get newer files from ${r.peer.name}…`, action: () => this.host.getRemote(r, path) })),
+        { label: "Open in terminal", action: () => void this.host.backend.openTerminal(path).catch(() => {}) },
+        { label: "Copy path", action: () => void navigator.clipboard.writeText(path).catch(() => {}) },
+        "-",
+        { label: "Remove from list", action: () => this.removeProject(key) },
+      ]),
+    );
+    item.append(row);
+
+    if (isOpen) {
+      const list = document.createElement("ol");
+      list.className = "sessions";
+
+      // Terminals that have not said anything yet have no conversation file.
+      for (const pane of here) {
+        const id = pane.conversation;
+        if (!pane.isRunning || (id && sessions?.some((s) => s.id === id))) continue;
+        const entry = this.entry("New session", "live", true, pane === active, false, pane.model.working);
+        entry.firstElementChild!.addEventListener("click", () => this.host.focus(pane));
+        entry.addEventListener("contextmenu", (event) =>
+          showMenu(event, [{ label: "Go to terminal", action: () => this.host.focus(pane) }]),
+        );
+        list.append(entry);
+      }
+
+      const all = sessions ?? [];
+      const limit = this.expanded.has(key) ? all.length : SHOWN;
+      for (const session of all.slice(0, limit)) {
+        const pane = live.get(session.id);
+        const entry = this.entry(
+          session.title,
+          pane ? "live" : ago(session.modified),
+          Boolean(pane),
+          Boolean(pane && pane === active),
+          shown === session.id,
+          Boolean(pane?.model.working),
+          session.source === "desktop" ? "APP" : "",
+        );
+        const b = entry.firstElementChild as HTMLElement;
+        const stat = this.stats.get(session.id);
+        const recent = !pane && this.elsewhere.has(session.id);
+        b.title =
+          `${session.title}\n${session.prompts} prompt${session.prompts === 1 ? "" : "s"} - ` +
+          `${new Date(session.modified).toLocaleString()}\n` +
+          (session.source === "desktop" ? "Started in the Claude app\n" : "") +
+          (stat ? `${money(stat.cost)} · ${duration(stat.active)} worked\n` : "") +
+          (pane
+            ? "Running - click to go to its terminal"
+            : recent
+              ? "Still open in another window (a terminal or the Claude app). Click to read it."
+              : "Click to read, double-click to resume");
+        b.addEventListener("click", () => {
+          const running = live.get(session.id);
+          if (running) this.host.focus(running);
+          else this.host.preview(path, session);
+        });
+        b.addEventListener("dblclick", async () => {
+          if (live.has(session.id)) return;
+          // Still open elsewhere: show it, RESUME asks once more.
+          const open = await this.host.backend.openSessions().catch(() => [] as string[]);
+          if (open.includes(session.id)) this.host.preview(path, session);
+          else this.host.resume(path, session);
+        });
+        entry.addEventListener("contextmenu", (event) => {
+          const running = live.get(session.id);
+          showMenu(event, [
+            running
+              ? { label: "Go to terminal", action: () => this.host.focus(running) }
+              : { label: "Read", action: () => this.host.preview(path, session) },
+            {
+              label: "Resume in a terminal",
+              disabled: Boolean(running),
+              confirm: this.elsewhere.has(session.id)
+                ? "Still open in another window. Click again to resume here"
+                : undefined,
+              action: () => this.host.resume(path, session),
+            },
+            { label: "Export as Markdown", action: () => this.host.exportSession(path, session, "md") },
+            { label: "Export as web page", action: () => this.host.exportSession(path, session, "html") },
+            { label: "Copy session ID", action: () => void navigator.clipboard.writeText(session.id).catch(() => {}) },
+            "-",
+            {
+              label: running ? "Delete (close its terminal first)" : "Delete session",
+              danger: true,
+              disabled: Boolean(running),
+              confirm: "Click again to delete for good",
+              action: () => void this.deleteSession(key, path, session),
+            },
+          ]);
+        });
+        list.append(entry);
+      }
+
+      if (all.length > limit) {
+        const more = button("sess-more");
+        more.textContent = `show ${all.length - limit} more`;
+        more.addEventListener("click", () => {
+          this.expanded.add(key);
+          this.render();
+        });
+        const li = document.createElement("li");
+        li.append(more);
+        list.append(li);
+      } else if (!sessions) {
+        list.append(this.note("loading"));
+      } else if (!list.children.length) {
+        list.append(this.note("No conversations yet. Press + to start one."));
+      }
+      item.append(list);
+    }
+    return item;
   }
 
   private remoteItem(remote: RemoteProject): HTMLElement {

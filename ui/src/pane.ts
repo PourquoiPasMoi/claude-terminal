@@ -564,7 +564,8 @@ Thinking effort: ${effort}
   }
 
   private showCwd(): void {
-    this.cwdLabel.textContent = this.cwd;
+    // Only the folder's name: the full path is in the tooltip.
+    this.cwdLabel.textContent = this.cwd.replace(/[\\/]+$/, "").split(/[\\/]/).pop() || this.cwd;
     this.cwdLabel.parentElement!.title = `${this.cwd}\nClick to change the project folder`;
   }
 
