@@ -440,13 +440,30 @@ struct Generation {
     id: String,
 }
 
+/// The id of the Voicebox profile with this name.
+async fn profile_id(name: &str) -> Result<String, String> {
+    let profiles = get_json("/profiles").await?;
+    profiles
+        .as_array()
+        .and_then(|list| {
+            list.iter().find(|p| p.get("name").and_then(Value::as_str).map(|n| n.eq_ignore_ascii_case(name)).unwrap_or(false))
+        })
+        .and_then(|p| p.get("id").and_then(Value::as_str))
+        .map(str::to_string)
+        .ok_or_else(|| format!("Voicebox has no voice called {name}"))
+}
+
 /// Turn text into speech; returns the WAV bytes.
+///
+/// Uses /generate, not /speak: /speak also tells the Voicebox app to play the
+/// speech itself, so every reply was heard twice, out of step.
 async fn speak(text: &str, profile: &str) -> Result<Vec<u8>, String> {
+    let id = profile_id(profile).await?;
     let made: Generation = serde_json::from_value(
         send_json(
             reqwest::Method::POST,
-            "/speak",
-            &json!({ "text": text, "profile": profile, "engine": "kokoro" }),
+            "/generate",
+            &json!({ "text": text, "profile_id": id, "engine": "kokoro" }),
         )
         .await?,
     )
