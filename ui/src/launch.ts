@@ -68,6 +68,11 @@ export function launchFocus(): boolean {
  * Extra `claude` arguments for a new session. A terminal passes the model
  * and effort picked in its own header; otherwise the Settings defaults apply.
  */
+/** Skip every permission check (`--dangerously-skip-permissions`). Off unless turned on in Settings. */
+export function skipPermissions(): boolean {
+  return load("skipPermissions") === "1";
+}
+
 export function launchArgs(pick?: { model: string; effort: string }): string[] {
   const args: string[] = [];
   const model = pick?.model ?? launchModel();
@@ -75,7 +80,8 @@ export function launchArgs(pick?: { model: string; effort: string }): string[] {
   const mode = launchMode();
   if (MODELS.some(([id]) => id && id === model)) args.push("--model", model);
   if (EFFORTS.some(([id]) => id && id === effort)) args.push("--effort", effort);
-  if (MODES.some(([id]) => id && id === mode)) args.push("--permission-mode", mode);
+  if (skipPermissions()) args.push("--dangerously-skip-permissions");
+  else if (MODES.some(([id]) => id && id === mode)) args.push("--permission-mode", mode);
   return args;
 }
 

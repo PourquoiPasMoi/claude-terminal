@@ -158,6 +158,10 @@
                     <div class="set-text"><b>Thinking effort</b></div>
                     <div class="set-ctl"><div id="set-effort" class="chips"></div></div>
                   </div>
+                  <div class="set-row danger" data-k="dangerously skip permissions bypass yolo no prompts unsafe all restrictions">
+                    <div class="set-text"><b>Skip all permission checks</b><p>Starts Claude with <code>--dangerously-skip-permissions</code>: it edits files, runs commands and uses every tool without asking. Running terminals restart right away and keep their conversation (busy ones restart as soon as Claude finishes). Only use it in projects you trust.</p></div>
+                    <div class="set-ctl"><input id="set-skip-perms" type="checkbox" class="switch danger" /></div>
+                  </div>
                   <div class="set-row wide" data-k="permissions mode ask auto edit plan bypass prompts safety">
                     <div class="set-text"><b>Permissions</b><p id="set-mode-hint"></p></div>
                     <div class="set-ctl"><div id="set-mode" class="chips"></div></div>

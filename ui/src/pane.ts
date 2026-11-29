@@ -1,7 +1,7 @@
 import type { Backend, HookEvent } from "./backend";
 import { ChatView } from "./chat";
 import { mod } from "./platform";
-import { EFFORTS, launchArgs, launchEffort, launchFocus, launchModel, MODELS, modelLabel } from "./launch";
+import { EFFORTS, launchArgs, launchEffort, launchFocus, launchModel, MODELS, modelLabel, skipPermissions } from "./launch";
 import { mascot } from "./mascot";
 import { closeMenu, menuOpenFrom, showMenuBelow } from "./menu";
 import { type FileEntry, type LogEntry, PaneModel } from "./model";
@@ -94,6 +94,9 @@ export class Pane {
   private chatButton: HTMLButtonElement;
   private chatTimer = 0;
   private remoteButton!: HTMLButtonElement;
+  private dangerBadge!: HTMLElement;
+  /** Restart as soon as Claude finishes (a launch setting changed mid-work). */
+  relaunchWhenIdle = false;
   /** Remote Control is on: the session can be followed and answered from the Claude app on a phone. */
   private remote = loadPref("remoteDefault", "0") === "1";
 
@@ -128,6 +131,14 @@ export class Pane {
     const spacer = document.createElement("span");
     spacer.className = "spacer";
     head.append(mascot("pane-mascot"), dot, cwdButton, spacer);
+
+    // Shown while this terminal runs with every permission check skipped.
+    this.dangerBadge = document.createElement("span");
+    this.dangerBadge.className = "pane-danger";
+    this.dangerBadge.textContent = "NO PERMISSION CHECKS";
+    this.dangerBadge.title = "Started with --dangerously-skip-permissions: Claude changes files and runs commands without asking.\nTurn it off in Settings > General.";
+    this.dangerBadge.hidden = true;
+    head.append(this.dangerBadge);
 
     this.pickButton = document.createElement("button");
     this.pickButton.type = "button";
@@ -575,6 +586,7 @@ Thinking effort: ${effort}
         onExit: (code) => {
           if (mine !== this.generation) return;
           this.running = false;
+          this.dangerBadge.hidden = true;
           this.model.offline();
           term.write(`\r\n\x1b[2m[ session ended (${code}) - press Enter to reconnect ]\x1b[0m\r\n`);
         },
@@ -588,6 +600,7 @@ Thinking effort: ${effort}
       this.resume = null;
       this.resumed = resume;
       this.model.online();
+      this.dangerBadge.hidden = !skipPermissions();
       if (resume) await this.restoreHistory(resume);
       // A reopened conversation gets Remote Control once it is up.
       if (resume && this.remote) {
@@ -603,6 +616,18 @@ Thinking effort: ${effort}
       this.model.offline();
       term.write(`\x1b[31m${String(err)}\x1b[0m\r\n\r\n\x1b[2m[ press Enter to try again ]\x1b[0m\r\n`);
     }
+  }
+
+  /**
+   * Restart Claude with the current launch settings, carrying on the same
+   * conversation.
+   */
+  async relaunch(): Promise<void> {
+    this.relaunchWhenIdle = false;
+    const id = this.conversation;
+    await this.stop();
+    if (id) this.resume = id;
+    await this.start();
   }
 
   private async stop(): Promise<void> {

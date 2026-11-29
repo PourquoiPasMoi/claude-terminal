@@ -171,6 +171,7 @@ async function main(): Promise<void> {
     pane.model.onChange = (what, pulse) => {
       if (what === "activity") {
         pane.showActivity();
+        if (pane.relaunchWhenIdle && !pane.model.busy && pane.isRunning) void pane.relaunch();
         updateRain();
         // Starting or ending a session changes what the sidebar marks as live.
         // So does Claude starting or stopping work (the walking icon).
@@ -324,6 +325,15 @@ async function main(): Promise<void> {
     }
     if (key === "theme" || key === "fontSize" || key === "fontFamily") {
       for (const pane of workspace.panes) pane.restyle();
+    }
+    // Skipping permission checks needs Claude restarted: idle terminals now,
+    // busy ones as soon as Claude finishes. Each keeps its conversation.
+    if (key === "skipPermissions") {
+      for (const pane of workspace.panes) {
+        if (!pane.isRunning) continue;
+        if (pane.model.busy) pane.relaunchWhenIdle = true;
+        else void pane.relaunch();
+      }
     }
     // Turning the chat view on or off in Settings applies to every terminal.
     if (key === "chatView") {

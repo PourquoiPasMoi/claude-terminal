@@ -1093,3 +1093,36 @@ button.dash-proj:hover {
   background: var(--alert);
   border-color: var(--alert);
 }
+
+/* Running with every permission check skipped. */
+.pane-danger {
+  flex: none;
+  align-self: center;
+  margin-right: 8px;
+  padding: 1px 6px;
+  font-size: 9px;
+  letter-spacing: 0.1em;
+  color: var(--bg);
+  background: var(--alert);
+  cursor: help;
+}
+.pane-danger[hidden] {
+  display: none;
+}
+.set-row.danger {
+  border-color: rgba(255, 181, 61, 0.45);
+}
+.set-row.danger .set-text b {
+  color: var(--alert);
+}
+.set-row.danger code {
+  color: var(--alert);
+}
+input.switch.danger:checked {
+  border-color: var(--alert);
+  background: rgba(255, 181, 61, 0.2);
+}
+input.switch.danger:checked::after {
+  background: var(--alert);
+  box-shadow: 0 0 6px var(--alert);
+}

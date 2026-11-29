@@ -100,6 +100,7 @@ export class Settings {
     check("set-dash-start", "dashStart", () => pref("dashStart") !== "0");
     check("set-close-tray", "closeToTray", () => pref("closeToTray") !== "0");
     check("set-remote", "remoteDefault", () => pref("remoteDefault") === "1");
+    check("set-skip-perms", "skipPermissions", () => pref("skipPermissions") === "1");
     check("set-details", "chatDetails", () => pref("chatDetails") === "1");
     // Start with Windows lives in the registry, not in the app's settings.
     const auto = el<HTMLInputElement>("set-autostart");
