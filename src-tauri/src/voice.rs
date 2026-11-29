@@ -498,8 +498,18 @@ async fn speak(text: &str, profile: &str) -> Result<Vec<u8>, String> {
 }
 
 #[tauri::command(async)]
-pub async fn voice_speak(text: String, profile: String) -> Result<Response, String> {
-    speak(&text, &profile).await.map(Response::new)
+pub async fn voice_speak(text: String, profile: String, voice: Option<String>) -> Result<Response, String> {
+    match speak(&text, &profile).await {
+        Ok(bytes) => Ok(Response::new(bytes)),
+        // A computer where the voice was never set up (Voicebox installed
+        // by hand, or set up on the other computer only): make it, then speak.
+        Err(e) if e.starts_with("Voicebox has no voice called") => {
+            let voice = voice.filter(|v| !v.trim().is_empty()).ok_or(e)?;
+            apply_profile(profile.trim(), &voice).await?;
+            speak(&text, &profile).await.map(Response::new)
+        }
+        Err(e) => Err(e),
+    }
 }
 
 // ---- listening -----------------------------------------------------------------

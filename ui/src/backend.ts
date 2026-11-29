@@ -512,7 +512,8 @@ export interface Backend {
   /** Make the profile `name` use `voice`. */
   voiceApply(name: string, voice: string): Promise<void>;
   /** Speech for `text` as WAV bytes. */
-  voiceSpeak(text: string, profile: string): Promise<ArrayBuffer>;
+  /** `voice`: the Kokoro voice id, used to make the profile if this computer lacks it. */
+  voiceSpeak(text: string, profile: string, voice?: string): Promise<ArrayBuffer>;
   /** Turn Voicebox's own playback off (true) while this app speaks, or put it back (false). */
   voiceQuiet(quiet: boolean): Promise<void>;
   /** What was said in a WAV recording, as text. */

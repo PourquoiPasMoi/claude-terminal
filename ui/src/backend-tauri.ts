@@ -334,8 +334,8 @@ export function createBackend(): Backend {
     voiceApply(name, voice) {
       return invoke<void>("voice_apply", { name, voice });
     },
-    voiceSpeak(text, profile) {
-      return invoke<ArrayBuffer>("voice_speak", { text, profile });
+    voiceSpeak(text, profile, voice) {
+      return invoke<ArrayBuffer>("voice_speak", { text, profile, voice: voice ?? null });
     },
     voiceQuiet(quiet) {
       return invoke<void>("voice_quiet", { quiet });

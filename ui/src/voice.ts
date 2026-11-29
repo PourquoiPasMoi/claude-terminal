@@ -256,14 +256,14 @@ export class Voice implements VoiceSource {
   /** Speech for one sentence; starts Voicebox first if it was not running. */
   private async request(text: string): Promise<ArrayBuffer> {
     try {
-      return await this.backend.voiceSpeak(text, voiceName());
+      return await this.backend.voiceSpeak(text, voiceName(), voiceId());
     } catch (err) {
       if (!/not running/i.test(String(err))) throw err;
       if (!(await this.backend.voiceLaunch())) throw err;
       // Its own playback could not be switched off while it was down: do it now.
       this.quiet = false;
       await this.setQuiet(true);
-      return this.backend.voiceSpeak(text, voiceName());
+      return this.backend.voiceSpeak(text, voiceName(), voiceId());
     }
   }
 
