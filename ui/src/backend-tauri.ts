@@ -7,6 +7,8 @@ import type {
   ChatChunk,
   CommandInfo,
   ContextInfo,
+  CopyProgress,
+  CopyReport,
   Conversation,
   DirEntry,
   FileView,
@@ -234,12 +236,15 @@ export function createBackend(): Backend {
       return invoke<{ files: number; bytes: number }>("netsync_tree", { id, project, git });
     },
     netsyncGetProject(id, project, target, git) {
-      return invoke<{ copied: number; skipped: number; bytes: number; errors: string[] }>("netsync_get_project", { id, project, target, git });
+      return invoke<CopyReport>("netsync_get_project", { id, project, target, git });
+    },
+    netsyncStopCopy(target) {
+      return invoke<void>("netsync_stop_copy", { target });
     },
     onNetProgress(listener) {
       let stop = () => {};
       let stopped = false;
-      listen<{ done: number; total: number; bytes: number }>("netsync-progress", (e) => listener(e.payload))
+      listen<CopyProgress>("netsync-progress", (e) => listener(e.payload))
         .then((un) => {
           if (stopped) un();
           else stop = un;

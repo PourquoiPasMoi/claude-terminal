@@ -141,6 +141,7 @@ pub fn run() {
             netsync::netsync_fetch,
             netsync::netsync_tree,
             netsync::netsync_get_project,
+            netsync::netsync_stop_copy,
             netsync::netsync_sync,
             netsync::netsync_allow_firewall,
             toolsync::toolsync_check,

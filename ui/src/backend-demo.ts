@@ -432,8 +432,9 @@ export function createBackend(): Backend {
       return { files: 1240, bytes: 38_000_000 };
     },
     async netsyncGetProject() {
-      return { copied: 1240, skipped: 0, bytes: 38_000_000, errors: [] };
+      return { copied: 1240, skipped: 0, bytes: 38_000_000, errors: [], stopped: false };
     },
+    async netsyncStopCopy() {},
     onNetProgress() {
       return () => {};
     },

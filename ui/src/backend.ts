@@ -278,6 +278,24 @@ export interface ToolReport {
   items: ToolItem[];
 }
 
+export interface CopyReport {
+  copied: number;
+  skipped: number;
+  bytes: number;
+  errors: string[];
+  /** Stopped before the end. */
+  stopped: boolean;
+}
+
+export interface CopyProgress {
+  target: string;
+  done: number;
+  total: number;
+  bytes: number;
+  copied: number;
+  skipped: number;
+}
+
 export interface SyncReport {
   computers: number;
   files: number;
@@ -397,9 +415,11 @@ export interface Backend {
     project: string,
     target: string,
     git: boolean,
-  ): Promise<{ copied: number; skipped: number; bytes: number; errors: string[] }>;
+  ): Promise<CopyReport>;
+  /** Stop a running project copy (what was copied stays; copying again carries on). */
+  netsyncStopCopy(target: string): Promise<void>;
   /** Progress of a project copy; returns a function that stops listening. */
-  onNetProgress(listener: (p: { done: number; total: number; bytes: number }) => void): () => void;
+  onNetProgress(listener: (p: CopyProgress) => void): () => void;
   netsyncRemoteIndex(id: string): Promise<RemoteIndex>;
   /** Copy a conversation from another computer into a temp file; returns its path. */
   netsyncFetch(id: string, dir: string, session: string): Promise<string>;

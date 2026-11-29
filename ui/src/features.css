@@ -1285,3 +1285,94 @@ input.switch.danger:checked::after {
   font-size: 10px;
   color: var(--dim);
 }
+
+/* Project copy from another computer, running in the background. */
+.xfer {
+  position: fixed;
+  right: 16px;
+  bottom: 40px;
+  z-index: 900;
+  width: min(360px, calc(100% - 32px));
+  padding: 12px 14px;
+  background: var(--bg);
+  border: 1px solid var(--fg);
+  box-shadow: 0 0 18px color-mix(in srgb, var(--fg) 20%, transparent), 0 14px 36px rgba(0, 0, 0, 0.6);
+  animation: xfer-in 220ms ease-out;
+}
+@keyframes xfer-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+.xfer b {
+  display: block;
+  font-weight: normal;
+  font-size: 11px;
+  letter-spacing: 0.14em;
+  color: var(--bright);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.xfer p {
+  margin: 6px 0 8px;
+  font-size: 11px;
+  line-height: 1.45;
+  color: var(--fg);
+  overflow-wrap: anywhere;
+}
+.xfer-bar {
+  height: 3px;
+  overflow: hidden;
+  background: var(--line);
+}
+.xfer-bar i {
+  display: block;
+  height: 100%;
+  background: var(--bright);
+  transform-origin: left;
+  transition: transform 300ms ease-out;
+}
+.xfer-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 10px;
+}
+.xfer-actions button {
+  padding: 3px 10px;
+  font-size: 10px;
+  letter-spacing: 0.1em;
+  color: var(--fg);
+  border: 1px solid var(--line);
+}
+.xfer-actions button:hover,
+.xfer-actions button:focus-visible {
+  color: var(--bright);
+  border-color: var(--fg);
+}
+.xfer.done {
+  border-color: var(--bright);
+}
+.xfer {
+  max-height: 60vh;
+  overflow-y: auto;
+}
+.xfer-row + .xfer-row {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.xfer-row.paused b,
+.xfer-row.waiting b {
+  color: var(--fg);
+}
+@media (prefers-reduced-motion: reduce) {
+  .xfer {
+    animation: none;
+  }
+  .xfer-bar i {
+    transition: none;
+  }
+}

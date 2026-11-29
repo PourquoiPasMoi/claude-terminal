@@ -872,18 +872,71 @@ pub async fn netsync_tree(state: State<'_, NetSync>, id: String, project: String
     Ok(TreeInfo { files: files.len(), bytes: files.iter().filter_map(|f| f["size"].as_u64()).sum() })
 }
 
-#[derive(Serialize, Default)]
+#[derive(Serialize, Default, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct CopyReport {
     copied: usize,
     skipped: usize,
     bytes: u64,
     errors: Vec<String>,
+    /// Stopped before the end (STOP, or the app closing).
+    stopped: bool,
+}
+
+/// Files fetched at the same time during a project copy.
+const COPY_WORKERS: usize = 8;
+
+/// Project copies asked to stop, by target folder.
+static STOP_COPY: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+fn copy_stopped(target: &str) -> bool {
+    STOP_COPY.lock().map(|s| s.iter().any(|t| t == target)).unwrap_or(false)
+}
+
+/// Stop a running project copy. What was copied stays; copying the same
+/// project again carries on from there.
+#[tauri::command]
+pub fn netsync_stop_copy(target: String) {
+    if let Ok(mut s) = STOP_COPY.lock() {
+        s.push(target);
+    }
+}
+
+/// Whether a file over there still has to come here: missing, or newer there.
+fn needs_copy(dest: &Path, size: u64, modified: u64) -> bool {
+    match fs::metadata(dest) {
+        Ok(meta) => {
+            let mine = meta.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map(|d| d.as_millis() as u64).unwrap_or(0);
+            // A second of slack: file systems store times differently.
+            meta.len() != size && modified > mine || modified > mine + 2000
+        }
+        Err(_) => true,
+    }
+}
+
+async fn copy_one(client: &reqwest::Client, peer: &Peer, code: &str, project: &str, rel: &str, dest: &Path, modified: u64) -> Result<u64, String> {
+    let path = format!("/raw?project={}&path={}", enc(project), enc(rel));
+    let bytes = get(client, peer, code, &path).await?.bytes().await.map_err(|e| e.to_string())?;
+    if let Some(dir) = dest.parent() {
+        fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    }
+    // Written aside first, so a copy cut short never leaves half a file.
+    let tmp = dest.with_extension("ct-download");
+    fs::write(&tmp, &bytes)
+        .and_then(|_| fs::rename(&tmp, dest))
+        .and_then(|_| File::options().write(true).open(dest)?.set_modified(UNIX_EPOCH + Duration::from_millis(modified)))
+        .map_err(|e| {
+            let _ = fs::remove_file(&tmp);
+            e.to_string()
+        })?;
+    Ok(bytes.len() as u64)
 }
 
 /// Copy a project's folder from another computer into `target`: files that
-/// are missing here or newer there. Nothing here is deleted. Progress goes
-/// out as "netsync-progress" events.
+/// are missing here or newer there, several at a time. Nothing here is
+/// deleted, and a file is only in place once complete, so a copy that was
+/// stopped (or cut by closing the app) picks up where it was when started
+/// again. Progress goes out as "netsync-progress" events.
 #[tauri::command]
 pub async fn netsync_get_project(
     app: AppHandle,
@@ -893,63 +946,88 @@ pub async fn netsync_get_project(
     target: String,
     git: bool,
 ) -> Result<CopyReport, String> {
+    use std::sync::atomic::AtomicUsize;
     use tauri::Emitter;
+    if let Ok(mut s) = STOP_COPY.lock() {
+        s.retain(|t| t != &target);
+    }
     let (peer, code) = peer_and_code(&state, &id)?;
-    let client = reqwest::Client::new();
-    let files = remote_tree(&client, &peer, &code, &project, git).await?;
+    let client = reqwest::Client::builder().timeout(Duration::from_secs(300)).build().map_err(|e| e.to_string())?;
+    let files = Arc::new(remote_tree(&client, &peer, &code, &project, git).await?);
     let base = PathBuf::from(&target);
     fs::create_dir_all(&base).map_err(|e| format!("Cannot create {}: {e}", base.display()))?;
     let total = files.len();
-    let mut report = CopyReport::default();
-    for (i, file) in files.iter().enumerate() {
-        let (Some(rel), Some(size), Some(modified)) = (file["path"].as_str(), file["size"].as_u64(), file["modified"].as_u64()) else {
-            continue;
-        };
-        if !rel.split('/').all(safe) {
-            continue;
-        }
-        let dest = base.join(rel);
-        let newer = match fs::metadata(&dest) {
-            Ok(meta) => {
-                let mine = meta.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map(|d| d.as_millis() as u64).unwrap_or(0);
-                // A second of slack: file systems store times differently.
-                meta.len() != size && modified > mine || modified > mine + 2000
+    let next = Arc::new(AtomicUsize::new(0));
+    let done = Arc::new(AtomicUsize::new(0));
+    let report = Arc::new(Mutex::new(CopyReport::default()));
+    let last_emit = Arc::new(Mutex::new(Instant::now() - Duration::from_secs(1)));
+    let emit = {
+        let (app, target, report, done, last_emit) = (app.clone(), target.clone(), report.clone(), done.clone(), last_emit.clone());
+        move |force: bool| {
+            let Ok(mut last) = last_emit.lock() else { return };
+            if !force && last.elapsed() < Duration::from_millis(300) {
+                return;
             }
-            Err(_) => true,
-        };
-        if !newer {
-            report.skipped += 1;
-        } else {
-            let path = format!("/raw?project={}&path={}", enc(&project), enc(rel));
-            match get(&client, &peer, &code, &path).await {
-                Ok(res) => match res.bytes().await {
-                    Ok(bytes) => {
-                        if let Some(dir) = dest.parent() {
-                            let _ = fs::create_dir_all(dir);
-                        }
-                        let tmp = dest.with_extension("ct-download");
-                        let done = fs::write(&tmp, &bytes).and_then(|_| fs::rename(&tmp, &dest)).and_then(|_| {
-                            let when = UNIX_EPOCH + Duration::from_millis(modified);
-                            File::options().write(true).open(&dest)?.set_modified(when)
-                        });
-                        match done {
-                            Ok(()) => {
-                                report.copied += 1;
-                                report.bytes += bytes.len() as u64;
+            *last = Instant::now();
+            let r = report.lock().map(|r| r.clone()).unwrap_or_default();
+            let _ = app.emit(
+                "netsync-progress",
+                json!({ "target": target, "done": done.load(Ordering::Relaxed), "total": total, "bytes": r.bytes, "copied": r.copied, "skipped": r.skipped }),
+            );
+        }
+    };
+    let mut workers = Vec::new();
+    for _ in 0..COPY_WORKERS {
+        let (files, next, done, report, client, peer, code, project, base, target, emit) =
+            (files.clone(), next.clone(), done.clone(), report.clone(), client.clone(), peer.clone(), code.clone(), project.clone(), base.clone(), target.clone(), emit.clone());
+        workers.push(tauri::async_runtime::spawn(async move {
+            loop {
+                if copy_stopped(&target) {
+                    break;
+                }
+                let i = next.fetch_add(1, Ordering::Relaxed);
+                let Some(file) = files.get(i) else { break };
+                let (Some(rel), Some(size), Some(modified)) = (file["path"].as_str(), file["size"].as_u64(), file["modified"].as_u64()) else {
+                    done.fetch_add(1, Ordering::Relaxed);
+                    continue;
+                };
+                let dest = base.join(rel);
+                if !rel.split('/').all(safe) {
+                    if let Ok(mut r) = report.lock() {
+                        r.errors.push(format!("{rel}: unsafe path, left out"));
+                    }
+                } else if !needs_copy(&dest, size, modified) {
+                    if let Ok(mut r) = report.lock() {
+                        r.skipped += 1;
+                    }
+                } else {
+                    let result = copy_one(&client, &peer, &code, &project, rel, &dest, modified).await;
+                    if let Ok(mut r) = report.lock() {
+                        match result {
+                            Ok(n) => {
+                                r.copied += 1;
+                                r.bytes += n;
                             }
-                            Err(e) => report.errors.push(format!("{rel}: {e}")),
+                            Err(e) if r.errors.len() < 200 => r.errors.push(format!("{rel}: {e}")),
+                            Err(_) => {}
                         }
                     }
-                    Err(e) => report.errors.push(format!("{rel}: {e}")),
-                },
-                Err(e) => report.errors.push(format!("{rel}: {e}")),
+                }
+                done.fetch_add(1, Ordering::Relaxed);
+                emit(false);
             }
-        }
-        if i % 10 == 0 || i + 1 == total {
-            let _ = app.emit("netsync-progress", json!({ "done": i + 1, "total": total, "bytes": report.bytes }));
-        }
+        }));
     }
-    Ok(report)
+    for worker in workers {
+        let _ = worker.await;
+    }
+    emit(true);
+    let mut out = report.lock().map(|r| r.clone()).unwrap_or_default();
+    out.stopped = copy_stopped(&target);
+    if let Ok(mut s) = STOP_COPY.lock() {
+        s.retain(|t| t != &target);
+    }
+    Ok(out)
 }
 
 /// A live sync round with every paired computer, both ways: conversation

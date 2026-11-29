@@ -1,6 +1,7 @@
 import type { Backend, Peer, RemoteIndex, SessionInfo, SyncReport, ToolItem, ToolReport } from "./backend";
 import { isMac } from "./platform";
 import { pref, setPref, watchPrefs } from "./prefs";
+import { Transfers } from "./transfer";
 
 /**
  * Network sync: Claude Terminal copies on the same network find each other
@@ -71,7 +72,8 @@ export class Network {
   private indexes = new Map<string, RemoteIndex>();
   lastReport: { at: number; report: SyncReport } | null = null;
   private pulling = false;
-  private busyCopy = false;
+  /** Project copies, in the background. */
+  readonly transfers: Transfers;
   /** Tool sync: what each paired computer has, compared with this one. */
   tools = new Map<string, ToolReport>();
   toolErrors = new Map<string, string>();
@@ -82,6 +84,13 @@ export class Network {
   onChange: () => void = () => {};
 
   constructor(private host: NetworkHost) {
+    this.transfers = new Transfers({
+      backend: host.backend,
+      peer: (name) => this.peers.find((p) => p.paired && p.name === name),
+      addProject: (path) => host.addProject(path),
+      pull: () => this.pull(),
+      startWith: (cwd, prompt) => host.startWith(cwd, prompt),
+    });
     window.setInterval(() => void this.refreshPeers(), 3000);
     // Live: every few seconds, both ways.
     window.setInterval(() => void this.pull(), 3000);
@@ -275,7 +284,6 @@ export class Network {
    * has too (`localPath`).
    */
   async getProject(project: RemoteProject, localPath: string | null): Promise<void> {
-    if (this.busyCopy) return;
     const fresh = !localPath;
     const defaultParent = pref("projectsRoot") || this.parentGuess();
     let target = localPath ?? `${defaultParent}${sep(defaultParent)}${nameOf(project.cwd)}`;
@@ -294,6 +302,7 @@ export class Network {
       : "Usually better left off for a project you have on both: keep its history in step with git push and pull";
     const prepare = dlg.check(`Then let Claude make it work on this ${isMac ? "Mac" : "PC"}`, true, () => {});
     prepare.title = "Starts Claude in the project to install its dependencies and fix anything set up only for the other system";
+    dlg.text("It copies in the background: you can keep working, pause it, or close the app and it carries on later from where it was.");
     const go = dlg.button("COPY", "primary");
     if (fresh) {
       dlg.button("CHANGE FOLDER", "", async () => {
@@ -317,37 +326,19 @@ export class Network {
       }
     };
     void count();
-    go.addEventListener("click", async () => {
-      this.busyCopy = true;
-      dlg.lock();
-      const stop = this.host.backend.onNetProgress((p) => {
-        info.textContent = `Copying… ${p.done.toLocaleString()} of ${p.total.toLocaleString()} file(s), ${size(p.bytes)}`;
+    go.addEventListener("click", () => {
+      // Runs in the background (corner panel); saved until done, so it
+      // carries on after a pause or a restart.
+      this.transfers.add({
+        peerName: project.peer.name,
+        peerOs: project.peer.os,
+        project: project.cwd,
+        target,
+        git,
+        fresh,
+        prepare: prepare.checked,
       });
-      try {
-        const r = await this.host.backend.netsyncGetProject(project.peer.id, project.cwd, target, git);
-        stop();
-        if (fresh) this.host.addProject(target);
-        await this.pull();
-        info.textContent =
-          `Done: ${r.copied.toLocaleString()} file(s) copied (${size(r.bytes)}), ${r.skipped.toLocaleString()} already up to date.` +
-          (r.errors.length ? ` ${r.errors.length} could not be copied, for example ${r.errors[0]}` : "");
-        dlg.finish();
-        if (prepare.checked) {
-          const from = project.peer.os || "another computer";
-          this.host.startWith(
-            target,
-            `This project was just copied over the network from my other computer (${project.peer.name}, ${from}). ` +
-              `Make it work on this one (${isMac ? "macOS" : "Windows"}): install its dependencies and fix anything that only works on ${from} ` +
-              `(paths, scripts, config). Do not change what the project does, and tell me what you changed.`,
-          );
-        }
-      } catch (err) {
-        stop();
-        info.textContent = String(err);
-        dlg.finish();
-      } finally {
-        this.busyCopy = false;
-      }
+      dlg.close();
     });
   }
 
@@ -413,20 +404,6 @@ class Dialog {
     this.row.append(b);
     if (kind === "primary") queueMicrotask(() => b.focus());
     return b;
-  }
-
-  /** While copying: no buttons. */
-  lock(): void {
-    this.box.classList.add("locked");
-    this.row.replaceChildren();
-    this.body.querySelectorAll("input").forEach((i) => ((i as HTMLInputElement).disabled = true));
-  }
-
-  /** Finished: one button to close. */
-  finish(): void {
-    this.box.classList.remove("locked");
-    this.row.replaceChildren();
-    this.button("CLOSE", "primary", () => this.close());
   }
 
   close(): void {
