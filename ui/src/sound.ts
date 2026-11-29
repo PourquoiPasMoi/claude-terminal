@@ -177,3 +177,131 @@ export function clackFor(event: KeyboardEvent): Clack | null {
   if (event.key.length === 1) return "key";
   return null;
 }
+
+// ---- interface sounds --------------------------------------------------------------
+
+export type UiSound =
+  | "tap"
+  | "select"
+  | "open"
+  | "close"
+  | "toggle"
+  | "hover"
+  | "menu"
+  | "panelOpen"
+  | "panelClose"
+  | "done"
+  | "alert";
+
+export function uiSoundOn(): boolean {
+  return pref("uiSound", "1") !== "0";
+}
+export function hoverSoundOn(): boolean {
+  return pref("hoverSound", "1") !== "0";
+}
+
+/** One "note" in the voice of the chosen profile. */
+function voice(ac: AudioContext, at: number, freq: number, peak: number, length: number, up = true): void {
+  switch (soundProfile()) {
+    case "retro":
+      tone(ac, at, "square", freq, freq, peak * 0.22, length);
+      break;
+    case "bubble":
+      tone(ac, at, "sine", freq * 0.6, up ? freq * 1.4 : freq * 0.5, peak * 0.9, length + 0.02);
+      break;
+    case "thock":
+      burst(ac, at, "lowpass", freq * 0.7, 1, peak * 0.8, length + 0.02);
+      tone(ac, at, "sine", freq * 0.25, freq * 0.15, peak * 0.5, length + 0.03);
+      break;
+    case "mechanical":
+      burst(ac, at, "highpass", freq * 2.2, 0.8, peak * 0.7, Math.min(0.02, length));
+      burst(ac, at + 0.003, "bandpass", freq * 0.6, 1.5, peak * 0.3, length);
+      break;
+    default:
+      // Typewriter: small metal taps.
+      burst(ac, at, "bandpass", freq * 1.6, 3, peak * 0.8, length);
+      tone(ac, at, "triangle", freq * 0.12, 50, peak * 0.2, 0.04);
+  }
+}
+
+/** A soft rush of air, rising or falling: panels opening and closing. */
+function whoosh(ac: AudioContext, at: number, up: boolean, peak: number): void {
+  const src = ac.createBufferSource();
+  src.buffer = noise;
+  const filter = ac.createBiquadFilter();
+  filter.type = "bandpass";
+  filter.Q.value = 1.2;
+  filter.frequency.setValueAtTime(up ? 400 : 2400, at);
+  filter.frequency.exponentialRampToValueAtTime(up ? 2400 : 400, at + 0.16);
+  const gain = ac.createGain();
+  gain.gain.setValueAtTime(0.0001, at);
+  gain.gain.exponentialRampToValueAtTime(peak, at + 0.05);
+  gain.gain.exponentialRampToValueAtTime(0.0001, at + 0.2);
+  src.connect(filter).connect(gain).connect(ac.destination);
+  src.start(at, Math.random() * 0.5, 0.25);
+}
+
+let lastHover = 0;
+let lastUi = 0;
+
+/**
+ * Sounds for the rest of the app, in the same family as the typing profile:
+ * clicks, selections, folders opening and closing, menus, panels, and a
+ * chime when Claude is done or needs you.
+ */
+export function ui(kind: UiSound): void {
+  if (!uiSoundOn()) return;
+  if (kind === "hover" && !hoverSoundOn()) return;
+  const now = performance.now();
+  if (kind === "hover") {
+    if (now - lastHover < 70) return;
+    lastHover = now;
+  } else {
+    if (now - lastUi < 25) return;
+    lastUi = now;
+  }
+  const ac = audio();
+  if (!ac || !noise) return;
+  const v = soundVolume();
+  if (v <= 0) return;
+  const t = ac.currentTime;
+  switch (kind) {
+    case "hover":
+      voice(ac, t, 3200, 0.12 * v, 0.012);
+      break;
+    case "tap":
+      voice(ac, t, vary(1500, 0.06), 0.55 * v, 0.03);
+      break;
+    case "toggle":
+      voice(ac, t, 1900, 0.5 * v, 0.025);
+      voice(ac, t + 0.045, 2300, 0.35 * v, 0.02);
+      break;
+    case "select":
+      voice(ac, t, 1300, 0.45 * v, 0.03);
+      voice(ac, t + 0.05, 1950, 0.45 * v, 0.035);
+      break;
+    case "open":
+      [900, 1200, 1600].forEach((f, i) => voice(ac, t + i * 0.035, f, 0.4 * v, 0.03, true));
+      break;
+    case "close":
+      [1600, 1200, 900].forEach((f, i) => voice(ac, t + i * 0.035, f, 0.35 * v, 0.03, false));
+      break;
+    case "menu":
+      voice(ac, t, 1100, 0.45 * v, 0.04);
+      break;
+    case "panelOpen":
+      whoosh(ac, t, true, 0.18 * v);
+      voice(ac, t + 0.12, 1700, 0.3 * v, 0.04);
+      break;
+    case "panelClose":
+      whoosh(ac, t, false, 0.14 * v);
+      break;
+    case "done":
+      // A small rising chime.
+      [784, 988, 1319].forEach((f, i) => tone(ac, t + i * 0.09, "sine", f, f, 0.18 * v, 0.35));
+      break;
+    case "alert":
+      [1047, 784, 1047].forEach((f, i) => tone(ac, t + i * 0.13, "triangle", f, f, 0.22 * v, 0.12));
+      break;
+  }
+}

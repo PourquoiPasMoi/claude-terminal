@@ -2,7 +2,7 @@ import { loadBackend } from "./backend";
 import { playBoot } from "./boot";
 import { Dashboard } from "./dashboard";
 import { Character } from "./character";
-import { clack, clackFor } from "./sound";
+import { clack, clackFor, ui } from "./sound";
 import { Entity } from "./entity";
 import { fileName, toHtml, toMarkdown } from "./export";
 import { Hud } from "./hud";
@@ -326,6 +326,57 @@ async function main(): Promise<void> {
     else void dashboard.open(null);
   });
 
+  // ---- interface sounds: clicks, selections, folders, menus, panels ----
+  const CLICKABLE =
+    "button, [role=tab], [role=button], input[type=checkbox], .node, .sess, .hit, .layout, .dash-col, .chip, .palette-item";
+  window.addEventListener(
+    "click",
+    (event) => {
+      const target = event.target as HTMLElement | null;
+      if (!target || target.closest(".xterm")) return;
+      const hit = target.closest(CLICKABLE) as HTMLElement | null;
+      if (!hit) return;
+      // Folders and lists that fold: an opening or closing sound.
+      const chevron = hit.matches(".node.dir, .proj-chev, .layouts-title")
+        ? hit.querySelector("i")?.textContent ?? hit.textContent ?? ""
+        : "";
+      if (chevron) {
+        ui(chevron.includes("▾") ? "close" : "open");
+      } else if (hit.matches("input[type=checkbox]")) {
+        ui("toggle");
+      } else if (hit.closest(".ctx-menu") || hit.matches("[role=tab], .chip, .dash-range, .palette-item, [aria-pressed]")) {
+        ui("select");
+      } else {
+        ui("tap");
+      }
+    },
+    true,
+  );
+  window.addEventListener("contextmenu", (event) => {
+    if (!(event.target as HTMLElement | null)?.closest?.(".xterm")) window.setTimeout(() => ui("menu"), 0);
+    else ui("menu");
+  });
+  // A faint tick when the mouse moves onto something you can click.
+  let hovered: Element | null = null;
+  window.addEventListener("pointerover", (event) => {
+    const hit = (event.target as HTMLElement | null)?.closest?.(CLICKABLE) ?? null;
+    if (hit && hit !== hovered && !(hit as HTMLButtonElement).disabled) ui("hover");
+    hovered = hit;
+  });
+  // Panels opening and closing: the viewer (dashboard, files, diffs), Settings and the prompts list.
+  const watchPanel = (node: Element | null) => {
+    if (!node) return;
+    let open = !(node as HTMLElement).hidden;
+    new MutationObserver(() => {
+      const now = !(node as HTMLElement).hidden;
+      if (now !== open) ui(now ? "panelOpen" : "panelClose");
+      open = now;
+    }).observe(node, { attributes: true, attributeFilter: ["hidden"] });
+  };
+  watchPanel(document.getElementById("viewer"));
+  watchPanel(document.getElementById("settings"));
+  watchPanel(document.getElementById("palette"));
+
   // Typewriter sounds for keys pressed in a terminal or the chat's prompt box.
   window.addEventListener(
     "keydown",
@@ -411,6 +462,11 @@ async function main(): Promise<void> {
     if (!pane) return;
     pane.handleHook(event);
     notifier.handle(pane, event);
+    // While you are in the app: a chime when Claude is done, a call when it needs you.
+    if (document.hasFocus()) {
+      if (event.event === "Stop") ui("done");
+      else if (event.event === "PermissionRequest") ui("alert");
+    }
     hud.setWorking(workspace.panes.some((p) => p.model.working));
     // A new prompt creates or updates the conversation file; a reply updates it.
     if (event.event === "UserPromptSubmit" || event.event === "Stop") sidebar.touched(pane);

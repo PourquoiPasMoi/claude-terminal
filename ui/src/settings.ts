@@ -99,6 +99,8 @@ export class Settings {
     check("set-chat", "chatView", () => pref("chatView") !== "0");
     check("set-fx", "chatFx", () => pref("chatFx") !== "0");
     check("set-sound", "typeSound", () => pref("typeSound") !== "0");
+    check("set-ui-sound", "uiSound", () => pref("uiSound") !== "0");
+    check("set-hover-sound", "hoverSound", () => pref("hoverSound") !== "0");
     el("set-sound").addEventListener("change", () => clack("key"));
     const volumes: [string, string][] = [
       ["0.2", "LOW"],
