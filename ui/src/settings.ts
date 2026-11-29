@@ -88,7 +88,7 @@ export class Settings {
     this.renderCommands();
     this.renderLook();
     watchPrefs((key) => {
-      if (key === "theme" || key === "fontSize" || key === "fontFamily" || key === "operator") this.renderLook();
+      if (key === "theme" || key === "fontSize" || key === "fontFamily" || key === "operator" || key === "rainOpacity") this.renderLook();
     });
     const check = (id: string, key: string, on: () => boolean) => {
       const box = el<HTMLInputElement>(id);
@@ -252,6 +252,19 @@ export class Settings {
     const bigger = chip("A+", "Bigger text (Ctrl+=)", false, () => zoom(1, base));
     bigger.disabled = size >= FONT_MAX;
     el("set-size").replaceChildren(smaller, now, bigger);
+    const rainNow = pref("rainOpacity") || "0.8";
+    el("set-rain").replaceChildren(
+      ...([
+        ["0", "OFF"],
+        ["0.25", "FAINT"],
+        ["0.5", "MEDIUM"],
+        ["0.8", "FULL"],
+      ] as [string, string][]).map(([v, label]) =>
+        chip(label, v === "0" ? "No falling glyphs behind the app" : `Background rain at ${label.toLowerCase()} strength`, v === rainNow, () =>
+          setPref("rainOpacity", v),
+        ),
+      ),
+    );
     const operator = pref("operator") === "orb" ? "orb" : "claude";
     el("set-operator").replaceChildren(
       chip("CLAUDE", "The pixel Claude acting out what it is doing", operator === "claude", () => setPref("operator", "claude")),

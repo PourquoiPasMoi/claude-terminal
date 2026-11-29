@@ -220,6 +220,8 @@ export class ChatView {
   private lastHook: HookEvent | null = null;
   private workStart = 0;
   private fx: TypingFx;
+  /** Images pasted or dropped since the last prompt: sent with it, not shown as text. */
+  private attached: string[] = [];
   /** Replies being typed out, one after another. */
   private typing = new TypeQueue();
 
@@ -390,11 +392,31 @@ export class ChatView {
     }
   }
 
+  /** Attach image files to the next prompt (their thumbnails show under the chat). */
+  attach(paths: string[]): void {
+    this.attached.push(...paths);
+    this.focus();
+  }
+
+  /** Type text (file paths) into the prompt box at the cursor. */
+  insertText(text: string): void {
+    const at = this.input.selectionStart ?? this.input.value.length;
+    this.input.value = this.input.value.slice(0, at) + text + this.input.value.slice(at);
+    this.fx.reset();
+    this.input.selectionStart = this.input.selectionEnd = at + text.length;
+    this.grow();
+    this.focus();
+  }
+
   private submit(): void {
-    const text = this.input.value.trim();
-    if (!text) return;
+    const typed = this.input.value.trim();
+    if (!typed && !this.attached.length) return;
+    // Claude picks up images from their paths in the prompt.
+    const images = this.attached.map((p) => (/\s/.test(p) ? `"${p}"` : p)).join(" ");
+    const text = [typed, images].filter(Boolean).join(" ");
     if (!this.host.send(text)) return;
-    this.history.push(text);
+    this.attached = [];
+    if (typed) this.history.push(typed);
     if (this.history.length > 100) this.history.shift();
     this.historyAt = -1;
     this.input.value = "";
@@ -403,7 +425,7 @@ export class ChatView {
     this.follow = true;
     this.toBottom(true);
     // Pickers and dialogs only work in the real terminal.
-    const command = /^\/([\w:-]+)\s*$/.exec(text)?.[1];
+    const command = /^\/([\w:-]+)\s*$/.exec(typed)?.[1];
     if (command && INTERACTIVE.has(command)) window.setTimeout(() => this.host.showTerminal(), 250);
   }
 
@@ -412,13 +434,7 @@ export class ChatView {
     if (!image) return;
     event.preventDefault();
     const path = await this.host.pasteImage(image);
-    if (!path) return;
-    const at = this.input.selectionStart ?? this.input.value.length;
-    const text = (/\s/.test(path) ? `"${path}"` : path) + " ";
-    this.input.value = this.input.value.slice(0, at) + text + this.input.value.slice(at);
-    this.fx.reset();
-    this.input.selectionStart = this.input.selectionEnd = at + text.length;
-    this.grow();
+    if (path) this.attach([path]);
   }
 
   // ---- the waiting card ------------------------------------------------------------
@@ -499,7 +515,10 @@ export class ChatView {
     switch (entry.kind) {
       case "user": {
         const row = el("div", "ch-user");
-        const said = el("span", "ch-user-text", entry.text);
+        const shown = entry.text
+          .replace(/"?[A-Za-z]:[\\/][^"\n]*?\.(png|jpe?g|gif|webp|bmp)"?/gi, "[image]")
+          .replace(/\[Image #\d+\]/g, "[image]");
+        const said = el("span", "ch-user-text", shown);
         row.append(el("span", "ch-glyph", "❯"), said);
         if (entry.time) row.title = new Date(entry.time).toLocaleString();
         this.list.append(row);

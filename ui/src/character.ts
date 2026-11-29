@@ -43,8 +43,6 @@ type Pt = [number, number];
 
 interface BrainShape {
   outline: Path2D;
-  cerebellum: Path2D;
-  stem: Path2D;
   /** Folds as point lists, for drawing and for signals to run along. */
   folds: Pt[][];
 }
@@ -92,12 +90,6 @@ function brainShape(): BrainShape {
   });
   outline.closePath();
 
-  const cerebellum = new Path2D();
-  cerebellum.ellipse(22, 14, 13, 7.5, -0.15, 0, Math.PI * 2);
-
-  const stem = new Path2D();
-  stem.moveTo(5, 15);
-  stem.quadraticCurveTo(9, 24, 14, 30);
 
   const folds: Pt[][] = [
     wiggle([-30, 4], [12, -2], 2, 2.5), // the deep side fissure
@@ -109,7 +101,7 @@ function brainShape(): BrainShape {
     wiggle([-22, -2], [-12, 8], 1.5, 2),
     wiggle([16, -6], [30, 6], 1.5, 2),
   ];
-  shape = { outline, cerebellum, stem, folds };
+  shape = { outline, folds };
   return shape;
 }
 
@@ -382,8 +374,7 @@ export class Character {
   // ---- props ------------------------------------------------------------------
 
   /**
-   * A brain seen from the side (wrinkled outline, folds, cerebellum and
-   * stem) with signals racing along its folds, the odd flash of an idea
+   * A brain seen from the side (wrinkled outline and folds) with signals racing along its folds, the odd flash of an idea
    * arcing across it, and thought bubbles rising to it from the head.
    */
   private drawBrain(cx: number, cy: number, t: number, fg: string, bright: string, dt: number): void {
@@ -405,15 +396,12 @@ export class Character {
     ctx.globalAlpha = (0.16 + flash * 0.2) * this.fade;
     ctx.fillStyle = fg;
     ctx.fill(g.outline);
-    ctx.fill(g.cerebellum);
     ctx.globalAlpha = this.fade;
     ctx.lineWidth = 2;
     ctx.lineJoin = "round";
     ctx.lineCap = "round";
     ctx.strokeStyle = flash > 0.2 ? bright : fg;
     ctx.stroke(g.outline);
-    ctx.stroke(g.cerebellum);
-    ctx.stroke(g.stem);
 
     // Folds, kept inside the outline.
     ctx.save();
@@ -424,17 +412,6 @@ export class Character {
     for (const fold of g.folds) {
       ctx.beginPath();
       fold.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
-      ctx.stroke();
-    }
-    ctx.restore();
-    ctx.save();
-    ctx.clip(g.cerebellum);
-    ctx.lineWidth = 1;
-    ctx.globalAlpha = 0.6 * this.fade;
-    for (let i = 0; i < 4; i++) {
-      ctx.beginPath();
-      ctx.moveTo(10, 8 + i * 3.5);
-      ctx.quadraticCurveTo(22, 5 + i * 3.5, 34, 9 + i * 3.5);
       ctx.stroke();
     }
     ctx.restore();

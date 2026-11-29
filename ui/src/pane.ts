@@ -633,8 +633,16 @@ Thinking effort: ${effort}
   /** Type file paths into the prompt (used for dropped files). */
   pasteFiles(paths: string[]): void {
     if (!this.running || !paths.length) return;
-    this.view.term.paste(paths.map(quote).join(" "));
-    this.focus();
+    if (this.el.classList.contains("chat-on")) {
+      // Images become attachments; other files are typed in as paths.
+      const images = paths.filter((p) => IMAGE_FILE.test(p));
+      const others = paths.filter((p) => !IMAGE_FILE.test(p));
+      if (images.length) this.chat.attach(images);
+      if (others.length) this.chat.insertText(others.map(quote).join(" ") + " ");
+    } else {
+      this.view.term.paste(paths.map(quote).join(" "));
+      this.focus();
+    }
     for (const path of paths.filter((p) => IMAGE_FILE.test(p))) {
       this.host.backend
         .readFile(path)

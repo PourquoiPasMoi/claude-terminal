@@ -303,8 +303,17 @@ async function main(): Promise<void> {
   });
   el("side").append(layouts.el);
 
+  // How strong the falling-glyph background is (Settings > Appearance).
+  const rainCanvas = el<HTMLCanvasElement>("rain");
+  const applyRain = () => {
+    const v = Number(pref("rainOpacity") || "0.8");
+    rainCanvas.style.opacity = String(Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : 0.8);
+  };
+  applyRain();
+
   // Theme and font changes apply at once.
   watchPrefs((key) => {
+    if (key === "rainOpacity") applyRain();
     if (key === "theme") {
       Object.assign(theme, structuredClone(getTheme(pref("theme"))));
       applyTheme(theme);
@@ -565,7 +574,7 @@ async function main(): Promise<void> {
     const dt = Math.min(0.25, (now - last) / 1000);
     last = now;
     for (const pane of workspace.panes) pane.model.tick(now);
-    rain.step();
+    if (rainCanvas.style.opacity !== "0") rain.step();
     entity.draw(now / 1000, dt);
     hud.tick(now);
   };
