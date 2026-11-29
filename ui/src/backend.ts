@@ -14,6 +14,8 @@ export interface HookEvent {
   id?: string | null;
   /** Code, edit, command or output carried by the tool call. */
   work?: Work | null;
+  /** The call started a command or helper that keeps running in the background. */
+  background?: boolean;
 }
 
 /** What a tool call contains, shown in a terminal's work panel. */

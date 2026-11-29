@@ -26,6 +26,10 @@ export interface ChatHost {
   glyphs(): string;
   /** The toggle shortcuts (Ctrl+Shift+T etc.) pressed in the prompt box. */
   shortcut(event: KeyboardEvent): boolean;
+  /** A background task ended (from a task notification in the conversation). */
+  taskDone(id: string, status: string, label: string, live: boolean): void;
+  /** A local image as a data: URL, for previews (null when it can't be read). */
+  imageData(path: string): Promise<string | null>;
 }
 
 
@@ -56,6 +60,77 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, className = "", text 
 }
 
 const str = (v: unknown) => (typeof v === "string" ? v : "");
+
+const base = (p: string) => p.replace(/\\/g, "/").split("/").filter(Boolean).pop() ?? p;
+
+/** Programs whose first argument says what they do ("git status", "npm run build"). */
+const SUBCOMMANDS = new Set(["git", "gh", "npm", "npx", "pnpm", "yarn", "bun", "cargo", "uv", "pip", "brew", "docker", "node", "python", "python3", "xcodebuild", "xcrun", "codegraph", "claude"]);
+
+/**
+ * A shell command as a few words, for when Claude gave no description:
+ * "git status", "Reading pane.ts", "Searching for foo". Leading `cd` and
+ * `export` steps are skipped.
+ */
+export function commandLabel(command: string): string {
+  const parts = command
+    .split(/\n|&&|\|\||;/)
+    .map((p) => p.trim())
+    .filter(Boolean);
+  const main = parts.find((p) => !/^(cd|export|set|source|pushd|popd|true)\b|^[A-Za-z_][A-Za-z0-9_]*=\S*$/.test(p)) ?? parts[0] ?? "";
+  const words = main
+    .replace(/^([A-Z_][A-Z0-9_]*=("[^"]*"|'[^']*'|\S+)\s+)+/, "")
+    .split(/\s+/)
+    .map((w) => w.replace(/^["']|["']$/g, ""));
+  const prog = base(words[0] ?? "");
+  const args = words.slice(1).filter((w) => w && !w.startsWith("-"));
+  if (!prog) return "Running a command";
+  if (["cat", "head", "tail", "sed", "less", "wc"].includes(prog)) {
+    const file = [...args].reverse().find((a) => /[./]/.test(a) && !/^\d/.test(a));
+    return file ? `Reading ${base(file)}` : "Reading files";
+  }
+  if (["grep", "rg", "ag"].includes(prog)) return args[0] ? `Searching for "${args[0].slice(0, 40)}"` : "Searching";
+  if (["ls", "find", "tree", "du"].includes(prog)) return "Looking around the folders";
+  if (prog === "python3" && args[0] === "-") return "Running a script";
+  if (["node", "python", "python3", "bash", "sh", "zsh"].includes(prog) && args[0]) return `Running ${base(args[0])}`;
+  if (SUBCOMMANDS.has(prog) && args[0]) return `Running ${prog} ${args[0]}`;
+  return `Running ${prog}`;
+}
+
+/** The value of `<tag>…</tag>` in a task notification. */
+function tag(text: string, name: string): string {
+  return text.match(new RegExp(`<${name}>([\\s\\S]*?)</${name}>`))?.[1]?.trim() ?? "";
+}
+
+/** Local image paths in a prompt (quoted or not, Windows or Mac). */
+const IMAGE_PATH = /"((?:[A-Za-z]:[\\/]|\/)[^"\n]+?\.(?:png|jpe?g|gif|webp|bmp))"|(?<![\w/:.])((?:[A-Za-z]:[\\/]|\/)[^\s"<>]+?\.(?:png|jpe?g|gif|webp|bmp))(?=$|[\s"<>])/gi;
+
+/** Tool calls that stay on their own line, outside a group of steps. */
+const SOLO = new Set(["AskUserQuestion", "ExitPlanMode", "TodoWrite"]);
+
+/** What kind of step a tool call is, for a group's summary. */
+function category(name: string, input: Record<string, unknown>): string {
+  const file = str(input.file_path);
+  if (name === "Read") return /\.(png|jpe?g|gif|webp|bmp)$/i.test(file) ? "image" : "read";
+  if (name === "Edit" || name === "MultiEdit" || name === "NotebookEdit") return "edit";
+  if (name === "Write") return "write";
+  if (name === "Bash" || name === "PowerShell") return "command";
+  if (name === "Grep" || name === "Glob") return "search";
+  if (name === "WebFetch" || name === "WebSearch") return "web";
+  if (name === "Task" || name === "Agent") return "agent";
+  return "other";
+}
+
+const CATEGORY_WORDS: Record<string, [string, string]> = {
+  command: ["command", "commands"],
+  read: ["file read", "files read"],
+  image: ["image", "images"],
+  edit: ["edit", "edits"],
+  write: ["file written", "files written"],
+  search: ["search", "searches"],
+  web: ["web page", "web pages"],
+  agent: ["helper", "helpers"],
+  other: ["other step", "other steps"],
+};
 
 // ---- a small, safe Markdown renderer (text nodes only, no links that navigate) ----
 
@@ -504,18 +579,20 @@ export class ChatView {
     this.seen.add(entry.uuid);
     switch (entry.kind) {
       case "user": {
+        if (entry.text.includes("<task-notification>")) {
+          this.addTaskNote(entry, live);
+          break;
+        }
         const row = el("div", "ch-user");
-        const shown = entry.text
-          .replace(/"?[A-Za-z]:[\\/][^"\n]*?\.(png|jpe?g|gif|webp|bmp)"?/gi, "[image]")
-          .replace(/\[Image #\d+\]/g, "[image]");
-        const said = el("span", "ch-user-text", shown);
+        const said = this.userText(entry.text);
         row.append(el("span", "ch-glyph", "❯"), said);
         if (entry.time) row.title = new Date(entry.time).toLocaleString();
         this.list.append(row);
         if (live) {
           // A new prompt: finish typing the previous reply first.
           this.typing.flush();
-          this.reveal(said, PROMPT_SPEED);
+          const first = said.querySelector<HTMLElement>(".ch-said");
+          if (first) this.reveal(first, PROMPT_SPEED);
         }
         break;
       }
@@ -532,6 +609,7 @@ export class ChatView {
         break;
       case "tool":
         this.addTool(entry);
+        this.group(entry);
         break;
       case "result":
         this.addResult(entry);
@@ -574,7 +652,7 @@ export class ChatView {
         return `Editing the notebook ${base(file)}`;
       case "Bash":
       case "PowerShell":
-        return said ? cap(said) : "Running a command";
+        return said ? cap(said) : commandLabel(str(input.command));
       case "Grep":
         return `Searching the code for "${short(str(input.pattern), 40)}"`;
       case "Glob":
@@ -604,6 +682,125 @@ export class ChatView {
     if (said) return cap(said);
     const tool = name.startsWith("mcp__") ? name.split("__").pop() ?? name : name;
     return cap(tool.replace(/[_-]+/g, " "));
+  }
+
+  /**
+   * What you sent: your words, pasted text in its own folded block, and
+   * the images you attached shown as small previews.
+   */
+  private userText(text: string): HTMLElement {
+    const box = el("div", "ch-user-text");
+    const images: string[] = [];
+    // Pasted blocks: the app wraps them in <pasted_content id="..."> tags.
+    const pieces = text.split(/<pasted_content[^>]*>([\s\S]*?)<\/pasted_content[^>]*>/);
+    pieces.forEach((piece, i) => {
+      const clean = piece
+        .replace(IMAGE_PATH, (_m, quoted: string, bare: string) => {
+          images.push(quoted || bare);
+          return "";
+        })
+        .replace(/\[Image #\d+\]/g, "")
+        .replace(/\n{3,}/g, "\n\n")
+        .trim();
+      if (!clean) return;
+      if (i % 2 === 0) {
+        box.append(el("span", "ch-said", clean));
+      } else {
+        const paste = el("details", "ch-paste");
+        const lines = clean.split("\n").length;
+        paste.append(el("summary", "", `PASTED · ${lines} line${lines === 1 ? "" : "s"}`), el("div", "ch-paste-body", clean));
+        paste.open = lines <= 6;
+        box.append(paste);
+      }
+    });
+    if (images.length) {
+      const strip = el("div", "ch-thumbs");
+      for (const path of [...new Set(images)]) {
+        const thumb = el("button", "ch-thumb");
+        thumb.type = "button";
+        thumb.title = `${path}\nOpen the image`;
+        thumb.append(el("span", "", base(path)));
+        thumb.addEventListener("click", () => this.host.openFile(path));
+        void this.host.imageData(path).then((src) => {
+          if (!src) return thumb.classList.add("missing");
+          const img = el("img");
+          img.src = src;
+          img.alt = base(path);
+          img.decoding = "async";
+          thumb.prepend(img);
+        });
+        strip.append(thumb);
+      }
+      box.append(strip);
+    }
+    if (!box.childElementCount) box.append(el("span", "ch-said", text.trim()));
+    return box;
+  }
+
+  /** A background command or helper ended: a small card instead of the raw notification. */
+  private addTaskNote(entry: ChatEntry, live: boolean): void {
+    const text = entry.text;
+    const status = tag(text, "status") || "completed";
+    const id = tag(text, "tool-use-id") || tag(text, "task-id");
+    let summary = tag(text, "summary");
+    // 'Background command "cd …; node release.mjs …" completed (exit code 0)'
+    const quoted = summary.match(/"([\s\S]*)"/);
+    if (quoted && quoted[1].length > 60) summary = summary.replace(quoted[0], `"${commandLabel(quoted[1]).replace(/^Running /, "")}"`);
+    const ok = status === "completed";
+    const card = el("div", `ch-task ${ok ? "ok" : "bad"}${live ? " live" : ""}`);
+    const title = ok ? "BACKGROUND TASK DONE" : status === "killed" || status === "stopped" ? "BACKGROUND TASK STOPPED" : "BACKGROUND TASK FAILED";
+    card.append(el("span", "ch-task-mark", ok ? "✓" : "✗"), el("b", "", title), el("span", "ch-task-what", summary.replace(/\s*\(exit code 0\)$/, "")));
+    if (entry.time) card.title = new Date(entry.time).toLocaleString();
+    this.list.append(card);
+    const at = Date.parse(entry.time);
+    const recent = live || (!Number.isNaN(at) && Date.now() - at < 60_000);
+    if (id) this.host.taskDone(id, status, summary.slice(0, 80), recent);
+  }
+
+  /**
+   * Tool calls in a row fold into one line of steps ("12 steps · 8
+   * commands, 3 files read"); the newest step stays visible under it.
+   */
+  private group(entry: ChatEntry): void {
+    const card = this.tools.get(entry.toolId)?.el;
+    if (!card || card.classList.contains("solo")) return;
+    const prev = card.previousElementSibling as HTMLElement | null;
+    if (prev?.classList.contains("ch-steps")) {
+      prev.querySelector(".ch-steps-body")!.append(card);
+      this.drawSteps(prev);
+    } else if (prev?.classList.contains("ch-tool") && !prev.classList.contains("solo")) {
+      const steps = el("div", "ch-steps");
+      const head = el("button", "ch-steps-head");
+      head.type = "button";
+      head.addEventListener("click", () => {
+        steps.classList.toggle("open");
+        this.drawSteps(steps);
+      });
+      const body = el("div", "ch-steps-body");
+      prev.replaceWith(steps);
+      body.append(prev, card);
+      steps.append(head, body);
+      this.drawSteps(steps);
+    }
+  }
+
+  private drawSteps(steps: HTMLElement): void {
+    const cards = [...steps.querySelectorAll<HTMLElement>(".ch-steps-body > .ch-tool")];
+    const counts = new Map<string, number>();
+    for (const c of cards) counts.set(c.dataset.cat ?? "other", (counts.get(c.dataset.cat ?? "other") ?? 0) + 1);
+    const parts = [...counts]
+      .sort((a, b) => b[1] - a[1])
+      .map(([cat, n]) => `${n} ${CATEGORY_WORDS[cat]?.[n === 1 ? 0 : 1] ?? cat}`);
+    const failed = cards.filter((c) => c.classList.contains("failed")).length;
+    const running = cards.some((c) => !c.classList.contains("done") && !c.classList.contains("failed"));
+    const head = steps.querySelector(".ch-steps-head")!;
+    const open = steps.classList.contains("open");
+    head.replaceChildren(
+      el("span", "ch-tool-dot", open ? "▾" : "▸"),
+      el("span", "ch-steps-what", `${cards.length} steps · ${parts.join(", ")}`),
+      el("i", "ch-state", running ? "…" : failed ? `${failed} failed` : "✓"),
+    );
+    steps.classList.toggle("failed", failed > 0);
   }
 
   private addTool(entry: ChatEntry): void {
@@ -715,6 +912,8 @@ export class ChatView {
       body.append(p);
     }
     if (!body.childElementCount) body.remove();
+    card.dataset.cat = category(name, input);
+    if (SOLO.has(name)) card.classList.add("solo");
     this.tools.set(entry.toolId, { el: card, name, input, state, body, done: false });
     this.list.append(card);
   }
@@ -722,6 +921,10 @@ export class ChatView {
   private addResult(entry: ChatEntry): void {
     const card = this.tools.get(entry.toolId);
     if (!card) return;
+    queueMicrotask(() => {
+      const steps = card.el.closest<HTMLElement>(".ch-steps");
+      if (steps) this.drawSteps(steps);
+    });
     card.done = true;
     card.el.classList.add(entry.error ? "failed" : "done");
     card.state.textContent = entry.error ? "✗" : "✓";

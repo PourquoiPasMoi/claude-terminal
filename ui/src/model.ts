@@ -25,7 +25,21 @@ export interface FileEntry {
 }
 
 /** Which part of a terminal's state changed. */
-export type Change = "activity" | "status" | "stats" | "log" | "files" | "usage";
+export type Change = "activity" | "status" | "stats" | "log" | "files" | "usage" | "background";
+
+/** A command or helper agent running in the background. */
+export interface BackgroundTask {
+  id: string;
+  label: string;
+  since: number;
+  /** Set when it ended: how, and when (for the goodbye animation). */
+  ended?: { status: string; at: number };
+}
+
+/** Background tasks forgotten after this long without news. */
+const BACKGROUND_MAX_MS = 12 * 3600_000;
+/** How long an ended task stays on screen for its goodbye. */
+export const BACKGROUND_BYE_MS = 2600;
 
 /**
  * Everything the operator panel knows about one terminal: what Claude is
@@ -44,6 +58,8 @@ export class PaneModel {
   transcript: string | null = null;
   usage: UsageReport | null = null;
   cwd = "";
+  /** Commands and helpers still running in the background, by tool call id. */
+  background = new Map<string, BackgroundTask>();
   /** Model and effort picked for this terminal ("" = Claude's default). */
   pick = { model: "", effort: "" };
 
@@ -81,6 +97,10 @@ export class PaneModel {
 
   offline(): void {
     this.startedAt = 0;
+    if (this.background.size) {
+      this.background.clear();
+      this.onChange("background");
+    }
     this.set("offline", this.theme.words.offline, "", false);
     this.addLog("LINK", "session closed");
   }
@@ -163,6 +183,7 @@ export class PaneModel {
       }
       case "PostToolUse":
         if (event.file) this.touch(event.file);
+        if (event.background && event.id) this.startBackground(event.id, detail || event.tool || "task");
         this.set("thinking", words.thinking, "", false);
         break;
       case "PostToolUseFailure":
@@ -219,6 +240,46 @@ export class PaneModel {
         if (this.quietWindows >= 3) this.set("thinking", this.theme.words.thinking, "", false);
       }
     }
+  }
+
+  private startBackground(id: string, label: string): void {
+    this.background.set(id, { id, label: label.split("\n")[0].slice(0, 80), since: Date.now() });
+    this.addLog("BACKGROUND", label);
+    this.onChange("background");
+  }
+
+  /**
+   * A task notification arrived in the conversation: a background command
+   * or helper ended. `live` when it just happened (not old history).
+   */
+  endBackground(id: string, status: string, label: string, live: boolean): void {
+    const task = this.background.get(id);
+    if (!task) {
+      if (!live) return;
+      // Started before this app saw it: still say it is done.
+      this.background.set(id, { id, label, since: Date.now(), ended: { status, at: Date.now() } });
+    } else {
+      task.ended = { status, at: Date.now() };
+    }
+    const name = task?.label || label;
+    this.addLog(status === "completed" ? "TASK DONE" : "TASK ENDED", name);
+    if (live && !this.busy) {
+      this.set("idle", status === "completed" ? "TASK DONE" : `TASK ${status.toUpperCase()}`, name, true);
+      this.revertTo = { activity: "idle", status: this.theme.words.idle };
+      this.revertAt = performance.now() + 4000;
+    }
+    this.onChange("background", live);
+    window.setTimeout(() => {
+      this.background.delete(id);
+      this.onChange("background");
+    }, BACKGROUND_BYE_MS);
+  }
+
+  /** Background tasks to show: running ones and those saying goodbye. */
+  tasks(): BackgroundTask[] {
+    const now = Date.now();
+    for (const [id, t] of this.background) if (!t.ended && now - t.since > BACKGROUND_MAX_MS) this.background.delete(id);
+    return [...this.background.values()];
   }
 
   private set(activity: Activity, status: string, detail: string, pulse: boolean): void {

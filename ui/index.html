@@ -66,6 +66,7 @@
         <div id="hud-divider" class="panel-divider" title="Drag to resize"></div>
         <aside id="hud">
           <div class="hud-head"><span>OPERATOR</span><span id="hud-link">NO LINK</span></div>
+          <div id="hud-top">
           <canvas id="entity" width="240" height="190" aria-hidden="true"></canvas>
           <div id="power" title="The model and thinking effort this terminal is using">
             <span><i>MODEL</i><b id="power-model">--</b></span>
@@ -87,12 +88,15 @@
             <div><dt>SESSION COST</dt><dd id="cost-session">--</dd></div>
             <div><dt>PROJECT TOTAL</dt><dd id="cost-project">--</dd></div>
           </dl>
-          <div class="hud-tabs" role="tablist">
+          </div>
+          <div id="hud-split" class="hud-split" role="separator" aria-orientation="horizontal" title="Drag to make the operator part taller or shorter. Double-click: back to its natural height."></div>
+          <div id="hud-tabs" class="hud-tabs" role="tablist">
             <button id="tab-files" type="button" role="tab" aria-selected="true">FILES</button>
             <button id="tab-git" type="button" role="tab" aria-selected="false">GIT</button>
             <button id="tab-log" type="button" role="tab" aria-selected="false" title="Activity log">LOG</button>
             <button id="tab-ctx" type="button" role="tab" aria-selected="false" title="What fills the context window">CONTEXT</button>
             <button id="tab-vision" type="button" role="tab" aria-selected="false" title="Images Claude has looked at">VISION</button>
+            <button id="tab-more" class="tab-more" type="button" title="Choose which tabs show (or right-click the tabs)" aria-label="Choose tabs">⋯</button>
           </div>
           <ol id="hud-list" class="log"></ol>
         </aside>

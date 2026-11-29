@@ -54,6 +54,8 @@ struct HookEvent {
     /// What the tool call contains, for the work panel: code written, an
     /// edit, a command or its output. Stays on this machine (UI only).
     work: Option<Value>,
+    /// The call started something that keeps running in the background.
+    background: bool,
 }
 
 fn random_token() -> String {
@@ -235,6 +237,20 @@ fn summarize(session: u32, payload: &Value) -> HookEvent {
             .unwrap_or(false);
 
     let work = work(&event, tool.as_deref(), payload);
+    // A command or helper agent started in the background: it goes on
+    // after this call returns, until a task notification says it ended.
+    let background = event == "PostToolUse"
+        && payload
+            .get("tool_input")
+            .and_then(|i| i.get("run_in_background"))
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+    // Its own description names it best ("Build the release").
+    let detail = if background {
+        payload.get("tool_input").and_then(|i| text(i, "description")).or(detail)
+    } else {
+        detail
+    };
     HookEvent {
         session,
         event,
@@ -245,6 +261,7 @@ fn summarize(session: u32, payload: &Value) -> HookEvent {
         transcript: text(payload, "transcript_path"),
         id: text(payload, "tool_use_id"),
         work,
+        background,
     }
 }
 

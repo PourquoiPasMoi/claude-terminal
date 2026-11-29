@@ -9,6 +9,7 @@ import { Hud } from "./hud";
 import { Layouts } from "./layouts";
 import { inUse, launchLatest, power } from "./launch";
 import { showMenu } from "./menu";
+import { HudLayout } from "./hudlayout";
 import { Network, type RemoteProject } from "./network";
 import type { SessionInfo } from "./backend";
 import { Notifier } from "./notify";
@@ -143,6 +144,10 @@ async function main(): Promise<void> {
     openImage: (src, title) => viewer.openImage(src, title, ""),
     dashboard: (cwd) => void dashboard.open(cwd),
   });
+  // The right panel: operator part height and which tabs show.
+  const hudLayout = new HudLayout(() => {
+    for (const pane of workspace.panes) pane.fit();
+  });
   const notifier = new Notifier(backend);
   const dashboard = new Dashboard({
     backend,
@@ -216,6 +221,10 @@ async function main(): Promise<void> {
         }
       }
       if (what === "usage" && pane === workspace.active) updatePower(pane);
+      if (what === "background" && pane === workspace.active) {
+        character.setWorkers(pane.model.tasks());
+        if (pulse) entity.pulse();
+      }
       if (what === "files" && viewer.path) {
         // Reload the open preview if Claude just edited that file again.
         const file = [...pane.model.files.values()].find((f) => f.path === viewer.path);
@@ -275,6 +284,7 @@ async function main(): Promise<void> {
       remember();
       hud.bind(pane.model);
       entity.setActivity(pane.model.activity);
+      character.setWorkers(pane.model.tasks());
       updatePower(pane);
       sidebar.render();
     },
@@ -350,6 +360,31 @@ async function main(): Promise<void> {
       void workspace.load(layout, resume);
     },
     busy: () => workspace.panes.some((p) => p.model.working),
+    panels: () => ({
+      side: document.body.classList.contains("side-on"),
+      hud: document.body.classList.contains("hud-on"),
+      sideWidth: Number(load("sideWidth")) || null,
+      hudWidth: Number(load("hudWidth")) || null,
+      hudPanel: hudLayout.snapshot(),
+    }),
+    setPanels: (state) => {
+      const show = (button: string, key: string, className: string, on: boolean) => {
+        document.body.classList.toggle(className, on);
+        el(button).setAttribute("aria-pressed", String(on));
+        save(key, on ? "1" : "0");
+      };
+      show("btn-side", "side", "side-on", state.side);
+      show("btn-hud", "hud", "hud-on", state.hud);
+      for (const [id, key, width] of [
+        ["side", "sideWidth", state.sideWidth],
+        ["hud", "hudWidth", state.hudWidth],
+      ] as const) {
+        el(id).style.width = width ? `${width}px` : "";
+        save(key, width ? String(width) : "");
+      }
+      if (state.hudPanel) hudLayout.apply(state.hudPanel);
+      for (const pane of workspace.panes) pane.fit();
+    },
   });
   el("side").append(layouts.el);
 

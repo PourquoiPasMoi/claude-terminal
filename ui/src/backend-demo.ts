@@ -31,6 +31,8 @@ export function createBackend(): Backend {
   const script: { at: number; out?: string; hook?: Omit<HookEvent, "session"> }[] = [
     { at: 600, out: "\x1b[1m> fix the failing login test\x1b[0m\r\n\r\n" },
     { at: 700, hook: { event: "UserPromptSubmit" } },
+    { at: 900, hook: { event: "PostToolUse", tool: "Bash", detail: "Build the release", id: "bg1", background: true } },
+    { at: 1200, hook: { event: "PostToolUse", tool: "Agent", detail: "Review the code", id: "bg2", background: true } },
     { at: 2600, out: "\x1b[38;5;208m●\x1b[0m I'll look at the test first.\r\n\r\n" },
     { at: 2900, hook: { event: "PreToolUse", tool: "Read", detail: `${root}/tests/login.test.ts` } },
     { at: 3000, out: "  \x1b[2mRead\x1b[0m tests/login.test.ts\r\n" },
@@ -209,6 +211,10 @@ export function createBackend(): Backend {
       };
     },
     async readFile(path) {
+      if (/\.png$/.test(path)) {
+        const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="160" height="100"><rect width="160" height="100" fill="#031"/><rect x="10" y="10" width="90" height="8" fill="#3f8"/><rect x="10" y="26" width="130" height="5" fill="#3f8" opacity=".5"/><rect x="10" y="38" width="110" height="5" fill="#3f8" opacity=".5"/></svg>';
+        return { kind: "image", text: "", data: `data:image/svg+xml;base64,${btoa(svg)}`, size: svg.length, truncated: false };
+      }
       const text = sample[path] ?? "(demo file)\n";
       return { kind: "text", text, data: "", size: text.length, truncated: false };
     },
@@ -306,6 +312,16 @@ export function createBackend(): Backend {
           e("tool", "7", { name: "Bash", toolId: "b1", input: { command: "npm test" } }),
           e("result", "8", { toolId: "b1", text: "PASS tests/login.test.ts\n  4 passed" }),
           e("text", "9", { text: "Fixed. The check used `<` where an expired token needs `<=`.\n\n- one line changed\n- all 4 tests pass" }),
+          e("user", "10", { text: 'make the release\n<pasted_content id="p1">\nnode scripts/release.mjs notes/v1.md\nwhat it printed last time\n</pasted_content id="p1">\n/tmp/claude-terminal/pasted/image-1.png' }),
+          e("tool", "11", { name: "Bash", toolId: "b2", input: { command: 'cd "/Users/me/project"; git status --short' } }),
+          e("result", "12", { toolId: "b2", text: "M src/auth/session.ts" }),
+          e("tool", "13", { name: "Bash", toolId: "b3", input: { command: "cd /Users/me/project && npx tsc --noEmit -p ." } }),
+          e("result", "14", { toolId: "b3", text: "" }),
+          e("tool", "15", { name: "Read", toolId: "r2", input: { file_path: `${root}/src/clock.ts` } }),
+          e("result", "16", { toolId: "r2", text: "1 x" }),
+          e("tool", "17", { name: "Bash", toolId: "b4", input: { command: "node scripts/release.mjs notes/v1.md", run_in_background: true } }),
+          e("result", "18", { toolId: "b4", text: "Command running in background with ID: abc" }),
+          e("user", "19", { text: '<task-notification>\n<task-id>abc</task-id>\n<tool-use-id>b4</tool-use-id>\n<status>completed</status>\n<summary>Background command "cd \"/Users/me/project\"; export X=1; node scripts/release.mjs notes/v1.md 2>&1 | tail -4" completed (exit code 0)</summary>\n</task-notification>' }),
         ],
       };
     },

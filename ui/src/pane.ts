@@ -80,6 +80,8 @@ export class Pane {
   private trayList: HTMLElement;
   private images: { url: string; path: string; own: boolean }[] = [];
   private cwdLabel: HTMLElement;
+  /** Ticks of the chat timer while the chat view is hidden. */
+  private quietPolls = 0;
   private pickButton: HTMLButtonElement;
   /** Model and effort for this terminal ("" = Claude's default). */
   private pick = { model: launchModel(), effort: launchEffort() };
@@ -220,6 +222,12 @@ export class Pane {
       readChat: (path, offset) => this.host.backend.chatSince(path, offset),
       glyphs: () => this.host.theme.rain.glyphs,
       shortcut: (event) => this.chatShortcut(event),
+      taskDone: (id, status, label, live) => this.model.endBackground(id, status, label, live),
+      imageData: (path) =>
+        this.host.backend
+          .readFile(path)
+          .then((view) => (view.kind === "image" ? view.data : null))
+          .catch(() => null),
     });
     body.append(termBox, this.chat.el, this.tray, divider, this.work.el);
     this.el.append(head, body);
@@ -262,7 +270,15 @@ export class Pane {
     // The chat view follows the conversation file and the terminal's state.
     this.chatTimer = window.setInterval(() => {
       this.watchRemote();
-      if (!this.el.classList.contains("chat-on")) return;
+      if (!this.el.classList.contains("chat-on")) {
+        // Background tasks end with a notification in the conversation:
+        // keep reading it (less often) so the operator panel hears about it.
+        if (this.model.background.size && ++this.quietPolls % 4 === 0) {
+          this.chat.setTranscript(this.model.transcript);
+          void this.chat.poll();
+        }
+        return;
+      }
       this.chat.setTranscript(this.model.transcript);
       void this.chat.poll();
       this.chat.update(this.model);

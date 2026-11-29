@@ -1,3 +1,4 @@
+import { BACKGROUND_BYE_MS, type BackgroundTask } from "./model";
 import type { Activity, Theme } from "./theme";
 
 /**
@@ -135,6 +136,9 @@ export class Character {
   private pointer: Pt | null = null;
   private pointerAt = 0;
   private fade = 0;
+  /** Background tasks: small Claudes working at their desks behind the big one. */
+  private workers: BackgroundTask[] = [];
+  private workerSince = new Map<string, number>();
 
   constructor(
     canvas: HTMLCanvasElement,
@@ -161,6 +165,14 @@ export class Character {
   setPointer(x: number | null, y = 0): void {
     this.pointer = x === null ? null : [x, y];
     if (x !== null) this.pointerAt = performance.now();
+  }
+
+  /** The background tasks of the terminal on screen. */
+  setWorkers(tasks: BackgroundTask[]): void {
+    const now = performance.now();
+    for (const t of tasks) if (!this.workerSince.has(t.id)) this.workerSince.set(t.id, now);
+    for (const id of [...this.workerSince.keys()]) if (!tasks.some((t) => t.id === id)) this.workerSince.delete(id);
+    this.workers = tasks;
   }
 
   /** Something happened (a prompt, a reply): a happy jump. */
@@ -216,6 +228,8 @@ export class Character {
     ctx.fillStyle = glow;
     ctx.fillRect(0, 0, w, h);
     ctx.globalAlpha = 1;
+
+    this.drawWorkers(time, fg, bright, dim);
 
     // Floor line and shadow.
     ctx.fillStyle = dim;
@@ -369,6 +383,80 @@ export class Character {
     }
     ctx.globalAlpha = 1;
     this.drawSparks(dt);
+  }
+
+  // ---- background workers -----------------------------------------------------
+
+  /**
+   * One small Claude per background task, far behind the big one, typing at
+   * a little screen. When its task ends it jumps, shows a tick and fades.
+   */
+  private drawWorkers(t: number, fg: string, bright: string, dim: string): void {
+    if (!this.workers.length) return;
+    const { ctx, w } = this;
+    const u = 3;
+    const bodyW = BODY[0].length * u;
+    const floor = 88;
+    const now = performance.now();
+    const slots = [-88, 88, -50, 50];
+    // A faint far floor.
+    ctx.fillStyle = dim;
+    ctx.globalAlpha = 0.16;
+    ctx.fillRect(10, floor, w - 20, 1);
+    this.workers.slice(0, slots.length).forEach((task, i) => {
+      const facing = slots[i] < 0 ? 1 : -1;
+      const born = Math.min(1, (now - (this.workerSince.get(task.id) ?? now)) / 500);
+      const bye = task.ended ? Math.min(1, (Date.now() - task.ended.at) / BACKGROUND_BYE_MS) : 0;
+      const hop = task.ended ? Math.abs(Math.sin(bye * Math.PI * 3)) * 6 * (1 - bye) : 0;
+      const alpha = (task.ended ? 0.9 : 0.5) * born * (1 - bye * bye);
+      const bx = Math.round(w / 2 + slots[i] - bodyW / 2);
+      const by = Math.round(floor - 5 * u - hop - (1 - born) * 4);
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = task.ended ? bright : fg;
+      // Body, arms tapping while it works.
+      BODY.forEach((row, ry) =>
+        [...row].forEach((c, rx) => {
+          if (c !== "#") return;
+          let dy = 0;
+          if (!task.ended && ry === 2 && (rx === 0 || rx === row.length - 1)) dy = (Math.floor(t * 9 + i * 1.7) + rx) % 2 ? -1 : 0;
+          ctx.fillRect(bx + rx * u, by + ry * u + dy, u, u);
+        }),
+      );
+      LEGS.forEach((lx) => ctx.fillRect(bx + lx * u, by + 4 * u, u, u));
+      // Its screen, flickering with work.
+      const sx = facing > 0 ? bx + bodyW + 3 : bx - 18;
+      ctx.globalAlpha = alpha * 0.9;
+      ctx.strokeStyle = fg;
+      ctx.lineWidth = 1;
+      ctx.strokeRect(sx + 0.5, by - 2.5, 15, 11);
+      ctx.fillRect(sx + 6, by + 9, 4, 2);
+      ctx.fillRect(sx + 3, by + 11, 10, 1);
+      if (!task.ended) {
+        for (let line = 0; line < 4; line++) {
+          const len = 3 + ((Math.floor(t * 6 + line * 3 + i * 5) * 7) % 9);
+          ctx.globalAlpha = alpha * 0.8;
+          ctx.fillRect(sx + 2, by - 0.5 + line * 2, len, 1);
+        }
+      }
+      if (task.ended) {
+        // A tick (or a cross) above its head.
+        ctx.globalAlpha = Math.max(0, 1 - bye);
+        ctx.fillStyle = task.ended.status === "completed" ? bright : this.theme.colors.alert;
+        ctx.font = "bold 12px monospace";
+        ctx.textAlign = "center";
+        ctx.fillText(task.ended.status === "completed" ? "✓" : "✗", bx + bodyW / 2, by - 6 - bye * 10);
+      }
+    });
+    const more = this.workers.length - slots.length;
+    if (more > 0) {
+      ctx.globalAlpha = 0.6;
+      ctx.fillStyle = dim;
+      ctx.font = "10px monospace";
+      ctx.textAlign = "center";
+      ctx.fillText(`+${more}`, w / 2, floor - 2);
+    }
+    ctx.globalAlpha = 1;
+    ctx.textAlign = "start";
   }
 
   // ---- props ------------------------------------------------------------------

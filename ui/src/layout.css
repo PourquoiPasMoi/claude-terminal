@@ -1863,3 +1863,69 @@ body.dragging-x .term-box {
   height: 72%;
   overflow: visible;
 }
+
+/* ---- right panel: operator part, resize line, tabs ------------------------ */
+#hud-top {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--dim) transparent;
+}
+body.hud-no-tabs #hud-top {
+  flex: 1;
+  height: auto !important;
+}
+body.hud-no-tabs #hud-split,
+body.hud-no-tabs #hud-list,
+body.hud-no-tabs .hud-tabs button[role="tab"] {
+  display: none;
+}
+body.hud-no-tabs .hud-tabs {
+  justify-content: flex-end;
+}
+.hud-split {
+  flex: none;
+  position: relative;
+  height: 7px;
+  margin: -3px 0 -4px;
+  z-index: 2;
+  cursor: row-resize;
+  touch-action: none;
+}
+.hud-split::after {
+  content: "";
+  position: absolute;
+  left: 40%;
+  right: 40%;
+  top: 2px;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--line);
+  transition: background var(--duration-fast, 150ms), left 150ms ease-out, right 150ms ease-out;
+}
+.hud-split:hover::after,
+body.dragging-y .hud-split::after {
+  left: 10px;
+  right: 10px;
+  background: var(--fg);
+}
+body.dragging-y {
+  cursor: row-resize;
+}
+body.dragging-y .term-box {
+  pointer-events: none;
+}
+.hud-tabs .tab-more {
+  flex: none;
+  width: 28px;
+  padding: 6px 0;
+  text-align: center;
+  letter-spacing: 0;
+}
+.hud-tabs button[hidden] {
+  display: none;
+}

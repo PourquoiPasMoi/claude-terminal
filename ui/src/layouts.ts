@@ -1,3 +1,4 @@
+import type { HudState } from "./hudlayout";
 import { showMenu } from "./menu";
 import { prefJson, setPrefJson } from "./prefs";
 import { countPanes, type Layout } from "./workspace";
@@ -9,12 +10,27 @@ export interface LayoutsHost {
   load(layout: Layout, resume: boolean): void;
   /** Is Claude working in any terminal right now? */
   busy(): boolean;
+  /** The panels around the terminals (widths, shown or not, the right panel's tabs and split). */
+  panels(): PanelState;
+  /** Put saved panels back. */
+  setPanels(state: PanelState): void;
+}
+
+/** The app's panels as saved with a layout. */
+export interface PanelState {
+  side: boolean;
+  hud: boolean;
+  sideWidth: number | null;
+  hudWidth: number | null;
+  hudPanel: HudState;
 }
 
 interface Saved {
   name: string;
   layout: Layout;
   saved: number;
+  /** Older saves have no panels: only the terminals come back. */
+  panels?: PanelState;
 }
 
 const nameOf = (path: string) => path.replace(/[\\/]+$/, "").split(/[\\/]/).pop() || path;
@@ -103,6 +119,7 @@ export class Layouts {
     const where = [...new Set(folders(item.layout).map(nameOf))].join(", ");
     b.title =
       `${item.name}\n${count} terminal${count === 1 ? "" : "s"}: ${where}\n` +
+      (item.panels ? "With its panels (sizes, tabs).\n" : "") +
       "Click to open and resume its conversations. Right-click for more.";
     const name = document.createElement("b");
     name.textContent = item.name;
@@ -124,6 +141,7 @@ export class Layouts {
       }
       window.clearTimeout(armed);
       this.host.load(item.layout, resume);
+      if (item.panels) this.host.setPanels(item.panels);
     };
     b.addEventListener("click", () => open(true));
     b.addEventListener("contextmenu", (event) =>
@@ -134,7 +152,7 @@ export class Layouts {
         {
           label: "Replace with current terminals",
           action: () => {
-            this.items[i] = { ...item, layout: this.host.snapshot(), saved: Date.now() };
+            this.items[i] = { ...item, layout: this.host.snapshot(), panels: this.host.panels(), saved: Date.now() };
             this.save();
             this.render();
           },
@@ -194,7 +212,7 @@ export class Layouts {
   }
 
   private add(name: string): void {
-    this.items.unshift({ name, layout: this.host.snapshot(), saved: Date.now() });
+    this.items.unshift({ name, layout: this.host.snapshot(), panels: this.host.panels(), saved: Date.now() });
     this.save();
     this.render();
   }
