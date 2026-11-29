@@ -1,0 +1,250 @@
+/* Settings: tabs on the left with a search box, one section at a time on
+   the right, each setting a row with its explanation and its control. */
+
+.settings-body {
+  display: flex;
+  padding: 0;
+  overflow: hidden;
+}
+.set-nav {
+  flex: none;
+  width: 196px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 12px 10px;
+  border-right: 1px solid var(--line);
+  overflow-y: auto;
+}
+#set-search {
+  margin-bottom: 10px;
+  padding: 6px 8px;
+  font: inherit;
+  color: var(--bright);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  outline: none;
+  user-select: text;
+  -webkit-user-select: text;
+}
+#set-search:focus {
+  border-color: var(--fg);
+}
+#set-search::placeholder {
+  color: var(--dim);
+}
+#set-search::-webkit-search-cancel-button {
+  filter: grayscale(1) brightness(1.6);
+}
+.set-tab {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  text-align: left;
+  letter-spacing: 0.12em;
+  color: var(--dim);
+  border-left: 2px solid transparent;
+}
+.set-tab:hover {
+  color: var(--bright);
+  background: rgba(var(--fg-rgb), 0.06);
+}
+.set-tab[aria-selected="true"] {
+  color: var(--bright);
+  background: rgba(var(--fg-rgb), 0.12);
+  border-left-color: var(--fg);
+}
+.set-nav:has(~ .set-main.searching) .set-tab {
+  opacity: 0.45;
+}
+.set-nav:has(~ .set-main.searching) .set-tab[aria-selected="true"] {
+  background: none;
+  border-left-color: transparent;
+}
+.set-nav:has(~ .set-main.searching) .set-tab.has-match {
+  opacity: 1;
+  color: var(--fg);
+}
+#set-tab-update {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--alert);
+  box-shadow: 0 0 6px var(--alert);
+}
+#set-tab-update[hidden] {
+  display: none;
+}
+
+.set-main {
+  flex: 1;
+  min-width: 0;
+  overflow-y: auto;
+  padding: 16px 24px 30px;
+}
+.set-pane[hidden],
+.set-block[hidden],
+.set-row[hidden],
+.cmd[hidden],
+.snippet[hidden] {
+  display: none;
+}
+.set-pane {
+  max-width: 820px;
+}
+.set-main.searching .set-pane {
+  margin-bottom: 18px;
+}
+.set-pane > h2 {
+  margin: 0 0 14px;
+  font: inherit;
+  font-size: 13px;
+  letter-spacing: 0.16em;
+  color: var(--bright);
+}
+.set-main.searching .set-pane > h2 {
+  font-size: 10px;
+  color: var(--dim);
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 4px;
+}
+.set-block {
+  margin-bottom: 22px;
+}
+.set-block > h3 {
+  margin: 0 0 6px;
+  font: inherit;
+  font-size: 10px;
+  letter-spacing: 0.16em;
+  color: var(--dim);
+}
+.set-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  margin-top: -1px;
+  background: var(--panel);
+}
+.set-pane > .set-row {
+  margin: 0 0 10px;
+}
+.set-row.wide {
+  flex-wrap: wrap;
+}
+.set-row.wide .set-ctl {
+  flex: 1 1 auto;
+  justify-content: flex-end;
+}
+.set-text {
+  min-width: 0;
+  flex: 1 1 240px;
+}
+.set-text b {
+  font-weight: normal;
+  color: var(--bright);
+}
+.set-text p {
+  margin: 3px 0 0;
+  color: var(--dim);
+  line-height: 1.45;
+}
+.set-text p:empty {
+  display: none;
+}
+.set-ctl {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.set-row.flash {
+  animation: set-flash 1.2s ease-out;
+}
+@keyframes set-flash {
+  0%,
+  40% {
+    border-color: var(--fg);
+    background: rgba(var(--fg-rgb), 0.16);
+  }
+}
+.set-btn {
+  padding: 4px 12px;
+  letter-spacing: 0.1em;
+  color: var(--fg);
+  border: 1px solid var(--line);
+}
+.set-btn:hover {
+  color: var(--bg);
+  background: var(--fg);
+  border-color: var(--fg);
+}
+.set-empty {
+  color: var(--dim);
+}
+.set-row.about {
+  margin: 0;
+  border-bottom-width: 1px;
+}
+.set-keys kbd {
+  padding: 2px 6px;
+  font: inherit;
+  font-size: 11px;
+  color: var(--bright);
+  border: 1px solid var(--line);
+  background: var(--bg);
+}
+
+/* On/off switches instead of plain checkboxes. */
+input.switch {
+  appearance: none;
+  -webkit-appearance: none;
+  position: relative;
+  width: 36px;
+  height: 18px;
+  margin: 0;
+  cursor: pointer;
+  border: 1px solid var(--dim);
+  background: var(--bg);
+  transition: background 0.15s, border-color 0.15s;
+}
+input.switch::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 12px;
+  height: 12px;
+  background: var(--dim);
+  transition: transform 0.15s, background 0.15s;
+}
+input.switch:checked {
+  border-color: var(--fg);
+  background: rgba(var(--fg-rgb), 0.2);
+}
+input.switch:checked::after {
+  transform: translateX(18px);
+  background: var(--bright);
+  box-shadow: 0 0 6px var(--fg);
+}
+input.switch:focus-visible {
+  outline: 1px solid var(--bright);
+  outline-offset: 2px;
+}
+
+/* Commands and saved prompts keep their own layout inside a pane. */
+.set-pane .cmd-group:first-of-type {
+  margin-top: 6px;
+}
+.set-pane .set-status:not(:empty) {
+  margin: 6px 0;
+}
+
+@media (max-width: 860px) {
+  .set-nav {
+    width: 150px;
+  }
+}

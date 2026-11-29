@@ -8,6 +8,7 @@
     <link rel="stylesheet" href="/src/layout.css" />
     <link rel="stylesheet" href="/src/features.css" />
     <link rel="stylesheet" href="/src/chat.css" />
+    <link rel="stylesheet" href="/src/settings.css" />
   </head>
   <body>
     <canvas id="rain" aria-hidden="true"></canvas>
@@ -101,115 +102,221 @@
             <button id="settings-close" type="button" title="Close (Esc)">CLOSE</button>
           </header>
           <div class="settings-body">
-            <section class="set-group wide">
-              <h2>COMMANDS</h2>
-              <p class="set-hint first">Click a command to run it in the focused terminal, same as typing it after "/".</p>
-              <div class="set-field">
-                <span>Switch model now</span>
-                <div id="set-switch" class="chips"></div>
-              </div>
-              <p id="set-cmd-status" class="set-status error" aria-live="polite"></p>
-              <div id="set-commands"></div>
-              <div class="cmd-group" hidden>
-                <h3>YOUR COMMANDS AND SKILLS</h3>
-                <div id="set-custom" class="cmd-grid"></div>
-              </div>
-            </section>
-            <section class="set-group">
-              <h2>NEW SESSIONS</h2>
-              <div class="set-field">
-                <span>Model</span>
-                <div id="set-model" class="chips"></div>
-              </div>
-              <div class="set-field">
-                <span>Thinking effort</span>
-                <div id="set-effort" class="chips"></div>
-              </div>
-              <div class="set-field">
-                <span>Permissions</span>
-                <div id="set-mode" class="chips"></div>
-              </div>
-              <p id="set-mode-hint" class="set-hint"></p>
-              <label class="set-check"><input id="set-latest" type="checkbox" /> On start, reopen the latest conversation</label>
-              <p class="set-hint">Instead of an empty session, the app resumes the most recent conversation in the last project folder.</p>
-              <label class="set-check"><input id="set-chat" type="checkbox" /> Chat view: show the conversation instead of the terminal</label>
-              <p class="set-hint">Claude keeps running in the terminal, hidden. You see its replies, the files it changes and the commands it runs as a chat, and type into a prompt box. Ctrl+Shift+T or the TERMINAL button in a terminal's header switches between the two.</p>
-              <label class="set-check"><input id="set-focus" type="checkbox" /> Focus view: keep code out of the terminal</label>
-              <p class="set-hint">The terminal shows only your prompt, Claude's summary and its reply. Code it writes, edits and commands go to the WORK panel under it.</p>
-              <p class="set-hint">Used when a new terminal starts. To change a running one, use the model button in its header.</p>
-            </section>
-            <section class="set-group">
-              <h2>APPEARANCE</h2>
-              <div class="set-field">
-                <span>Theme</span>
-                <div id="set-theme" class="chips"></div>
-              </div>
-              <div class="set-field">
-                <span>Terminal font</span>
-                <div id="set-font" class="chips"></div>
-              </div>
-              <div class="set-field">
-                <span>Text size</span>
-                <div id="set-size" class="chips"></div>
-              </div>
-              <div class="set-field">
-                <span>Background rain</span>
-                <div id="set-rain" class="chips"></div>
-              </div>
-              <div class="set-field">
-                <span>Operator</span>
-                <div id="set-operator" class="chips"></div>
-              </div>
-              <p class="set-hint">In a terminal, Ctrl+= and Ctrl+- change the text size and Ctrl+0 puts it back.</p>
-              <label class="set-check"><input id="set-dash-start" type="checkbox" /> Show the dashboard when the app starts</label>
-              <label class="set-check"><input id="set-sound" type="checkbox" /> Typing sounds when you type and while Claude's replies are typed out</label>
-              <label class="set-check"><input id="set-ui-sound" type="checkbox" /> Interface sounds: clicks, folders opening and closing, menus, panels, and a chime when Claude is done or needs you</label>
-              <label class="set-check"><input id="set-hover-sound" type="checkbox" /> A faint tick when the mouse moves onto something you can click</label>
-              <div class="set-field">
-                <span>Sound</span>
-                <div id="set-profile" class="chips"></div>
-              </div>
-              <div class="set-field">
-                <span>Sound volume</span>
-                <div id="set-volume" class="chips"></div>
-              </div>
-              <label class="set-check"><input id="set-fx" type="checkbox" /> Text effects in the chat view (letters scramble as you type, replies decode onto the screen)</label>
-            </section>
-            <section class="set-group">
-              <h2>NOTIFICATIONS</h2>
-              <p class="set-hint first">While the app is in the background, a Windows notification pops up and the taskbar button flashes.</p>
-              <label class="set-check"><input id="set-notify-needs" type="checkbox" /> When Claude needs you (a permission or a question)</label>
-              <label class="set-check"><input id="set-notify-done" type="checkbox" /> When Claude finishes a reply</label>
-              <label class="set-check"><input id="set-notify-sound" type="checkbox" /> Play the notification sound</label>
-              <div class="set-actions">
-                <button id="set-notify-test" type="button">SEND A TEST</button>
-              </div>
-            </section>
-            <section class="set-group wide" id="set-snippets-group">
-              <h2>SAVED PROMPTS</h2>
-              <p class="set-hint first">Open them with PROMPTS in the title bar or Ctrl+Shift+K in a terminal. Enter types the prompt in, Ctrl+Enter sends it too.</p>
-              <div id="set-snippets"></div>
-              <div class="set-actions">
-                <button id="set-snippet-add" type="button">+ ADD PROMPT</button>
-              </div>
-            </section>
-            <section class="set-group">
-              <h2>UPDATES</h2>
-              <p id="set-update-status" class="set-status" aria-live="polite"></p>
-              <div id="set-progress" class="set-progress" hidden><span id="set-progress-fill"></span></div>
-              <pre id="set-update-notes" class="set-notes" hidden></pre>
-              <div class="set-actions">
-                <button id="set-check" type="button">CHECK NOW</button>
-                <button id="set-install" type="button" class="primary" hidden>INSTALL AND RESTART</button>
-                <button id="set-releases" type="button" title="Open the releases page to download the installer yourself">RELEASES PAGE</button>
-              </div>
-              <label class="set-check"><input id="set-auto" type="checkbox" /> Check for updates automatically</label>
-              <p class="set-hint">Updates install over the current version. Your sessions and settings are kept.</p>
-            </section>
-            <section class="set-group">
-              <h2>ABOUT</h2>
-              <p class="set-row"><span>Claude Terminal</span><b id="set-version">--</b></p>
-            </section>
+            <nav class="set-nav" aria-label="Settings sections">
+              <input id="set-search" type="search" placeholder="Search settings" spellcheck="false" autocomplete="off" />
+              <button type="button" class="set-tab" data-tab="general">GENERAL</button>
+              <button type="button" class="set-tab" data-tab="look">APPEARANCE</button>
+              <button type="button" class="set-tab" data-tab="sound">SOUND</button>
+              <button type="button" class="set-tab" data-tab="notify">NOTIFICATIONS</button>
+              <button type="button" class="set-tab" data-tab="commands">COMMANDS</button>
+              <button type="button" class="set-tab" data-tab="prompts">SAVED PROMPTS</button>
+              <button type="button" class="set-tab" data-tab="keys">SHORTCUTS</button>
+              <button type="button" class="set-tab" data-tab="updates">UPDATES <i id="set-tab-update" hidden></i></button>
+            </nav>
+            <div class="set-main" id="set-main">
+              <p id="set-no-match" class="set-empty" hidden>No setting matches that.</p>
+
+              <!-- GENERAL -->
+              <section class="set-pane" data-tab="general">
+                <h2>GENERAL</h2>
+                <div class="set-block">
+                  <h3>WHEN THE APP STARTS</h3>
+                  <div class="set-row" data-k="startup launch open boot home">
+                    <div class="set-text"><b>Show the dashboard</b><p>Cost, usage and your latest conversations, over the terminals until you start typing.</p></div>
+                    <div class="set-ctl"><input id="set-dash-start" type="checkbox" class="switch" /></div>
+                  </div>
+                  <div class="set-row" data-k="startup resume last session continue restore">
+                    <div class="set-text"><b>Reopen the latest conversation</b><p>Instead of an empty session, resume the most recent conversation in the last project folder.</p></div>
+                    <div class="set-ctl"><input id="set-latest" type="checkbox" class="switch" /></div>
+                  </div>
+                </div>
+                <div class="set-block">
+                  <h3>NEW SESSIONS</h3>
+                  <p class="set-hint first">Used when a terminal starts. To change a running one, use the model button in its header.</p>
+                  <div class="set-row wide" data-k="model opus sonnet haiku fable default ai">
+                    <div class="set-text"><b>Model</b></div>
+                    <div class="set-ctl"><div id="set-model" class="chips"></div></div>
+                  </div>
+                  <div class="set-row wide" data-k="thinking effort reasoning low medium high max">
+                    <div class="set-text"><b>Thinking effort</b></div>
+                    <div class="set-ctl"><div id="set-effort" class="chips"></div></div>
+                  </div>
+                  <div class="set-row wide" data-k="permissions mode ask auto edit plan bypass prompts safety">
+                    <div class="set-text"><b>Permissions</b><p id="set-mode-hint"></p></div>
+                    <div class="set-ctl"><div id="set-mode" class="chips"></div></div>
+                  </div>
+                </div>
+                <div class="set-block">
+                  <h3>HOW TERMINALS LOOK</h3>
+                  <div class="set-row" data-k="chat view conversation bubbles terminal hidden ctrl+shift+t">
+                    <div class="set-text"><b>Chat view</b><p>Show the conversation as a chat instead of the raw terminal. Claude keeps running in the terminal, hidden. Ctrl+Shift+T switches between the two.</p></div>
+                    <div class="set-ctl"><input id="set-chat" type="checkbox" class="switch" /></div>
+                  </div>
+                  <div class="set-row" data-k="focus view code work panel diffs terminal">
+                    <div class="set-text"><b>Focus view</b><p>In the terminal, show only your prompt, Claude's summary and its reply. Code, edits and commands go to the WORK panel under it.</p></div>
+                    <div class="set-ctl"><input id="set-focus" type="checkbox" class="switch" /></div>
+                  </div>
+                </div>
+              </section>
+
+              <!-- APPEARANCE -->
+              <section class="set-pane" data-tab="look">
+                <h2>APPEARANCE</h2>
+                <div class="set-block">
+                  <h3>COLOURS AND BACKGROUND</h3>
+                  <div class="set-row wide" data-k="theme colour color matrix amber cobalt slate dark skin">
+                    <div class="set-text"><b>Theme</b></div>
+                    <div class="set-ctl"><div id="set-theme" class="chips"></div></div>
+                  </div>
+                  <div class="set-row wide" data-k="background rain matrix glyphs opacity falling dim">
+                    <div class="set-text"><b>Background rain</b><p>The falling glyphs behind the app.</p></div>
+                    <div class="set-ctl"><div id="set-rain" class="chips"></div></div>
+                  </div>
+                  <div class="set-row wide" data-k="operator character claude mascot orb animation figure brain">
+                    <div class="set-text"><b>Operator</b><p>The figure in the top right: the pixel Claude acting out what it does, or the glyph orb.</p></div>
+                    <div class="set-ctl"><div id="set-operator" class="chips"></div></div>
+                  </div>
+                </div>
+                <div class="set-block">
+                  <h3>TEXT</h3>
+                  <div class="set-row wide" data-k="font terminal cascadia consolas lucida courier typeface">
+                    <div class="set-text"><b>Terminal font</b></div>
+                    <div class="set-ctl"><div id="set-font" class="chips"></div></div>
+                  </div>
+                  <div class="set-row" data-k="text size zoom font bigger smaller ctrl+= ctrl+-">
+                    <div class="set-text"><b>Text size</b><p>In a terminal, Ctrl+= and Ctrl+- change it and Ctrl+0 puts it back.</p></div>
+                    <div class="set-ctl"><div id="set-size" class="chips"></div></div>
+                  </div>
+                  <div class="set-row" data-k="effects animation scramble decode typing glitch motion">
+                    <div class="set-text"><b>Text effects in the chat view</b><p>Letters scramble as you type, and Claude's replies are typed out onto the screen.</p></div>
+                    <div class="set-ctl"><input id="set-fx" type="checkbox" class="switch" /></div>
+                  </div>
+                </div>
+              </section>
+
+              <!-- SOUND -->
+              <section class="set-pane" data-tab="sound">
+                <h2>SOUND</h2>
+                <div class="set-block">
+                  <h3>WHAT MAKES A SOUND</h3>
+                  <div class="set-row" data-k="typing sounds keyboard typewriter clicks audio keys replies">
+                    <div class="set-text"><b>Typing sounds</b><p>When you type, and while Claude's replies are typed out.</p></div>
+                    <div class="set-ctl"><input id="set-sound" type="checkbox" class="switch" /></div>
+                  </div>
+                  <div class="set-row" data-k="interface sounds ui clicks menus folders panels chime audio">
+                    <div class="set-text"><b>Interface sounds</b><p>Clicks, folders opening and closing, menus, panels, and a chime when Claude is done or needs you.</p></div>
+                    <div class="set-ctl"><input id="set-ui-sound" type="checkbox" class="switch" /></div>
+                  </div>
+                  <div class="set-row" data-k="hover tick mouse sound">
+                    <div class="set-text"><b>Hover tick</b><p>A faint tick when the mouse moves onto something you can click.</p></div>
+                    <div class="set-ctl"><input id="set-hover-sound" type="checkbox" class="switch" /></div>
+                  </div>
+                </div>
+                <div class="set-block">
+                  <h3>HOW IT SOUNDS</h3>
+                  <div class="set-row wide" data-k="sound profile typewriter mechanical thock retro bubble style">
+                    <div class="set-text"><b>Sound</b><p>Picking one plays a sample.</p></div>
+                    <div class="set-ctl"><div id="set-profile" class="chips"></div></div>
+                  </div>
+                  <div class="set-row" data-k="volume loud quiet sound level">
+                    <div class="set-text"><b>Volume</b></div>
+                    <div class="set-ctl"><div id="set-volume" class="chips"></div></div>
+                  </div>
+                </div>
+              </section>
+
+              <!-- NOTIFICATIONS -->
+              <section class="set-pane" data-tab="notify">
+                <h2>NOTIFICATIONS</h2>
+                <div class="set-block">
+                  <p class="set-hint first">While the app is in the background, a Windows notification pops up and the taskbar button flashes.</p>
+                  <div class="set-row" data-k="notification permission question needs you alert toast">
+                    <div class="set-text"><b>When Claude needs you</b><p>A permission request or a question.</p></div>
+                    <div class="set-ctl"><input id="set-notify-needs" type="checkbox" class="switch" /></div>
+                  </div>
+                  <div class="set-row" data-k="notification done finished reply complete toast">
+                    <div class="set-text"><b>When Claude finishes a reply</b></div>
+                    <div class="set-ctl"><input id="set-notify-done" type="checkbox" class="switch" /></div>
+                  </div>
+                  <div class="set-row" data-k="notification sound windows chime toast">
+                    <div class="set-text"><b>Play the notification sound</b></div>
+                    <div class="set-ctl"><input id="set-notify-sound" type="checkbox" class="switch" /></div>
+                  </div>
+                  <div class="set-row" data-k="notification test try">
+                    <div class="set-text"><b>Try it</b><p>Sends a notification right now.</p></div>
+                    <div class="set-ctl"><button id="set-notify-test" type="button" class="set-btn">SEND A TEST</button></div>
+                  </div>
+                </div>
+              </section>
+
+              <!-- COMMANDS -->
+              <section class="set-pane" data-tab="commands">
+                <h2>COMMANDS</h2>
+                <p class="set-hint first">Click a command to run it in the focused terminal, same as typing it after "/".</p>
+                <div class="set-row wide" data-k="switch model now opus sonnet haiku fable">
+                  <div class="set-text"><b>Switch model now</b><p>For the conversation in the focused terminal.</p></div>
+                  <div class="set-ctl"><div id="set-switch" class="chips"></div></div>
+                </div>
+                <p id="set-cmd-status" class="set-status error" aria-live="polite"></p>
+                <div id="set-commands"></div>
+                <div class="cmd-group" hidden>
+                  <h3>YOUR COMMANDS AND SKILLS</h3>
+                  <div id="set-custom" class="cmd-grid"></div>
+                </div>
+              </section>
+
+              <!-- SAVED PROMPTS -->
+              <section class="set-pane" data-tab="prompts" id="set-snippets-group">
+                <h2>SAVED PROMPTS</h2>
+                <p class="set-hint first">Open them with PROMPTS in the title bar or Ctrl+Shift+K. Enter types the prompt in, Ctrl+Enter sends it too.</p>
+                <div id="set-snippets"></div>
+                <div class="set-actions">
+                  <button id="set-snippet-add" type="button">+ ADD PROMPT</button>
+                </div>
+              </section>
+
+              <!-- SHORTCUTS -->
+              <section class="set-pane" data-tab="keys">
+                <h2>KEYBOARD SHORTCUTS</h2>
+                <div class="set-block set-keys">
+                  <div class="set-row" data-k="split right terminal"><div class="set-text"><b>Split the terminal to the right</b></div><div class="set-ctl"><kbd>Ctrl+Shift+D</kbd></div></div>
+                  <div class="set-row" data-k="split down terminal"><div class="set-text"><b>Split the terminal down</b></div><div class="set-ctl"><kbd>Ctrl+Shift+E</kbd></div></div>
+                  <div class="set-row" data-k="close terminal"><div class="set-text"><b>Close the terminal</b></div><div class="set-ctl"><kbd>Ctrl+Shift+W</kbd></div></div>
+                  <div class="set-row" data-k="chat view terminal switch"><div class="set-text"><b>Switch between chat view and terminal</b></div><div class="set-ctl"><kbd>Ctrl+Shift+T</kbd></div></div>
+                  <div class="set-row" data-k="work panel"><div class="set-text"><b>Show or hide the work panel</b></div><div class="set-ctl"><kbd>Ctrl+Shift+J</kbd></div></div>
+                  <div class="set-row" data-k="saved prompts commands palette"><div class="set-text"><b>Saved prompts and commands</b></div><div class="set-ctl"><kbd>Ctrl+Shift+K</kbd></div></div>
+                  <div class="set-row" data-k="search conversations find"><div class="set-text"><b>Search past conversations</b></div><div class="set-ctl"><kbd>Ctrl+Shift+F</kbd></div></div>
+                  <div class="set-row" data-k="text size zoom bigger smaller reset"><div class="set-text"><b>Bigger, smaller or default text</b></div><div class="set-ctl"><kbd>Ctrl+=</kbd> <kbd>Ctrl+-</kbd> <kbd>Ctrl+0</kbd></div></div>
+                  <div class="set-row" data-k="select prompt"><div class="set-text"><b>Select what you typed (twice for everything)</b></div><div class="set-ctl"><kbd>Ctrl+A</kbd></div></div>
+                  <div class="set-row" data-k="new line prompt"><div class="set-text"><b>New line in the prompt</b></div><div class="set-ctl"><kbd>Shift+Enter</kbd></div></div>
+                  <div class="set-row" data-k="stop interrupt claude escape"><div class="set-text"><b>Stop Claude (chat view)</b></div><div class="set-ctl"><kbd>Esc</kbd></div></div>
+                  <div class="set-row" data-k="close preview dashboard settings escape"><div class="set-text"><b>Close the preview, dashboard or settings</b></div><div class="set-ctl"><kbd>Esc</kbd></div></div>
+                </div>
+              </section>
+
+              <!-- UPDATES -->
+              <section class="set-pane" data-tab="updates">
+                <h2>UPDATES</h2>
+                <div class="set-block">
+                  <p id="set-update-status" class="set-status" aria-live="polite"></p>
+                  <div id="set-progress" class="set-progress" hidden><span id="set-progress-fill"></span></div>
+                  <pre id="set-update-notes" class="set-notes" hidden></pre>
+                  <div class="set-actions">
+                    <button id="set-check" type="button">CHECK NOW</button>
+                    <button id="set-install" type="button" class="primary" hidden>INSTALL AND RESTART</button>
+                    <button id="set-releases" type="button" title="Open the releases page to download the installer yourself">RELEASES PAGE</button>
+                  </div>
+                  <div class="set-row" data-k="update automatic check version upgrade">
+                    <div class="set-text"><b>Check for updates automatically</b><p>Updates install over the current version. Your sessions and settings are kept.</p></div>
+                    <div class="set-ctl"><input id="set-auto" type="checkbox" class="switch" /></div>
+                  </div>
+                </div>
+                <div class="set-block">
+                  <h3>ABOUT</h3>
+                  <p class="set-row about" data-k="about version"><span>Claude Terminal</span><b id="set-version">--</b></p>
+                </div>
+              </section>
+            </div>
           </div>
         </div>
       </section>

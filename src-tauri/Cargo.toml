@@ -1,6 +1,6 @@
 [package]
 name = "claude-terminal"
-version = "0.15.1"
+version = "0.16.0"
 edition = "2021"
 description = "Claude Terminal - a themed terminal for the Claude CLI"
 publish = false

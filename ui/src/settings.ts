@@ -87,6 +87,7 @@ export class Settings {
     focus.addEventListener("change", () => setLaunch("launchFocus", focus.checked ? "1" : "0"));
     this.renderCommands();
     this.renderLook();
+    this.setupNav();
     watchPrefs((key) => {
       if (key === "theme" || key === "fontSize" || key === "fontFamily" || key === "operator" || key === "rainOpacity") this.renderLook();
     });
@@ -217,14 +218,116 @@ export class Settings {
     this.openButton.setAttribute("aria-pressed", "true");
     this.cmdStatus.textContent = "";
     void this.loadCustom();
+    window.setTimeout(() => this.search.focus({ preventScroll: true }), 30);
     // Always ask again when the page opens: an old answer must never be shown as current.
     if (!this.busy) void this.check(false);
   }
 
-  /** Open Settings scrolled to the saved prompts. */
+  /** Open Settings at the saved prompts. */
   openSnippets(): void {
     this.open();
-    el("set-snippets-group").scrollIntoView({ block: "start" });
+    this.showTab("prompts");
+  }
+
+  // ---- tabs and search ---------------------------------------------------
+
+  private tab = "general";
+  private search = el<HTMLInputElement>("set-search");
+
+  private setupNav(): void {
+    const saved = load("settingsTab");
+    if (saved && document.querySelector(`.set-pane[data-tab="${saved}"]`)) this.tab = saved;
+    for (const button of document.querySelectorAll<HTMLButtonElement>(".set-tab")) {
+      button.addEventListener("click", () => {
+        this.search.value = "";
+        this.showTab(button.dataset.tab ?? "general");
+      });
+    }
+    this.search.addEventListener("input", () => this.filter());
+    this.search.addEventListener("keydown", (event) => {
+      if (event.key === "Escape" && this.search.value) {
+        event.preventDefault();
+        event.stopPropagation();
+        this.search.value = "";
+        this.filter();
+      } else if (event.key === "Enter") {
+        // Jump to the first match's tab.
+        const first = document.querySelector<HTMLElement>("#set-main .set-pane:not([hidden]) .set-row:not([hidden]), #set-main .set-pane:not([hidden]) .cmd:not([hidden])");
+        const pane = first?.closest<HTMLElement>(".set-pane");
+        if (pane) {
+          this.search.value = "";
+          this.showTab(pane.dataset.tab ?? "general");
+          first?.scrollIntoView({ block: "center" });
+          first?.classList.add("flash");
+          window.setTimeout(() => first?.classList.remove("flash"), 1200);
+        }
+      }
+    });
+    // Ctrl+F in Settings goes to the search box.
+    this.root.addEventListener("keydown", (event) => {
+      if (event.ctrlKey && event.code === "KeyF") {
+        event.preventDefault();
+        this.search.focus();
+        this.search.select();
+      }
+    });
+    this.showTab(this.tab);
+  }
+
+  /** Open Settings with a search already typed in. */
+  find(query: string): void {
+    this.open();
+    this.search.value = query;
+    this.filter();
+  }
+
+  private showTab(tab: string): void {
+    this.tab = tab;
+    save("settingsTab", tab);
+    for (const button of document.querySelectorAll<HTMLElement>(".set-tab")) {
+      button.setAttribute("aria-selected", String(button.dataset.tab === tab));
+    }
+    this.filter();
+    el("set-main").scrollTop = 0;
+  }
+
+  /** Show the chosen tab, or every setting that matches the search. */
+  private filter(): void {
+    const words = this.search.value.toLowerCase().split(/\s+/).filter(Boolean);
+    const main = el("set-main");
+    main.classList.toggle("searching", words.length > 0);
+    let any = false;
+    for (const pane of main.querySelectorAll<HTMLElement>(".set-pane")) {
+      const name = pane.dataset.tab ?? "";
+      if (!words.length) {
+        pane.hidden = name !== this.tab;
+        for (const row of pane.querySelectorAll<HTMLElement>(".set-row, .cmd, .snippet, .set-block, .cmd-group")) {
+          if (row.classList.contains("cmd-group") && row.querySelector("#set-custom")) {
+            row.hidden = !el("set-custom").childElementCount;
+          } else {
+            row.hidden = false;
+          }
+        }
+        continue;
+      }
+      let paneHit = false;
+      for (const row of pane.querySelectorAll<HTMLElement>(".set-row, .cmd, .snippet")) {
+        const input = row.querySelector<HTMLInputElement | HTMLTextAreaElement>("input[type=text], textarea");
+        const hay = `${row.textContent ?? ""} ${row.dataset.k ?? ""} ${input?.value ?? ""}`.toLowerCase();
+        const hit = words.every((w) => hay.includes(w));
+        row.hidden = !hit;
+        paneHit ||= hit;
+      }
+      // Blocks and command groups with nothing left in them disappear.
+      for (const block of pane.querySelectorAll<HTMLElement>(".set-block, .cmd-group")) {
+        block.hidden = !block.querySelector(".set-row:not([hidden]), .cmd:not([hidden]), .snippet:not([hidden])");
+      }
+      pane.hidden = !paneHit;
+      any ||= paneHit;
+      document.querySelector(`.set-tab[data-tab="${name}"]`)?.classList.toggle("has-match", paneHit);
+    }
+    if (!words.length) for (const t of document.querySelectorAll(".set-tab")) t.classList.remove("has-match");
+    el("set-no-match").hidden = !words.length || any;
   }
 
   // ---- appearance --------------------------------------------------------
@@ -441,6 +544,7 @@ export class Settings {
       const list = await this.backend.listCommands(this.host.cwd());
       section.hidden = !list.length;
       this.customEl.replaceChildren(...list.map((c) => this.card(c)));
+      this.filter();
     } catch (err) {
       console.error("list commands", err);
       section.hidden = true;
@@ -490,6 +594,7 @@ export class Settings {
   private show(): void {
     const update = this.update;
     this.openButton.classList.toggle("has-update", Boolean(update));
+    el("set-tab-update").hidden = !update;
     this.installButton.hidden = !update;
     const at = new Date(this.checkedAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
     if (!update) {

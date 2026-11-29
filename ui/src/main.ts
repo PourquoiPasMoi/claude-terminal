@@ -596,6 +596,13 @@ async function main(): Promise<void> {
   await playBoot(theme, cwd);
   first.fit();
   first.focus();
+  // "#settings" in the address opens Settings (handy for previews).
+  if (location.hash.startsWith("#settings")) {
+    const query = decodeURIComponent(location.hash.split("q=")[1] ?? "");
+    if (query) settings.find(query);
+    else settings.open();
+    return;
+  }
   // The dashboard greets you on start (can be turned off in Settings).
   if (pref("dashStart") !== "0") void dashboard.open(null);
 }
