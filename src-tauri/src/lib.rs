@@ -16,7 +16,6 @@ mod storage;
 mod tray;
 mod updater;
 mod usage;
-mod voice;
 
 use tauri::webview::PageLoadEvent;
 use tauri::{Emitter, Manager, RunEvent};
@@ -60,7 +59,6 @@ pub fn run() {
         .manage(netsync::NetSync::default())
         .manage(brain::Brain::default())
         .manage(updater::Pending::default())
-        .manage(voice::Voice::default())
         .setup(|app| {
             let server = hooks::start(app.handle().clone())?;
             app.manage(server);
@@ -156,24 +154,12 @@ pub fn run() {
             toolsync::toolsync_setup_dir,
             storage::storage_info,
             storage::storage_move,
-            voice::voice_status,
-            voice::voice_install_info,
-            voice::voice_install,
-            voice::voice_setup,
-            voice::voice_launch,
-            voice::voice_voices,
-            voice::voice_apply,
-            voice::voice_speak,
-            voice::voice_quiet,
-            voice::voice_transcribe,
-            voice::voice_warm,
         ])
         .build(tauri::generate_context!())
         .expect("error while building Claude Terminal")
         .run(|app, event| {
             if let RunEvent::Exit = event {
                 app.state::<pty::PtyState>().kill_all();
-                voice::restore(&app.state::<voice::Voice>());
             }
         });
 }

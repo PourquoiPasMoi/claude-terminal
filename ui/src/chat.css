@@ -28,7 +28,7 @@
 .pane.chat-on .pane-work-btn {
   display: none;
 }
-/* CHAT / TERMINAL / VOICE: the view in use is lit. */
+/* CHAT / TERMINAL: the view in use is lit. */
 .pane-mode-btn[aria-pressed="true"] {
   color: var(--bright);
   background: rgba(var(--fg-rgb), 0.14);

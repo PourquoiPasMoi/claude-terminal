@@ -3,18 +3,11 @@ import { ChatView } from "./chat";
 import { mod } from "./platform";
 import { EFFORTS, launchArgs, launchEffort, launchFocus, launchModel, MODELS, modelLabel, skipPermissions } from "./launch";
 import { mascot } from "./mascot";
-import { OrbView, type OrbState } from "./orb";
-import { watchPrefs } from "./prefs";
-import { caption, orbView, setOrb, toggleOrb, voice, voiceName } from "./voice";
-
-/** What a pane shows: the chat, the real terminal, or the speaking orb. */
-type ViewMode = "chat" | "terminal" | "voice";
 import { closeMenu, menuOpenFrom, showMenuBelow } from "./menu";
 import { type FileEntry, type LogEntry, PaneModel } from "./model";
 import { createTerminal, type Shortcut, type TermView } from "./term";
 import type { Theme } from "./theme";
 import { WorkPanel } from "./work";
-import { listener } from "./listen";
 
 export interface PaneHost {
   backend: Backend;
@@ -60,7 +53,6 @@ const ICONS = {
     '<svg viewBox="0 0 14 12"><path d="M4.5 0.5h5v11h-5z"/><path class="fill" d="M6 9.5h2v1H6z"/><path d="M11 3.5a3 3 0 0 1 0 5M12.6 2a5 5 0 0 1 0 8"/></svg><span>REMOTE</span>',
   chat: '<svg viewBox="0 0 14 12"><path d="M1.5 1.5h11v7h-6l-3 2.5v-2.5h-2z"/></svg><span>CHAT</span>',
   terminal: '<svg viewBox="0 0 14 12"><path d="M1.5 1.5h11v9h-11z"/><path d="M3.5 4.5l2 1.5-2 1.5M7 8h3"/></svg><span>TERMINAL</span>',
-  voice: '<svg viewBox="0 0 14 12"><path d="M2 5v2M4.5 3v6M7 1.5v9M9.5 3v6M12 5v2"/></svg><span>VOICE</span>',
   work: '<svg viewBox="0 0 14 12"><path d="M1.5 1.5h11v9h-11zM1.5 7h11"/><path class="fill" d="M2.5 8h9v1.5h-9z"/></svg><span>WORK</span>',
   right:
     '<svg viewBox="0 0 14 12"><path d="M1.5 1.5h11v9h-11zM7 1.5v9"/><path class="fill" d="M8 2.5h3.5v7H8z"/></svg><span>SPLIT RIGHT</span>',
@@ -119,21 +111,10 @@ export class Pane {
   private lastUsage = 0;
   private usageTimer = 0;
   private chat: ChatView;
-  private modeButtons = {} as Record<ViewMode, HTMLButtonElement>;
+  /** CHAT and TERMINAL in the header: the view in use is lit. */
+  private chatButton!: HTMLButtonElement;
+  private termButton!: HTMLButtonElement;
   private chatTimer = 0;
-  /** The orb that stands in for the chat's list when the orb view is on. */
-  private orb: OrbView;
-  /** Claude's latest reply text, spoken once it stops working. */
-  /** Reply text Claude wrote that has not been read aloud yet. */
-  private unspoken: string[] = [];
-  /** Voice view: when this turn's work started, when Lou last said something, when she last asked for an answer. */
-  private workSince = 0;
-  private heardAt = 0;
-  private askedAt = 0;
-  private lastLog: LogEntry | undefined;
-  private typingNow = false;
-  /** This pane is the one listening to the microphone. */
-  private talking = false;
   private remoteButton!: HTMLButtonElement;
   private dangerBadge!: HTMLElement;
   /** Restart as soon as Claude finishes (a launch setting changed mid-work). */
@@ -201,16 +182,10 @@ export class Pane {
       head.append(b);
       return b;
     };
-    const modes: [ViewMode, string][] = [
-      ["chat", "Chat view: Claude's replies typed out (Ctrl+Shift+T switches with the terminal)"],
-      ["terminal", "The real terminal (Ctrl+Shift+T)"],
-      ["voice", "Voice view: the orb reads Claude's replies aloud (Ctrl+Shift+O)"],
-    ];
-    for (const [mode, label] of modes) {
-      const b = button(ICONS[mode], label, () => this.setMode(mode));
-      b.classList.add("pane-mode-btn", `pane-mode-${mode}`);
-      this.modeButtons[mode] = b;
-    }
+    this.chatButton = button(ICONS.chat, "Chat view (Ctrl+Shift+T switches)", () => this.setChat(true));
+    this.termButton = button(ICONS.terminal, "The real terminal (Ctrl+Shift+T switches)", () => this.setChat(false));
+    this.chatButton.classList.add("pane-mode-btn");
+    this.termButton.classList.add("pane-mode-btn");
     this.remoteButton = button(ICONS.remote, "Remote Control", () => this.toggleRemote());
     this.remoteButton.classList.add("pane-remote-btn");
     this.drawRemote();
@@ -255,39 +230,7 @@ export class Pane {
       },
       () => this.toggleWork(false),
     );
-    // The orb moves with Lou's voice, and with yours while you talk to it.
-    const hearing = () => this.talking && listener()?.state === "listening";
-    this.orb = new OrbView(
-      {
-        level: () => (voice()?.speaking() ? voice()!.level() : hearing() ? listener()!.level() : 0),
-        speaking: () => (voice()?.speaking() ?? false) || hearing(),
-      },
-      voiceName(),
-    );
-    this.orb.onTap = () => void this.talk();
-    this.orb.onTalk = () => void this.talk();
-    listener()?.onState((state) => {
-      if (this.talking) this.orb.setTalk(state);
-    });
-    // Esc while listening: forget the recording.
-    window.addEventListener(
-      "keydown",
-      (event) => {
-        if (event.key === "Escape" && this.talking && listener()?.state === "listening") {
-          event.preventDefault();
-          event.stopPropagation();
-          listener()?.cancel();
-        }
-      },
-      true,
-    );
     this.chat = new ChatView({
-      reply: (text, recent) => {
-        if (!recent) return;
-        this.unspoken.push(text);
-        this.orb.setCaption(caption(text));
-      },
-      typing: (on) => (this.typingNow = on),
       send: (text) => this.say(text),
       keys: (data) => {
         if (this.running) this.host.backend.write(this.sessionId, data);
@@ -306,7 +249,6 @@ export class Pane {
           .then((view) => (view.kind === "image" ? view.data : null))
           .catch(() => null),
     });
-    this.chat.addStage(this.orb.el);
     body.append(termBox, this.chat.el, this.tray, divider, this.work.el);
     this.el.append(head, body);
     this.applyWorkRatio(Number(loadPref("workRatio", "0.36")) || 0.36);
@@ -339,13 +281,9 @@ export class Pane {
           ? this.toggleWork()
           : which === "chat"
             ? this.setChat(true)
-            : which === "orb"
-              ? this.switchOrb()
-              : which === "talk"
-                ? this.talkFromAnywhere()
-                : which === "remote"
-                ? this.toggleRemote()
-                : this.host.shortcut(this, which),
+            : which === "remote"
+              ? this.toggleRemote()
+              : this.host.shortcut(this, which),
       image: (file) => void this.pasteImage(file),
     });
     this.view.term.textarea?.addEventListener("focus", () => this.host.focus(this));
@@ -393,131 +331,7 @@ export class Pane {
       void this.chat.poll();
       this.chat.update(this.model);
       this.chat.terminalAsks(false);
-      this.voiceTick();
     }, 600);
-    watchPrefs((key) => {
-      if (!this.disposed && (key === "voiceView" || key === "voiceName")) this.applyOrb();
-    });
-  }
-
-  /** Ctrl+Shift+O: the orb in place of the chat's list, and back. */
-  private switchOrb(): void {
-    toggleOrb();
-    if (orbView()) this.setChat(true);
-  }
-
-  /** The CHAT / TERMINAL / VOICE switch in the pane's header. */
-  setMode(mode: ViewMode): void {
-    if (mode !== "terminal") setOrb(mode === "voice");
-    this.setChat(mode !== "terminal");
-  }
-
-  private get mode(): ViewMode {
-    if (!this.el.classList.contains("chat-on")) return "terminal";
-    return orbView() ? "voice" : "chat";
-  }
-
-  private drawMode(): void {
-    const now = this.mode;
-    for (const [mode, b] of Object.entries(this.modeButtons)) b.setAttribute("aria-pressed", String(mode === now));
-  }
-
-  private applyOrb(): void {
-    const on = this.el.classList.contains("chat-on") && orbView();
-    this.el.classList.toggle("orb-on", on);
-    this.drawMode();
-    if (on) {
-      this.orb.setName(voiceName());
-      this.orb.start();
-      if (!this.host.backend.demo) void this.host.backend.voiceWarm(voiceName()).catch(() => {});
-    } else {
-      this.orb.stop();
-    }
-  }
-
-  /** What the orb shows, and speaking the reply once Claude has finished. */
-  private voiceTick(): void {
-    const a = this.model.activity;
-    const state: OrbState =
-      a === "offline"
-        ? "offline"
-        : a === "waiting"
-          ? "waiting"
-          : this.model.working
-            ? a === "writing"
-              ? "writing"
-              : a === "thinking"
-                ? "thinking"
-                : "tool"
-            : this.typingNow || this.talking
-              ? "listening"
-              : "idle";
-    this.orb.setState(state);
-    const top = this.model.log[0];
-    if (top !== this.lastLog) {
-      this.lastLog = top;
-      if (top?.label === "FAILED") this.orb.glitch();
-    }
-    this.voiceUpdates();
-  }
-
-  /**
-   * Out loud: every bit of text Claude writes is read as it arrives (its
-   * updates along the way, then the answer). In the voice view, when Claude
-   * works for a while without writing anything, Lou says what it is doing,
-   * and she says when it needs an answer on the screen. You may not be
-   * looking at the screen at all.
-   */
-  private voiceUpdates(): void {
-    const v = voice();
-    if (!v) return;
-    const now = Date.now();
-    for (const text of this.unspoken.splice(0)) {
-      v.say(text);
-      this.heardAt = now;
-    }
-    if (!orbView()) return;
-    if (v.busy()) this.heardAt = now;
-
-    if (this.model.activity === "waiting") {
-      if (now - this.askedAt > 120_000) {
-        v.say("Claude needs your answer on the screen before it can go on.");
-        this.askedAt = this.heardAt = now;
-      }
-      return;
-    }
-    this.askedAt = 0;
-    if (!this.model.working) {
-      this.workSince = 0;
-      return;
-    }
-    if (!this.workSince) this.workSince = now;
-    // The first word after 25 quiet seconds, then one every 50.
-    const quiet = now - Math.max(this.heardAt, this.workSince);
-    const firstYet = this.heardAt > this.workSince;
-    if (quiet < (firstYet ? 50_000 : 25_000)) return;
-    v.say(this.statusLine(now));
-    this.heardAt = now;
-  }
-
-  /** "Still working, 3 minutes in. Editing pane.ts." */
-  private statusLine(now: number): string {
-    const minutes = Math.floor((now - this.workSince) / 60_000);
-    const time = minutes >= 1 ? `, ${minutes} minute${minutes === 1 ? "" : "s"} in` : "";
-    const name = (this.model.log[0]?.detail ?? "").split(/[\\/]/).pop()?.trim().slice(0, 40) ?? "";
-    const on = name && !/\s/.test(name) ? ` ${name}` : " a file";
-    const doing: Record<string, string> = {
-      read: `Reading${on}.`,
-      edit: `Editing${on}.`,
-      run: "Running a command.",
-      search: "Searching the code.",
-      web: "Looking something up online.",
-      agent: "A helper agent is working on part of it.",
-      tool: "Using a tool.",
-      writing: "Writing the answer.",
-    };
-    const extra = this.model.background.size ? " A background task is running too." : "";
-    return `Still working${time}. ${doing[this.model.activity] ?? "Thinking it through."}${extra}`;
   }
 
   /** Show the chat view (Claude's terminal keeps running hidden behind it) or the terminal. */
@@ -525,12 +339,13 @@ export class Pane {
     this.autoTerminal = false;
     this.answeredTicks = 0;
     this.el.classList.toggle("chat-on", on);
+    this.chatButton.setAttribute("aria-pressed", String(on));
+    this.termButton.setAttribute("aria-pressed", String(!on));
     if (on) {
       this.chat.setTranscript(this.model.transcript);
       this.chat.update(this.model);
       void this.chat.poll();
     }
-    this.applyOrb();
     this.fit();
     if (focus) {
       this.focus();
@@ -545,65 +360,11 @@ export class Pane {
     }
   }
 
-  /** Ctrl+Shift+M: go to the voice view and talk. */
-  private talkFromAnywhere(): void {
-    if (this.mode !== "voice") this.setMode("voice");
-    void this.talk();
-  }
-
-  /**
-   * TALK (or a tap on the orb): listen, write down what was said and send it
-   * as the prompt. While Lou is speaking, she stops and it listens. While
-   * listening, it sends now.
-   */
-  private async talk(): Promise<void> {
-    const mic = listener();
-    if (!mic || mic.state === "writing") return;
-    voice()?.stop();
-    if (mic.state === "listening") {
-      if (this.talking) void mic.record();
-      return;
-    }
-    if (!this.running) {
-      this.flashTalk("START CLAUDE FIRST");
-      return;
-    }
-    this.talking = true;
-    this.orb.setTalk("listening");
-    // Have the transcription model ready by the time you stop talking.
-    void this.host.backend.voiceWarm(voiceName()).catch(() => {});
-    try {
-      const text = await mic.record();
-      if (text && !this.disposed) {
-        this.orb.setCaption(`You: ${text}`);
-        if (!this.say(text)) this.flashTalk("CLAUDE IS NOT RUNNING");
-      }
-    } catch (err) {
-      this.flashTalk(micProblem(err));
-    } finally {
-      this.talking = false;
-      if (!this.flashing) this.orb.setTalk("off");
-    }
-  }
-
-  private flashing = 0;
-  /** A short note on the TALK button, then back to normal. */
-  private flashTalk(note: string): void {
-    this.orb.setTalk("off", note);
-    window.clearTimeout(this.flashing);
-    this.flashing = window.setTimeout(() => {
-      this.flashing = 0;
-      this.orb.setTalk(this.talking ? (listener()?.state ?? "off") : "off");
-    }, 5000);
-  }
-
   /** Shortcuts pressed in the chat's prompt box. */
   private chatShortcut(event: KeyboardEvent): boolean {
     if (!mod(event) || event.altKey || !event.shiftKey) return false;
     const map: Record<string, () => void> = {
       KeyT: () => this.setChat(false),
-      KeyO: () => this.switchOrb(),
-      KeyM: () => this.talkFromAnywhere(),
       KeyD: () => this.host.shortcut(this, "split-right"),
       KeyE: () => this.host.shortcut(this, "split-down"),
       KeyW: () => this.host.shortcut(this, "close"),
@@ -623,9 +384,6 @@ export class Pane {
    */
   private say(text: string): boolean {
     if (!this.running) return false;
-    // Talking over Claude: it stops speaking and forgets the reply it was about to say.
-    voice()?.stop();
-    this.unspoken = [];
     if (/^\/\S+( [^\n]*)?$/.test(text)) return this.command(text);
     const id = this.sessionId;
     this.host.backend.write(id, `\x1b[200~${text}\x1b[201~`);
@@ -1001,7 +759,6 @@ Thinking effort: ${effort}
   async dispose(): Promise<void> {
     this.disposed = true;
     window.clearInterval(this.chatTimer);
-    this.orb.stop();
     await this.stop();
     this.clearImages();
     this.view.dispose();
@@ -1168,13 +925,4 @@ Thinking effort: ${effort}
     this.tray.hidden = true;
     this.fit();
   }
-}
-
-/** What went wrong with the microphone, short enough for the TALK button. */
-function micProblem(err: unknown): string {
-  const name = err instanceof DOMException ? err.name : "";
-  if (name === "NotAllowedError" || name === "SecurityError") return "MICROPHONE BLOCKED";
-  if (name === "NotFoundError" || name === "OverconstrainedError") return "NO MICROPHONE FOUND";
-  if (name === "NotReadableError") return "MICROPHONE IN USE";
-  return /not running/i.test(String(err)) ? "VOICEBOX IS NOT RUNNING" : "COULD NOT HEAR THAT";
 }

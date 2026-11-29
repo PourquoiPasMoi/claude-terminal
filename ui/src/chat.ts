@@ -30,10 +30,6 @@ export interface ChatHost {
   taskDone(id: string, status: string, label: string, live: boolean): void;
   /** A local image as a data: URL, for previews (null when it can't be read). */
   imageData(path: string): Promise<string | null>;
-  /** Claude wrote this reply text; `recent` = just now, not history being loaded. */
-  reply?(text: string, recent: boolean): void;
-  /** The prompt box has text (true) or is empty. */
-  typing?(on: boolean): void;
 }
 
 
@@ -334,10 +330,7 @@ export class ChatView {
     this.input.rows = 1;
     this.input.spellcheck = false;
     this.input.placeholder = "Talk to Claude   ·   Enter sends   ·   Shift+Enter new line   ·   Esc stops";
-    this.input.addEventListener("input", () => {
-      this.grow();
-      this.host.typing?.(this.input.value.trim().length > 0);
-    });
+    this.input.addEventListener("input", () => this.grow());
     this.input.addEventListener("keydown", (event) => this.key(event));
     this.input.addEventListener("paste", (event) => void this.paste(event));
     const field = el("div", "ch-field");
@@ -351,11 +344,6 @@ export class ChatView {
 
   focus(): void {
     this.input.focus({ preventScroll: true });
-  }
-
-  /** Put another view (the orb) in the chat's space, above the list. */
-  addStage(stage: HTMLElement): void {
-    this.el.insertBefore(stage, this.list);
   }
 
   /** The conversation file changed (new session, /clear, a resume). */
@@ -389,8 +377,7 @@ export class ChatView {
         const now = Date.now();
         for (const entry of chunk.entries) {
           const at = Date.parse(entry.time);
-          const fresh = !Number.isNaN(at) && now - at < 30_000;
-          this.add(entry, fx && fresh, !Number.isNaN(at) && now - at < 20_000);
+          this.add(entry, fx && !Number.isNaN(at) && now - at < 30_000);
         }
         this.trim();
         if (this.follow) this.toBottom(false);
@@ -500,7 +487,6 @@ export class ChatView {
     this.input.value = "";
     this.fx.reset();
     this.grow();
-    this.host.typing?.(false);
     this.follow = true;
     this.toBottom(true);
     // Pickers and dialogs only work in the real terminal.
@@ -588,7 +574,7 @@ export class ChatView {
     );
   }
 
-  private add(entry: ChatEntry, live = false, recent = false): void {
+  private add(entry: ChatEntry, live = false): void {
     if (this.seen.has(entry.uuid)) return;
     this.seen.add(entry.uuid);
     switch (entry.kind) {
@@ -616,7 +602,6 @@ export class ChatView {
         row.append(el("span", "ch-dot", "●"), body);
         this.list.append(row);
         if (live) this.reveal(body, REPLY_SPEED);
-        this.host.reply?.(entry.text, recent);
         break;
       }
       case "note":

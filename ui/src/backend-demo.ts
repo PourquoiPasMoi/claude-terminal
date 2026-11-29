@@ -14,35 +14,6 @@ const demoTools: ToolReport = {
   ],
 };
 
-/** A stand-in for speech: a soft voice-like hum that rises and falls with the words. */
-function demoSpeech(text: string): ArrayBuffer {
-  const rate = 22050;
-  const seconds = Math.min(8, Math.max(0.8, text.length * 0.055));
-  const n = Math.floor(seconds * rate);
-  const buffer = new ArrayBuffer(44 + n * 2);
-  const view = new DataView(buffer);
-  const put = (at: number, s: string) => [...s].forEach((c, i) => view.setUint8(at + i, c.charCodeAt(0)));
-  put(0, "RIFF");
-  view.setUint32(4, 36 + n * 2, true);
-  put(8, "WAVEfmt ");
-  view.setUint32(16, 16, true);
-  view.setUint16(20, 1, true);
-  view.setUint16(22, 1, true);
-  view.setUint32(24, rate, true);
-  view.setUint32(28, rate * 2, true);
-  view.setUint16(32, 2, true);
-  view.setUint16(34, 16, true);
-  put(36, "data");
-  view.setUint32(40, n * 2, true);
-  for (let i = 0; i < n; i++) {
-    const t = i / rate;
-    const syllable = Math.max(0, Math.sin(t * 17)) * (0.6 + 0.4 * Math.sin(t * 3.1));
-    const tone = Math.sin(2 * Math.PI * 180 * t) + 0.5 * Math.sin(2 * Math.PI * 360 * t) + 0.25 * Math.sin(2 * Math.PI * 540 * t);
-    view.setInt16(44 + i * 2, Math.round(tone * syllable * 0.12 * 32767), true);
-  }
-  return buffer;
-}
-
 /**
  * Browser-only stand-in for the Rust side. Every terminal plays a short fake
  * Claude session on a loop so themes can be designed without building the app.
@@ -518,44 +489,6 @@ export function createBackend(): Backend {
     async openReleases() {},
     async installUpdate() {
       throw new Error("Updates only work in the desktop app.");
-    },
-    async voiceStatus() {
-      return {
-        canInstall: false,
-        installed: true,
-        running: true,
-        models: [
-          { name: "kokoro", downloaded: true, downloading: false },
-          { name: "whisper-base", downloaded: true, downloading: false },
-        ],
-        profiles: ["Lou"],
-      };
-    },
-    async voiceInstallInfo() {
-      return { version: "v0.0.0", name: "Voicebox_demo.msi", url: "", size: 545 * 1024 * 1024 };
-    },
-    async voiceInstall() {},
-    async voiceSetup() {},
-    async voiceLaunch() {
-      return true;
-    },
-    async voiceVoices() {
-      return [
-        { id: "bf_emma", name: "Emma", gender: "female", language: "en" },
-        { id: "bf_alice", name: "Alice", gender: "female", language: "en" },
-        { id: "af_heart", name: "Heart", gender: "female", language: "en" },
-        { id: "am_michael", name: "Michael", gender: "male", language: "en" },
-        { id: "ff_siwis", name: "Siwis", gender: "female", language: "fr" },
-      ];
-    },
-    async voiceApply() {},
-    async voiceSpeak(text) {
-      return demoSpeech(text);
-    },
-    async voiceQuiet() {},
-    async voiceWarm() {},
-    async voiceTranscribe() {
-      return "What changed in the last update?";
     },
     minimize() {},
     toggleMaximize() {},

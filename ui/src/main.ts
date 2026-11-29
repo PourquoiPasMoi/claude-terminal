@@ -1,6 +1,4 @@
 import { loadBackend } from "./backend";
-import { initVoice, listenLanguage, speechOn, voiceName } from "./voice";
-import { initListener } from "./listen";
 import { playBoot } from "./boot";
 import { Dashboard } from "./dashboard";
 import { Character } from "./character";
@@ -79,23 +77,6 @@ async function main(): Promise<void> {
   applyTheme(theme);
 
   const backend = await loadBackend();
-  initVoice(backend);
-  // Talking to Claude: Voicebox writes down what you said, started first if it is down.
-  initListener(async (wav) => {
-    try {
-      return await backend.voiceTranscribe(wav, listenLanguage());
-    } catch (err) {
-      if (!/not running/i.test(String(err)) || !(await backend.voiceLaunch())) throw err;
-      return backend.voiceTranscribe(wav, listenLanguage());
-    }
-  });
-  // With spoken replies on, Voicebox is up before the first reply arrives.
-  if (speechOn() && !backend.demo) {
-    void backend
-      .voiceLaunch()
-      .then((up) => (up ? backend.voiceWarm(voiceName()) : undefined))
-      .catch(() => {});
-  }
   const cwd = load("cwd") || (await backend.defaultCwd());
 
   const rain = new Rain(el<HTMLCanvasElement>("rain"), theme);

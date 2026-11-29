@@ -7,7 +7,6 @@ import { clack, PROFILES, sampleReply, soundProfile, ui } from "./sound";
 import { type Network, newCode } from "./network";
 import { mod } from "./platform";
 import { themes } from "./themes";
-import { VoiceSettings } from "./voice-settings";
 
 export interface SettingsHost {
   /** Type a command into the focused terminal. False if it isn't running. */
@@ -70,7 +69,6 @@ export class Settings {
   private cmdStatus = el("set-cmd-status");
   private customEl = el("set-custom");
 
-  private voiceSettings: VoiceSettings;
   private update: UpdateInfo | null = null;
   private newest: string | null = null;
   private busy = false;
@@ -82,7 +80,6 @@ export class Settings {
     private onClose: () => void,
     private host: SettingsHost,
   ) {
-    this.voiceSettings = new VoiceSettings(backend);
     this.renderLaunch();
     const latest = el<HTMLInputElement>("set-latest");
     latest.checked = launchLatest();
@@ -237,7 +234,6 @@ export class Settings {
     this.openButton.setAttribute("aria-pressed", "true");
     this.cmdStatus.textContent = "";
     void this.loadCustom();
-    void this.voiceSettings.refresh();
     window.setTimeout(() => this.search.focus({ preventScroll: true }), 30);
     // Always ask again when the page opens: an old answer must never be shown as current.
     if (!this.busy) void this.check(false);

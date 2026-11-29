@@ -27,10 +27,6 @@ import type {
   SessionInfo,
   UpdateCheck,
   VisionChunk,
-  VoiceChoice,
-  VoiceInstallInfo,
-  VoiceProgress,
-  VoiceStatus,
   UpdateProgress,
   UsageReport,
 } from "./backend";
@@ -307,44 +303,6 @@ export function createBackend(): Backend {
       const channel = new Channel<UpdateProgress>();
       channel.onmessage = onProgress;
       return invoke<void>("update_install", { onProgress: channel });
-    },
-
-    voiceStatus() {
-      return invoke<VoiceStatus>("voice_status");
-    },
-    voiceInstallInfo() {
-      return invoke<VoiceInstallInfo>("voice_install_info");
-    },
-    voiceInstall(name, voice, onProgress) {
-      const channel = new Channel<VoiceProgress>();
-      channel.onmessage = onProgress;
-      return invoke<void>("voice_install", { name, voice, onProgress: channel });
-    },
-    voiceSetup(name, voice, onProgress) {
-      const channel = new Channel<VoiceProgress>();
-      channel.onmessage = onProgress;
-      return invoke<void>("voice_setup", { name, voice, onProgress: channel });
-    },
-    voiceLaunch() {
-      return invoke<boolean>("voice_launch");
-    },
-    voiceVoices() {
-      return invoke<VoiceChoice[]>("voice_voices");
-    },
-    voiceApply(name, voice) {
-      return invoke<void>("voice_apply", { name, voice });
-    },
-    voiceSpeak(text, profile, voice) {
-      return invoke<ArrayBuffer>("voice_speak", { text, profile, voice: voice ?? null });
-    },
-    voiceQuiet(quiet) {
-      return invoke<void>("voice_quiet", { quiet });
-    },
-    voiceWarm(profile) {
-      return invoke<void>("voice_warm", { profile });
-    },
-    voiceTranscribe(wav, language) {
-      return invoke<string>("voice_transcribe", new Uint8Array(wav), { headers: { "x-language": language } });
     },
 
     minimize() {
