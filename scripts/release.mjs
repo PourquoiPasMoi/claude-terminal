@@ -1,4 +1,8 @@
-// One-command release:   node scripts/release.mjs notes/v<version>.md [--no-publish]
+// One-command release:   node scripts/release.mjs notes/v<version>.md [--no-publish] [--windows-only]
+//
+// Windows is built here; macOS is built on GitHub (the "macOS build" workflow),
+// started at the beginning so both build at the same time. The macOS update
+// archive is signed here with the same updater key, which never leaves this PC.
 //
 // 1. Checks the version matches in package.json, Cargo.toml and tauri.conf.json,
 //    the git tree is committed, and the release does not exist yet.
@@ -19,6 +23,9 @@ const root = path.resolve(import.meta.dirname, "..");
 const args = process.argv.slice(2);
 const notesFile = args.find((a) => !a.startsWith("--"));
 const publish = !args.includes("--no-publish");
+const withMac = !args.includes("--windows-only");
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const gh = (list, opts = {}) => spawnSync("gh", list, { encoding: "utf8", ...opts });
 
 const fail = (msg) => {
   console.error(`\n  release: ${msg}\n`);
@@ -44,6 +51,26 @@ if (publish) {
 
 const keyPath = process.env.UPDATER_KEY ?? path.join(os.homedir(), ".tauri", "claude-terminal.key");
 if (!fs.existsSync(keyPath)) fail(`updater key missing at ${keyPath} (without it, installed copies can't update)`);
+
+// Start the macOS build on GitHub now, from the pushed commit.
+let macRun = null;
+if (withMac) {
+  const head = execSync("git rev-parse HEAD", { cwd: root, encoding: "utf8" }).trim();
+  execSync("git fetch -q origin main", { cwd: root });
+  const remote = execSync("git rev-parse origin/main", { cwd: root, encoding: "utf8" }).trim();
+  if (head !== remote) fail("push your commits first: the macOS build runs from GitHub (or pass --windows-only)");
+  const started = Date.now();
+  const run = gh(["workflow", "run", "macos.yml", "--repo", REPO, "--ref", "main"]);
+  if (run.status !== 0) fail(`could not start the macOS build: ${run.stderr}`);
+  for (let i = 0; i < 30 && !macRun; i++) {
+    await sleep(3000);
+    const list = gh(["run", "list", "--repo", REPO, "--workflow", "macos.yml", "--limit", "5", "--json", "databaseId,headSha,createdAt"]);
+    const runs = JSON.parse(list.stdout || "[]");
+    macRun = runs.find((r) => r.headSha === head && new Date(r.createdAt).getTime() > started - 60_000)?.databaseId ?? null;
+  }
+  if (!macRun) fail("the macOS build did not start on GitHub");
+  console.log(`\n  macOS build started on GitHub (run ${macRun}).`);
+}
 
 console.log(`\n  Building Claude Terminal ${version}...\n`);
 const target = path.join(root, "target-build");
@@ -85,19 +112,50 @@ const latest = {
     },
   },
 };
+// macOS: wait for GitHub, fetch the app, sign its update archive here.
+const macFiles = [];
+if (withMac) {
+  console.log("\n  Waiting for the macOS build on GitHub...");
+  const watch = gh(["run", "watch", String(macRun), "--repo", REPO, "--exit-status", "--interval", "20"], { stdio: "ignore" });
+  if (watch.status !== 0) fail(`the macOS build failed: https://github.com/${REPO}/actions/runs/${macRun} (or pass --windows-only)`);
+  const macDir = path.join(out, "mac");
+  fs.rmSync(macDir, { recursive: true, force: true });
+  const dl = gh(["run", "download", String(macRun), "--repo", REPO, "-n", "macos", "-D", macDir]);
+  if (dl.status !== 0) fail(`could not download the macOS build: ${dl.stderr}`);
+  const dmg = `ClaudeTerminal_${version}_universal.dmg`;
+  const archive = `ClaudeTerminal_${version}_universal.app.tar.gz`;
+  for (const f of [dmg, archive]) if (!fs.existsSync(path.join(macDir, f))) fail(`macOS build is missing ${f}`);
+  const sign = spawnSync("npx", ["tauri", "signer", "sign", "--private-key-path", keyPath, "--password", "", path.join(macDir, archive)], {
+    cwd: root,
+    shell: true,
+    encoding: "utf8",
+    env: { ...process.env, TAURI_SIGNING_PRIVATE_KEY_PASSWORD: process.env.UPDATER_KEY_PASSWORD ?? "" },
+  });
+  const sigFile = path.join(macDir, `${archive}.sig`);
+  if (sign.status !== 0 || !fs.existsSync(sigFile)) fail(`could not sign the macOS update: ${sign.stderr || sign.stdout}`);
+  const mac = {
+    signature: fs.readFileSync(sigFile, "utf8").trim(),
+    url: `https://github.com/${REPO}/releases/download/v${version}/${archive}`,
+  };
+  // One universal build serves both kinds of Mac.
+  latest.platforms["darwin-aarch64"] = mac;
+  latest.platforms["darwin-x86_64"] = mac;
+  macFiles.push(path.join(macDir, dmg), path.join(macDir, archive));
+}
+
 fs.writeFileSync(path.join(out, "latest.json"), JSON.stringify(latest, null, 2));
 console.log(`\n  Files ready in ${out}`);
 
 if (!publish) process.exit(0);
 
-const gh = spawnSync(
+const create = spawnSync(
   "gh",
   [
     "release", "create", `v${version}`,
-    path.join(out, setupName), path.join(out, "ClaudeTerminal.exe"), path.join(out, "latest.json"),
+    path.join(out, setupName), path.join(out, "ClaudeTerminal.exe"), ...macFiles, path.join(out, "latest.json"),
     "--repo", REPO, "--title", `Claude Terminal ${version}`, "--notes-file", notesFile, "--latest",
   ],
   { stdio: "inherit" },
 );
-if (gh.status !== 0) fail("gh release create failed");
+if (create.status !== 0) fail("gh release create failed");
 console.log(`\n  Released: https://github.com/${REPO}/releases/tag/v${version}\n`);

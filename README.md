@@ -1,8 +1,8 @@
 # Claude Terminal
 
-A Windows desktop terminal for the Claude Code CLI, with a green-on-black "matrix" look. Each terminal runs its own `claude` session, and a side panel shows what that session is doing while it works.
+A desktop terminal for the Claude Code CLI, for Windows and macOS, with a green-on-black "matrix" look. Each terminal runs its own `claude` session, and a side panel shows what that session is doing while it works.
 
-Built with Tauri 2, Rust and TypeScript. The installer is about 3 MB.
+Built with Tauri 2, Rust and TypeScript. The Windows installer is about 3 MB.
 
 ## Features
 
@@ -27,12 +27,22 @@ Built with Tauri 2, Rust and TypeScript. The installer is about 3 MB.
 
 ## Requirements
 
-- Windows 10 or 11
+- Windows 10 or 11, or macOS 11 (Big Sur) or later, on Apple Silicon or Intel
 - The [Claude Code CLI](https://docs.claude.com/en/docs/claude-code) installed, with `claude` on your PATH
 
 ## Install
 
-Download `ClaudeTerminal_<version>_x64-setup.exe` from the [latest release](https://github.com/PourquoiPasMoi/claude-terminal/releases/latest) and run it. After that, new versions arrive through Settings > Updates, so there is no need to uninstall first.
+Get the files from the [latest release](https://github.com/PourquoiPasMoi/claude-terminal/releases/latest). After that, new versions arrive through Settings > Updates on both systems, so there is no need to reinstall.
+
+**Windows:** run `ClaudeTerminal_<version>_x64-setup.exe`.
+
+**macOS:** open `ClaudeTerminal_<version>_universal.dmg` and drag Claude Terminal into Applications. The app is not signed with an Apple developer certificate, so the first time macOS will refuse to open it. Right-click the app in Applications, choose Open, then Open again. If macOS says the app is damaged, run this once in Terminal and try again:
+
+```sh
+xattr -cr "/Applications/Claude Terminal.app"
+```
+
+On a Mac, the shortcuts below use Cmd instead of Ctrl.
 
 ## Keyboard shortcuts
 
@@ -54,7 +64,7 @@ Download `ClaudeTerminal_<version>_x64-setup.exe` from the [latest release](http
 
 When the app starts `claude`, it passes an extra settings file that adds hooks for that session only. The hooks report each event (prompt sent, tool started, reply finished) to a small local HTTP server inside the app, which drives the operator panel. Your own Claude settings are not changed.
 
-Conversation lists, search, context size, costs and the dashboard come from the session files Claude Code keeps in `%USERPROFILE%\.claude\projects`. The GIT tab runs your own `git`. The only thing the app asks the internet for is your plan limits, which it reads from Anthropic with the login Claude Code already has, and update checks on GitHub.
+Conversation lists, search, context size, costs and the dashboard come from the session files Claude Code keeps in `%USERPROFILE%\.claude\projects` (`~/.claude/projects` on a Mac). The GIT tab runs your own `git`. The only thing the app asks the internet for is your plan limits, which it reads from Anthropic with the login Claude Code already has, and update checks on GitHub.
 
 ## Building from source
 
@@ -74,7 +84,7 @@ npm run tauri build    # build the installer
 node scripts/release.mjs notes/v0.3.0.md
 ```
 
-The script checks that the version matches in `package.json`, `src-tauri/Cargo.toml` and `src-tauri/tauri.conf.json`, builds and signs the installer, writes the `latest.json` file the updater reads, and publishes the GitHub release. It needs the updater signing key at `~/.tauri/claude-terminal.key`.
+The script starts the macOS build on GitHub (the "macOS build" workflow), builds Windows locally at the same time, signs both update files with the updater key (which stays on the build PC) and publishes everything in one release. `--windows-only` skips macOS. It also checks that the version matches in `package.json`, `src-tauri/Cargo.toml` and `src-tauri/tauri.conf.json`, builds and signs the installer, writes the `latest.json` file the updater reads, and publishes the GitHub release. It needs the updater signing key at `~/.tauri/claude-terminal.key`.
 
 ## License
 
