@@ -71,15 +71,27 @@ export function plainProse(markdown: string): string {
   return t;
 }
 
+/**
+ * Dots inside numbers said as "point", so 0.29.3 is read in one breath as
+ * "zero point twenty-nine point three" instead of being cut into sentences.
+ */
+export function spokenNumbers(text: string): string {
+  // Versions (two dots or more) only; a plain 3.50 is left for the voice to read.
+  return text
+    .replace(/\bv(?=\d+\.\d)/g, "version ")
+    .replace(/\d+(?:\.\d+){2,}/g, (n) => n.split(".").join(" point "));
+}
+
 /** Sentences to send one by one: short enough to start quickly, long enough to flow. */
 export function speakable(markdown: string): string[] {
-  let text = plainProse(markdown);
+  let text = spokenNumbers(plainProse(markdown));
   if (text.length > MAX_SPOKEN) {
     const cut = text.slice(0, MAX_SPOKEN);
     const end = Math.max(cut.lastIndexOf(". "), cut.lastIndexOf("! "), cut.lastIndexOf("? "), cut.lastIndexOf("\n"));
     text = end > MAX_SPOKEN / 2 ? cut.slice(0, end + 1) : cut;
   }
-  const sentences = text.match(/[^.!?\n]+(?:[.!?]+["')\]]*|\n|$)/g) ?? [];
+  // A dot between digits (3.50) does not end a sentence.
+  const sentences = text.match(/(?:[^.!?\n]|\.(?=\d))+(?:[.!?]+["')\]]*|\n|$)/g) ?? [];
   const out: string[] = [];
   let line = "";
   for (const raw of sentences) {
