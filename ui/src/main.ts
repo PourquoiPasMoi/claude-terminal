@@ -562,10 +562,76 @@ async function main(): Promise<void> {
 
   el("win-min").addEventListener("click", () => backend.minimize());
   el("win-max").addEventListener("click", () => backend.toggleMaximize());
-  el("win-close").addEventListener("click", () => {
-    if (pref("closeToTray") === "1") backend.hideToTray();
-    else backend.close();
-  });
+  // ---- closing: to the tray, and never quit in the middle of Claude's work unasked ----
+  const busyPanes = () => workspace.panes.filter((p) => p.isRunning && p.model.busy);
+  let asking = false;
+  const confirmQuit = () => {
+    const busy = busyPanes();
+    if (!busy.length) {
+      backend.quit();
+      return;
+    }
+    if (asking) return;
+    asking = true;
+    const name = (p: string) => p.replace(/[\\/]+$/, "").split(/[\\/]/).pop() || p;
+    const where = [...new Set(busy.map((p) => name(p.cwd)))].join(", ");
+    const shade = document.createElement("div");
+    shade.className = "confirm-shade";
+    const box = document.createElement("div");
+    box.className = "confirm-box";
+    box.setAttribute("role", "alertdialog");
+    const title = document.createElement("b");
+    title.textContent = "CLAUDE IS STILL WORKING";
+    const text = document.createElement("p");
+    text.textContent =
+      `${busy.length === 1 ? "A session" : `${busy.length} sessions`} in ${where} ${busy.length === 1 ? "is" : "are"} not finished. ` +
+      "Quitting now stops Claude in the middle of its work.";
+    const row = document.createElement("div");
+    row.className = "confirm-actions";
+    const done = () => {
+      asking = false;
+      shade.remove();
+    };
+    const keep = document.createElement("button");
+    keep.type = "button";
+    keep.className = "primary";
+    keep.textContent = "KEEP RUNNING IN THE TRAY";
+    keep.addEventListener("click", () => {
+      done();
+      backend.hideToTray();
+    });
+    const stay = document.createElement("button");
+    stay.type = "button";
+    stay.textContent = "CANCEL";
+    stay.addEventListener("click", done);
+    const quit = document.createElement("button");
+    quit.type = "button";
+    quit.className = "danger";
+    quit.textContent = "QUIT ANYWAY";
+    quit.addEventListener("click", () => {
+      done();
+      backend.quit();
+    });
+    row.append(keep, stay, quit);
+    box.append(title, text, row);
+    shade.append(box);
+    shade.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") {
+        event.stopPropagation();
+        done();
+      }
+    });
+    document.body.append(shade);
+    keep.focus();
+  };
+  // The X (and Alt+F4, the taskbar): hide to the tray unless that is turned
+  // off; then quit, asking first if Claude is working.
+  const requestClose = () => {
+    if (pref("closeToTray") !== "0") backend.hideToTray();
+    else confirmQuit();
+  };
+  el("win-close").addEventListener("click", requestClose);
+  backend.onCloseRequested(requestClose);
 
   // ---- tray icon: its menu, and its hover text showing what Claude does ----
   backend.onTray((item) => {
@@ -575,6 +641,7 @@ async function main(): Promise<void> {
     else if (item === "settings") settings.open();
     else if (item === "updates") settings.openTab("updates");
     else if (item === "mute") setPref("muted", pref("muted") === "1" ? "0" : "1");
+    else if (item === "quit") confirmQuit();
     pushTray();
   });
   let trayText = "";

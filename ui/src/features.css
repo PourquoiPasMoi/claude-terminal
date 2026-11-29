@@ -1040,3 +1040,56 @@ button.dash-proj:hover {
     filter: drop-shadow(0 0 7px var(--fg));
   }
 }
+
+/* Asking before quitting while Claude works. */
+.confirm-shade {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  display: grid;
+  place-items: center;
+  background: rgba(0, 0, 0, 0.6);
+  animation: set-fade 0.12s ease-out;
+}
+.confirm-box {
+  width: min(460px, calc(100% - 32px));
+  padding: 16px 18px;
+  background: var(--bg);
+  border: 1px solid var(--alert);
+  box-shadow: 0 0 24px rgba(255, 181, 61, 0.2), 0 20px 50px rgba(0, 0, 0, 0.7);
+}
+.confirm-box b {
+  font-weight: normal;
+  letter-spacing: 0.14em;
+  color: var(--alert);
+}
+.confirm-box p {
+  margin: 10px 0 14px;
+  color: var(--fg);
+  line-height: 1.5;
+}
+.confirm-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.confirm-actions button {
+  padding: 5px 12px;
+  letter-spacing: 0.08em;
+  color: var(--fg);
+  border: 1px solid var(--line);
+}
+.confirm-actions button:hover {
+  border-color: var(--fg);
+  color: var(--bright);
+}
+.confirm-actions .primary {
+  color: var(--bg);
+  background: var(--fg);
+  border-color: var(--fg);
+}
+.confirm-actions .danger:hover {
+  color: var(--bg);
+  background: var(--alert);
+  border-color: var(--alert);
+}

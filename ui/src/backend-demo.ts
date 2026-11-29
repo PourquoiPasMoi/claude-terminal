@@ -367,6 +367,8 @@ export function createBackend(): Backend {
     },
     async autostartSet() {},
     hideToTray() {},
+    quit() {},
+    onCloseRequested() {},
     async appVersion() {
       return "demo";
     },

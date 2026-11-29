@@ -316,6 +316,10 @@ export interface Backend {
   autostartSet(enabled: boolean, minimized: boolean): Promise<void>;
   /** Hide the window; the tray icon brings it back. */
   hideToTray(): void;
+  /** Quit the app for real. */
+  quit(): void;
+  /** The window was asked to close (X, Alt+F4, taskbar). */
+  onCloseRequested(listener: () => void): void;
   /** A newer release (or null) and the newest version GitHub lists. */
   checkUpdate(): Promise<UpdateCheck>;
   /** Open the GitHub releases page in the browser. */

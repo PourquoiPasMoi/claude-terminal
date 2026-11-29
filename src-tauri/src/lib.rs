@@ -12,7 +12,7 @@ mod updater;
 mod usage;
 
 use tauri::webview::PageLoadEvent;
-use tauri::{Manager, RunEvent};
+use tauri::{Emitter, Manager, RunEvent};
 
 /// Native "choose a folder" dialog for picking the project Claude works in.
 #[tauri::command]
@@ -70,6 +70,14 @@ pub fn run() {
         })
         // A (re)loading page has lost track of its sessions: end them so no
         // Claude process is left running without a window.
+        // Closing the window (the X, Alt+F4, the taskbar) is handled by the
+        // page: it hides to the tray or asks before quitting.
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                api.prevent_close();
+                let _ = window.emit("close-requested", ());
+            }
+        })
         .on_page_load(|webview, payload| {
             if payload.event() == PageLoadEvent::Started {
                 webview.state::<pty::PtyState>().kill_all();
@@ -114,6 +122,7 @@ pub fn run() {
             tray::autostart_get,
             tray::autostart_set,
             tray::hide_to_tray,
+            tray::quit_app,
         ])
         .build(tauri::generate_context!())
         .expect("error while building Claude Terminal")

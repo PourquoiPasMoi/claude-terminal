@@ -70,7 +70,11 @@ pub fn create(app: &AppHandle<Wry>) -> tauri::Result<()> {
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id.as_ref() {
             "show" => show_window(app),
-            "quit" => app.exit(0),
+            // The window decides: it asks first when Claude is still working.
+            "quit" => {
+                show_window(app);
+                let _ = app.emit("tray", "quit".to_string());
+            }
             other => {
                 // Everything else is done by the window: bring it up and tell it.
                 if other != "mute" {
@@ -193,6 +197,12 @@ pub fn autostart_set(enabled: bool, minimized: bool) -> Result<(), String> {
         }
         Ok(())
     }
+}
+
+/// Quit for real (after the window has checked nothing is running).
+#[tauri::command]
+pub fn quit_app(app: AppHandle) {
+    app.exit(0);
 }
 
 /// Hide the window to the tray (used for "close to tray").

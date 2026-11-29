@@ -185,6 +185,12 @@ export function createBackend(): Backend {
     hideToTray() {
       invoke("hide_to_tray").catch(report("hide_to_tray"));
     },
+    quit() {
+      invoke("quit_app").catch(report("quit_app"));
+    },
+    onCloseRequested(listener) {
+      listen("close-requested", () => listener()).catch(report("listen close"));
+    },
 
     appVersion() {
       return invoke<string>("app_version");
