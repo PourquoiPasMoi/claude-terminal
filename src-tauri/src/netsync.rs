@@ -340,6 +340,83 @@ fn serve(mut stream: TcpStream, app: &AppHandle, code: &str, name: &str) -> io::
         let now = fs::metadata(&target).map(|m| m.len()).unwrap_or(0);
         return respond(&mut stream, "200 OK", "text/plain", now.to_string().as_bytes());
     }
+    // ---- one Claude across the computers (brain.rs) ----
+    if path.starts_with("/projects") {
+        let body = serde_json::to_vec(&crate::brain::project_list()).unwrap_or_default();
+        return respond(&mut stream, "200 OK", "application/json", &body);
+    }
+    if path.starts_with("/grep") || path.starts_with("/read") {
+        let q = query(&path);
+        let project = q.get("project").cloned().unwrap_or_default();
+        if project.is_empty() || !known_projects().iter().any(|p| same_path(p, &project)) {
+            return respond(&mut stream, "403 Forbidden", "text/plain", b"not a project here");
+        }
+        if path.starts_with("/grep") {
+            let body = serde_json::to_vec(&crate::brain::grep_project(&project, q.get("q").map(String::as_str).unwrap_or(""))).unwrap_or_default();
+            return respond(&mut stream, "200 OK", "application/json", &body);
+        }
+        let offset = q.get("offset").and_then(|o| o.parse().ok()).unwrap_or(0);
+        return match crate::brain::read_project(&project, q.get("path").map(String::as_str).unwrap_or(""), offset) {
+            Ok(text) => respond(&mut stream, "200 OK", "text/plain; charset=utf-8", text.as_bytes()),
+            Err(e) => respond(&mut stream, "200 OK", "text/plain; charset=utf-8", e.as_bytes()),
+        };
+    }
+    if path.starts_with("/talks") {
+        let q = query(&path);
+        let body = serde_json::to_vec(&crate::brain::search_talks(app, q.get("q").map(String::as_str).unwrap_or(""))).unwrap_or_default();
+        return respond(&mut stream, "200 OK", "application/json", &body);
+    }
+    if path.starts_with("/talk") {
+        let q = query(&path);
+        let text = crate::brain::read_talk(q.get("path").map(String::as_str).unwrap_or("")).unwrap_or_else(|e| e);
+        return respond(&mut stream, "200 OK", "text/plain; charset=utf-8", text.as_bytes());
+    }
+    if path.starts_with("/brain/") {
+        if !crate::brain::enabled(app) {
+            return respond(&mut stream, "404 Not Found", "text/plain", b"memory sharing is off here");
+        }
+        let dir = crate::brain::dir(app);
+        let q = query(&path);
+        if path.starts_with("/brain/list") {
+            let list: Vec<Value> = crate::brain::notes(&dir).into_iter().map(|(p, s, m)| json!({ "path": p, "size": s, "modified": m })).collect();
+            return respond(&mut stream, "200 OK", "application/json", &serde_json::to_vec(&list).unwrap_or_default());
+        }
+        let rel = q.get("path").cloned().unwrap_or_default();
+        let Some(file) = crate::brain::note_path(&dir, &rel) else {
+            return respond(&mut stream, "400 Bad Request", "text/plain", b"bad path");
+        };
+        if path.starts_with("/brain/file") {
+            let bytes = fs::read(&file).unwrap_or_default();
+            return respond(&mut stream, "200 OK", "application/octet-stream", &bytes);
+        }
+        if path.starts_with("/brain/put") {
+            let modified: u64 = q.get("modified").and_then(|m| m.parse().ok()).unwrap_or(0);
+            let length = head
+                .split("\r\n")
+                .filter_map(|l| l.split_once(':'))
+                .find(|(k, _)| k.trim().eq_ignore_ascii_case("content-length"))
+                .and_then(|(_, v)| v.trim().parse::<usize>().ok())
+                .unwrap_or(0);
+            if length > 2 * 1024 * 1024 {
+                return respond(&mut stream, "413 Payload Too Large", "text/plain", b"");
+            }
+            let start = data.windows(4).position(|w| w == b"\r\n\r\n").map(|p| p + 4).unwrap_or(data.len());
+            let mut body = data[start..].to_vec();
+            while body.len() < length {
+                let n = stream.read(&mut buf)?;
+                if n == 0 {
+                    break;
+                }
+                body.extend_from_slice(&buf[..n]);
+            }
+            body.truncate(length);
+            let mine = fs::metadata(&file).ok().and_then(|m| m.modified().ok()).and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map(|d| d.as_millis() as u64);
+            if mine.map(|m| modified > m + 2000).unwrap_or(true) {
+                let _ = crate::brain::store_note(&dir, &rel, &body, modified);
+            }
+            return respond(&mut stream, "200 OK", "text/plain", b"ok");
+        }
+    }
     if path.starts_with("/tools") {
         // MCP servers, skills and plugins, for tool sync.
         let body = serde_json::to_vec(&crate::toolsync::tools_index(name)).unwrap_or_default();
@@ -499,7 +576,7 @@ const SKIP_DIRS: &[&str] = &[
 ];
 const SKIP_FILES: &[&str] = &[".DS_Store", "Thumbs.db", "desktop.ini"];
 
-fn tree(dir: &Path, base: &Path, git: bool, out: &mut Vec<(String, u64, u64)>) {
+pub(crate) fn tree(dir: &Path, base: &Path, git: bool, out: &mut Vec<(String, u64, u64)>) {
     if out.len() > 100_000 {
         return;
     }
@@ -529,13 +606,13 @@ fn tree(dir: &Path, base: &Path, git: bool, out: &mut Vec<(String, u64, u64)>) {
     }
 }
 
-fn same_path(a: &str, b: &str) -> bool {
+pub(crate) fn same_path(a: &str, b: &str) -> bool {
     let norm = |p: &str| p.replace('\\', "/").trim_end_matches('/').to_lowercase();
     norm(a) == norm(b)
 }
 
 /// Project folders this computer has conversations for.
-fn known_projects() -> Vec<String> {
+pub(crate) fn known_projects() -> Vec<String> {
     let Some(root) = projects_root() else { return Vec::new() };
     fs::read_dir(&root)
         .into_iter()
@@ -544,6 +621,18 @@ fn known_projects() -> Vec<String> {
         .filter(|e| e.path().is_dir())
         .filter_map(|e| project_cwd(&e.path()))
         .collect()
+}
+
+/// This computer's sync name, the paired computers online now, and the code to talk to them.
+pub(crate) fn paired(app: &AppHandle) -> (String, Vec<Peer>, String) {
+    let state = app.state::<NetSync>();
+    let Ok(inner) = state.0.lock() else { return (String::new(), Vec::new(), String::new()) };
+    if inner.running.is_none() {
+        return (netsync_hostname(), Vec::new(), String::new());
+    }
+    let name = if inner.name.is_empty() { netsync_hostname() } else { inner.name.clone() };
+    let peers = inner.peers.values().filter(|p| p.paired && p.last.map(|l| l.elapsed() < PEER_TIMEOUT).unwrap_or(false)).cloned().collect();
+    (name, peers, code_hash(&inner.code))
 }
 
 /// Turn network sync on (or update its name and code). Returns the server port.

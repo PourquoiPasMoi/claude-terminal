@@ -4,6 +4,7 @@ import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import type {
   Backend,
+  BrainInfo,
   ChatChunk,
   CommandInfo,
   ContextInfo,
@@ -257,6 +258,12 @@ export function createBackend(): Backend {
     },
     netsyncRemoteIndex(id) {
       return invoke<RemoteIndex>("netsync_remote_index", { id });
+    },
+    brainConfigure(enabled, dir) {
+      return invoke<BrainInfo>("brain_configure", { enabled, dir });
+    },
+    brainSync() {
+      return invoke<{ pulled: number; pushed: number; errors: string[] }>("brain_sync");
     },
     toolsyncCheck(id) {
       return invoke<ToolReport>("toolsync_check", { id });

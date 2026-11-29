@@ -24,7 +24,9 @@ use serde_json::{json, Map, Value};
 use tauri::{AppHandle, Manager, State};
 
 use crate::netsync::{enc, get, os_name, peer_and_code, safe, NetSync};
-use crate::pty::{adopt_shell_path, resolve_program};
+#[cfg(not(windows))]
+use crate::pty::adopt_shell_path;
+use crate::pty::resolve_program;
 use crate::usage::claude_dir;
 
 /// Skill folders that Claude manages itself (synced from claude.ai).

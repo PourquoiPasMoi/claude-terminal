@@ -254,6 +254,14 @@ export interface RemoteIndex {
   projects: { dir: string; cwd: string; folder: string; sessions: SessionInfo[] }[];
 }
 
+export interface BrainInfo {
+  /** The memory folder in use. */
+  dir: string;
+  /** Where it goes when none is picked. */
+  default: string;
+  notes: number;
+}
+
 /** One MCP server, skill or plugin another computer has, compared with this one. */
 export interface ToolItem {
   /** "mcp:name", "skill:name" or "plugin:name@market". */
@@ -425,6 +433,10 @@ export interface Backend {
   netsyncRemoteIndex(id: string): Promise<RemoteIndex>;
   /** Copy a conversation from another computer into a temp file; returns its path. */
   netsyncFetch(id: string, dir: string, session: string): Promise<string>;
+  /** Shared memory and cross-computer tools: on or off, and the memory folder ("" = default). */
+  brainConfigure(enabled: boolean, dir: string): Promise<BrainInfo>;
+  /** One memory sync round with the paired computers. */
+  brainSync(): Promise<{ pulled: number; pushed: number; errors: string[] }>;
   /** Compare Claude's MCP servers, skills and plugins with another computer's. */
   toolsyncCheck(id: string): Promise<ToolReport>;
   /** Install these items (keys) from another computer, the way this system needs. */

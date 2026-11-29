@@ -336,9 +336,40 @@ export class Settings {
     tools.checked = pref("netTools") === "1";
     tools.addEventListener("change", () => setPref("netTools", tools.checked ? "1" : "0"));
     el("set-net-tools-check").addEventListener("click", () => void net.syncTools(true));
+
+    // One Claude on all the computers: shared memory and the cross-computer tools.
+    const brain = el<HTMLInputElement>("set-brain");
+    brain.checked = pref("netBrain") === "1";
+    brain.addEventListener("change", () => setPref("netBrain", brain.checked ? "1" : "0"));
+    el("set-brain-pick").addEventListener("click", async () => {
+      const picked = await this.backend.pickFolder(net.brain?.dir ?? "");
+      if (picked) setPref("netBrainDir", picked);
+    });
+    el("set-brain-open").addEventListener("click", () => {
+      if (net.brain?.dir) void this.backend.openPath(net.brain.dir).catch(() => {});
+    });
+    el("set-brain-reset").addEventListener("click", () => setPref("netBrainDir", ""));
+    const drawBrain = () => {
+      const info = net.brain;
+      el("set-brain-dir").textContent = info
+        ? `${info.dir}${pref("netBrainDir") ? "" : " (default)"} · ${info.notes} note${info.notes === 1 ? "" : "s"}`
+        : "--";
+      const synced = net.brainSynced;
+      el("set-brain-status").textContent = !brain.checked
+        ? "Off."
+        : net.brainError
+          ? `Problem: ${net.brainError}`
+          : synced
+            ? `On. Memory last synced ${new Date(synced.at).toLocaleTimeString()}` +
+              (synced.pulled || synced.pushed ? `: ${synced.pulled} note(s) received, ${synced.pushed} sent.` : ", nothing new.")
+            : net.isRunning
+              ? "On. The memory syncs every 30 seconds with the computers that have it on too."
+              : "On for this computer. Turn network sync on to reach the other computers.";
+    };
     let toolsShown = "";
     net.onChange = () => {
       draw();
+      drawBrain();
       const sig = JSON.stringify([net.isRunning, [...net.tools], [...net.toolErrors], [...net.installing], net.peers.map((p) => p.id + p.paired)]);
       if (sig !== toolsShown) {
         toolsShown = sig;

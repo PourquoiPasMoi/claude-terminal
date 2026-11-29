@@ -454,6 +454,12 @@ export function createBackend(): Backend {
     onNetProgress() {
       return () => {};
     },
+    async brainConfigure(_enabled: boolean, dir: string) {
+      return { dir: dir || "/Users/me/.claude-terminal/brain", default: "/Users/me/.claude-terminal/brain", notes: 12 };
+    },
+    async brainSync() {
+      return { pulled: 0, pushed: 0, errors: [] };
+    },
     async toolsyncCheck() {
       return demoTools;
     },

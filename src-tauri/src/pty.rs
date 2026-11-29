@@ -159,6 +159,16 @@ pub fn pty_spawn(
         if focus {
             cmd.env("CLAUDE_CODE_NO_FLICKER", "1");
         }
+        // One Claude across the computers: the app's MCP tools.
+        if crate::brain::enabled(&app) {
+            match hooks.write_mcp_config(id) {
+                Ok(path) => {
+                    cmd.arg("--mcp-config");
+                    cmd.arg(path);
+                }
+                Err(err) => eprintln!("[pty] could not write the MCP config: {err}"),
+            }
+        }
         match hooks.write_settings(id, focus) {
             Ok(path) => {
                 cmd.arg("--settings");

@@ -412,7 +412,7 @@ pub struct SearchCache(Mutex<HashMap<PathBuf, (u64, Option<SystemTime>, String, 
 const MAX_SEARCH_TEXT: usize = 4 * 1024 * 1024;
 const MAX_HITS: usize = 200;
 
-fn plain_text(path: &Path) -> String {
+pub(crate) fn plain_text(path: &Path) -> String {
     let Ok(text) = fs::read_to_string(path) else {
         return String::new();
     };

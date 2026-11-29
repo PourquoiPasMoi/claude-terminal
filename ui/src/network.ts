@@ -1,4 +1,4 @@
-import type { Backend, Peer, RemoteIndex, SessionInfo, SyncReport, ToolItem, ToolReport } from "./backend";
+import type { Backend, BrainInfo, Peer, RemoteIndex, SessionInfo, SyncReport, ToolItem, ToolReport } from "./backend";
 import { isMac } from "./platform";
 import { pref, setPref, watchPrefs } from "./prefs";
 import { Transfers } from "./transfer";
@@ -57,6 +57,14 @@ export function toolsOn(): boolean {
   return pref("netTools") === "1";
 }
 
+/** One Claude across the computers: shared memory and the cross-computer tools. */
+export function brainOn(): boolean {
+  return pref("netBrain") === "1";
+}
+
+/** How often the shared memory is synced. */
+const BRAIN_EVERY = 30_000;
+
 /** How often the other computers' tools are compared with this one's. */
 const TOOLS_EVERY = 60_000;
 
@@ -80,6 +88,10 @@ export class Network {
   /** Item keys being installed right now. */
   installing = new Set<string>();
   private toolsBusy = false;
+  /** The shared memory: where it is, and the last sync. */
+  brain: BrainInfo | null = null;
+  brainError = "";
+  brainSynced: { at: number; pulled: number; pushed: number } | null = null;
   /** Listener for the Settings page. */
   onChange: () => void = () => {};
 
@@ -96,8 +108,11 @@ export class Network {
     window.setInterval(() => void this.pull(), 3000);
     window.setInterval(() => void this.loadIndexes(), 20_000);
     window.setInterval(() => void this.syncTools(), TOOLS_EVERY);
+    window.setInterval(() => void this.syncBrain(), BRAIN_EVERY);
+    void this.configureBrain();
     watchPrefs((key) => {
       if (key === "netTools") void this.syncTools();
+      if (key === "netBrain" || key === "netBrainDir") void this.configureBrain();
       if (key === "netSync") void this.apply(true);
       else if (key === "netName" || key === "netCode") void this.apply(false);
     });
@@ -270,6 +285,31 @@ export class Network {
         (item.kind === "mcp" ? "with `claude mcp add-json -s user`" : "") +
         `. Ask me before anything that needs administrator rights or a paid account, and tell me what you did.`,
     );
+  }
+
+  /** Pass the shared memory settings to the app's backend (new sessions get the tools). */
+  async configureBrain(): Promise<void> {
+    try {
+      this.brain = await this.host.backend.brainConfigure(brainOn(), pref("netBrainDir"));
+      this.brainError = "";
+      if (brainOn()) void this.syncBrain();
+    } catch (err) {
+      this.brainError = String(err);
+    }
+    this.onChange();
+  }
+
+  /** One memory sync round: newer notes come over, newer notes here go there. */
+  async syncBrain(): Promise<void> {
+    if (!brainOn() || !this.running || !this.peers.some((p) => p.paired)) return;
+    try {
+      const r = await this.host.backend.brainSync();
+      this.brainSynced = { at: Date.now(), pulled: r.pulled, pushed: r.pushed };
+      this.brainError = r.errors[0] ?? "";
+    } catch (err) {
+      this.brainError = String(err);
+    }
+    this.onChange();
   }
 
   /** Read a conversation from another computer (copied to a temp file). */

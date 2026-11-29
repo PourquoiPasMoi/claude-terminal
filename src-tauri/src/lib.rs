@@ -1,4 +1,5 @@
 mod account;
+mod brain;
 mod chat;
 mod claude_settings;
 mod commands;
@@ -56,6 +57,7 @@ pub fn run() {
         .manage(sessions::SessionCache::default())
         .manage(sessions::SearchCache::default())
         .manage(netsync::NetSync::default())
+        .manage(brain::Brain::default())
         .manage(updater::Pending::default())
         .setup(|app| {
             let server = hooks::start(app.handle().clone())?;
@@ -144,6 +146,8 @@ pub fn run() {
             netsync::netsync_stop_copy,
             netsync::netsync_sync,
             netsync::netsync_allow_firewall,
+            brain::brain_configure,
+            brain::brain_sync,
             toolsync::toolsync_check,
             toolsync::toolsync_install,
             toolsync::toolsync_forget,

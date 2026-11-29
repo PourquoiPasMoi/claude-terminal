@@ -89,6 +89,18 @@ impl HookServer {
     /// Write the per-session settings file passed to `claude --settings`.
     /// `focus` turns on Claude Code's focus view (prompt, summary and reply
     /// only), so tool calls and diffs show in the work panel instead.
+    /// The MCP config passed to `claude --mcp-config`: the app's own tools
+    /// (shared memory, the other computers' projects and conversations).
+    pub fn write_mcp_config(&self, session: u32) -> io::Result<PathBuf> {
+        let url = format!("http://127.0.0.1:{}/mcp/{}", self.port, self.token);
+        let config = json!({ "mcpServers": { "claude-terminal": { "type": "http", "url": url } } });
+        let dir = std::env::temp_dir().join("claude-terminal");
+        std::fs::create_dir_all(&dir)?;
+        let path = dir.join(format!("mcp-{}-{}.json", std::process::id(), session));
+        std::fs::write(&path, serde_json::to_vec_pretty(&config)?)?;
+        Ok(path)
+    }
+
     pub fn write_settings(&self, session: u32, focus: bool) -> io::Result<PathBuf> {
         let url = format!(
             "http://127.0.0.1:{}/hook/{}/{}",
@@ -101,7 +113,9 @@ impl HookServer {
                 json!([{ "hooks": [{ "type": "http", "url": url, "timeout": 3 }] }]),
             );
         }
-        let mut settings = json!({ "hooks": hooks });
+        // The app's own MCP tools run without asking (they only read, and
+        // write to the shared memory folder).
+        let mut settings = json!({ "hooks": hooks, "permissions": { "allow": ["mcp__claude-terminal"] } });
         if focus {
             settings["viewMode"] = json!("focus");
         }
@@ -149,6 +163,44 @@ fn handle(mut stream: TcpStream, app: &AppHandle, token: &str) -> io::Result<()>
     let mut parts = request_line.split_whitespace();
     let method = parts.next().unwrap_or("");
     let path = parts.next().unwrap_or("");
+
+    // The MCP server for Claude's sessions: /mcp/<token> (brain.rs).
+    let mcp_path = format!("/mcp/{token}");
+    if path == mcp_path {
+        if method != "POST" {
+            return respond(&mut stream, "405 Method Not Allowed");
+        }
+        let length = lines
+            .clone()
+            .filter_map(|line| line.split_once(':'))
+            .find(|(name, _)| name.trim().eq_ignore_ascii_case("content-length"))
+            .and_then(|(_, value)| value.trim().parse::<usize>().ok())
+            .unwrap_or(0);
+        if length > MAX_BODY {
+            return respond(&mut stream, "413 Payload Too Large");
+        }
+        let mut body = data[header_end..].to_vec();
+        while body.len() < length {
+            let n = stream.read(&mut buf)?;
+            if n == 0 {
+                break;
+            }
+            body.extend_from_slice(&buf[..n]);
+        }
+        // Tools may take a while (another computer's files): no write deadline.
+        stream.set_write_timeout(None)?;
+        return match crate::brain::mcp(app, &body) {
+            Some(answer) => {
+                let bytes = serde_json::to_vec(&answer).unwrap_or_default();
+                stream.write_all(
+                    format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", bytes.len()).as_bytes(),
+                )?;
+                stream.write_all(&bytes)?;
+                stream.flush()
+            }
+            None => respond(&mut stream, "202 Accepted"),
+        };
+    }
 
     // Expected path: /hook/<token>/<session id>
     let mut segments = path.trim_start_matches('/').split('/');
