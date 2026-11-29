@@ -24,6 +24,8 @@ interface SavedMap {
   mode?: "board" | "folders";
   /** Card places on the board. */
   cards?: Record<string, Point>;
+  /** The board's direction when `cards` were saved ("down" = top to bottom). */
+  boardDir?: "down";
   /** Files new, removed or changed in size at the last UPDATE. */
   fresh: string[];
   gone: string[];
@@ -322,6 +324,11 @@ export class ProjectMap {
     this.el.classList.toggle("board", board);
     this.boardButton.setAttribute("aria-pressed", String(board));
     this.foldersButton.setAttribute("aria-pressed", String(!board));
+    if (saved.boardDir !== "down") {
+      // Places saved on the old left-to-right board don't fit the top-to-bottom one.
+      saved.cards = {};
+      saved.boardDir = "down";
+    }
     this.lay = board ? boardLayout(files, edges, saved.cards ?? {}) : layout(files, edges, saved.frames);
     const linkedFiles = new Set(edges.flatMap((e) => [e.from, e.to]));
     const fresh = new Set(saved.fresh);
@@ -415,10 +422,11 @@ export class ProjectMap {
   private route(): void {
     const lay = this.lay;
     if (!lay) return;
+    const board = this.isBoard;
     for (const { edge, path } of this.edgeEls) {
       const a = lay.cards.get(edge.from);
       const b = lay.cards.get(edge.to);
-      if (a && b) path.setAttribute("d", linkPath(a, b));
+      if (a && b) path.setAttribute("d", linkPath(a, b, board));
     }
     this.links.querySelectorAll<SVGPathElement>("path.folder").forEach((p) => {
       const a = lay.frames.get(p.dataset.a!);

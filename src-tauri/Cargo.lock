@@ -572,7 +572,7 @@ dependencies = [
 
 [[package]]
 name = "claude-terminal"
-version = "0.33.0"
+version = "0.34.0"
 dependencies = [
  "portable-pty",
  "reqwest",

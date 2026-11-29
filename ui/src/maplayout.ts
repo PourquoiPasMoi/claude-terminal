@@ -227,13 +227,16 @@ export function bounds(boxes: Iterable<Box>): Box {
   return x1 === Infinity ? { x: 0, y: 0, w: 0, h: 0 } : { x: x1, y: y1, w: x2 - x1, h: y2 - y1 };
 }
 
-/** A curved link between two boxes, leaving and entering on the sides that face each other. */
-export function linkPath(a: Box, b: Box): string {
+/**
+ * A curved link between two boxes, leaving and entering on the sides that
+ * face each other. `vertical` prefers top/bottom (the board runs top to bottom).
+ */
+export function linkPath(a: Box, b: Box, vertical = false): string {
   const ax = a.x + a.w / 2;
   const ay = a.y + a.h / 2;
   const bx = b.x + b.w / 2;
   const by = b.y + b.h / 2;
-  const sideways = Math.abs(bx - ax) > (a.w + b.w) / 2;
+  const sideways = vertical ? Math.abs(by - ay) < (a.h + b.h) / 2 : Math.abs(bx - ax) > (a.w + b.w) / 2;
   let x1: number, y1: number, x2: number, y2: number, c1: Point, c2: Point;
   if (sideways) {
     const dir = bx > ax ? 1 : -1;
@@ -258,16 +261,17 @@ export function linkPath(a: Box, b: Box): string {
   return `M${r(x1)} ${r(y1)}C${r(c1.x)} ${r(c1.y)} ${r(c2.x)} ${r(c2.y)} ${r(x2)} ${r(y2)}`;
 }
 
-const BOARD_COL_GAP = 210;
-const BOARD_SUB_GAP = 48;
-const BOARD_ROW_GAP = 52;
+/** Board spacing: between ranks (rows), between wrapped sub-rows, between cards side by side. */
+const BOARD_RANK_GAP = 150;
+const BOARD_SUB_GAP = 40;
+const BOARD_SIDE_GAP = 36;
 /** Name of the frame holding the files nothing links to, on the board. */
 export const UNLINKED = "(not linked to anything)";
 
 /**
- * The board: every file on its own, laid out like a flowchart. Files that
- * use others sit to their left; inside a column, files are ordered to keep
- * links short (a few barycenter sweeps). Files with no links at all go in
+ * The board: every file on its own, laid out like a flowchart, top to
+ * bottom. Files that use others sit above them; inside a row, files are
+ * ordered to keep links short (a few barycenter sweeps). Files with no links at all go in
  * a block underneath. Cards with a saved position keep it.
  */
 export function boardLayout(files: MapFile[], edges: MapEdge[], saved: Record<string, Point> = {}): Layout {
@@ -317,30 +321,31 @@ export function boardLayout(files: MapFile[], edges: MapEdge[], saved: Record<st
     }
   }
 
-  // Place the columns; a very tall column wraps into side-by-side sub-columns.
-  const maxRows = Math.max(8, Math.ceil(Math.sqrt(graph.length) * 1.6));
+  // Top to bottom: each rank is a row (files that use others above them).
+  // A very wide row wraps into stacked sub-rows.
+  const maxCols = Math.max(6, Math.ceil(Math.sqrt(graph.length) * 1.4));
   const shapes = cols.map((c) => {
-    const sub = Math.ceil(c.length / maxRows);
-    return { c, sub, rows: Math.ceil(c.length / sub) };
+    const sub = Math.ceil(c.length / maxCols);
+    return { c, sub, per: Math.ceil(c.length / sub) };
   });
-  const rowH = CARD_H + BOARD_ROW_GAP;
-  const tallest = Math.max(0, ...shapes.map((s) => s.rows * rowH - BOARD_ROW_GAP));
+  const colW = CARD_W + BOARD_SIDE_GAP;
+  const widest = Math.max(CARD_W, ...shapes.map((s) => s.per * colW - BOARD_SIDE_GAP));
   const cards = new Map<string, Box>();
-  let x = 0;
+  let y = 0;
   for (const s of shapes) {
-    const y0 = (tallest - (s.rows * rowH - BOARD_ROW_GAP)) / 2;
     s.c.forEach((p, i) => {
-      const sc = Math.floor(i / s.rows);
-      const r = i % s.rows;
-      cards.set(p, { x: x + sc * (CARD_W + BOARD_SUB_GAP), y: y0 + r * rowH, w: CARD_W, h: CARD_H });
+      const row = Math.floor(i / s.per);
+      const inRow = Math.min(s.per, s.c.length - row * s.per);
+      const x0 = (widest - (inRow * colW - BOARD_SIDE_GAP)) / 2;
+      const col = i % s.per;
+      cards.set(p, { x: x0 + col * colW, y: y + row * (CARD_H + BOARD_SUB_GAP), w: CARD_W, h: CARD_H });
     });
-    x += s.sub * (CARD_W + BOARD_SUB_GAP) - BOARD_SUB_GAP + BOARD_COL_GAP;
+    y += s.sub * (CARD_H + BOARD_SUB_GAP) - BOARD_SUB_GAP + BOARD_RANK_GAP;
   }
 
   // Files with no links: a grid under the board.
-  const width = Math.max(x - BOARD_COL_GAP, CARD_W);
-  const perRow = Math.max(1, Math.min(lonely.length, Math.floor((width + GAP_X) / (CARD_W + GAP_X)) || 1, 12));
-  const top = (graph.length ? tallest + 140 : 0) + HEAD;
+  const perRow = Math.max(1, Math.min(lonely.length, Math.floor((widest + GAP_X) / (CARD_W + GAP_X)) || 1, 12));
+  const top = (graph.length ? y - BOARD_RANK_GAP + 140 : 0) + HEAD;
   lonely.forEach((p, i) => {
     cards.set(p, {
       x: PAD + (i % perRow) * (CARD_W + GAP_X),
