@@ -502,6 +502,44 @@ pub async fn voice_speak(text: String, profile: String) -> Result<Response, Stri
     speak(&text, &profile).await.map(Response::new)
 }
 
+// ---- listening -----------------------------------------------------------------
+
+/// What was said in a WAV recording, as text (Whisper Base in Voicebox).
+async fn transcribe(wav: Vec<u8>) -> Result<String, String> {
+    let part = reqwest::multipart::Part::bytes(wav)
+        .file_name("speech.wav")
+        .mime_str("audio/wav")
+        .map_err(|e| e.to_string())?;
+    let form = reqwest::multipart::Form::new().part("file", part).text("model", "base");
+    // The first use loads the model, which can take a while.
+    let c = client(90)?;
+    let res = local(&c, reqwest::Method::POST, "/transcribe")
+        .multipart(form)
+        .send()
+        .await
+        .map_err(|_| "Voicebox is not running".to_string())?;
+    let status = res.status();
+    let body = res.text().await.unwrap_or_default();
+    if !status.is_success() {
+        return Err(format!("Voicebox answered {status} for the recording: {}", body.chars().take(160).collect::<String>()));
+    }
+    let value: Value = serde_json::from_str(&body).map_err(|e| e.to_string())?;
+    Ok(value.get("text").and_then(Value::as_str).unwrap_or("").trim().to_string())
+}
+
+/// The page sends the recording as the raw request body (a WAV file).
+#[tauri::command(async)]
+pub async fn voice_transcribe(request: tauri::ipc::Request<'_>) -> Result<String, String> {
+    let wav = match request.body() {
+        tauri::ipc::InvokeBody::Raw(bytes) => bytes.clone(),
+        _ => return Err("expected the recording as raw bytes".into()),
+    };
+    if wav.len() < 44 {
+        return Err("the recording is empty".into());
+    }
+    transcribe(wav).await
+}
+
 async fn set_autoplay(on: bool) -> Result<(), String> {
     send_json(reqwest::Method::PUT, "/settings/generation", &json!({ "autoplay_on_generate": on })).await.map(|_| ())
 }
@@ -548,6 +586,9 @@ mod tests {
             let wav = speak("Testing one two.", "Lou").await.expect("speak");
             assert_eq!(&wav[..4], b"RIFF");
             println!("speech: {} bytes", wav.len());
+            let heard = transcribe(wav).await.expect("transcribe");
+            println!("heard: {heard}");
+            assert!(heard.to_lowercase().contains("testing"), "heard {heard:?}");
 
             // A throwaway profile, never the user's own.
             apply_profile("ZzTempVoice", "af_heart").await.expect("create");

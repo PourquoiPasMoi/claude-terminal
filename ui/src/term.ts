@@ -20,6 +20,7 @@ export type Shortcut =
   | "search"
   | "chat"
   | "orb"
+  | "talk"
   | "remote";
 
 export interface TermHandlers {
@@ -229,7 +230,9 @@ export function createTerminal(host: HTMLElement, theme: Theme, handlers: TermHa
                       ? "chat"
                       : event.code === "KeyO"
                         ? "orb"
-                        : null;
+                        : event.code === "KeyM"
+                          ? "talk"
+                          : null;
       if (shortcut) {
         event.preventDefault();
         handlers.shortcut(shortcut);

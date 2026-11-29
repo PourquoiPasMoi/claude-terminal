@@ -340,6 +340,9 @@ export function createBackend(): Backend {
     voiceQuiet(quiet) {
       return invoke<void>("voice_quiet", { quiet });
     },
+    voiceTranscribe(wav) {
+      return invoke<string>("voice_transcribe", new Uint8Array(wav));
+    },
 
     minimize() {
       appWindow.minimize().catch(report("minimize"));

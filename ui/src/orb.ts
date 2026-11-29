@@ -206,6 +206,10 @@ export class OrbView {
   readonly el: HTMLElement;
   /** Called when the orb itself is clicked. */
   onTap: () => void = () => {};
+  /** Called when the TALK button is pressed. */
+  onTalk: () => void = () => {};
+  private talkEl: HTMLButtonElement;
+  private talkLabel: HTMLElement;
   /** The name shown under the orb. */
   private nameEl: HTMLElement;
   private captionEl: HTMLElement;
@@ -259,7 +263,7 @@ export class OrbView {
     this.el.className = "orb";
     this.canvas = document.createElement("canvas");
     this.canvas.className = "orb-canvas";
-    this.canvas.title = "Click to make it stop talking";
+    this.canvas.title = "Click to talk, or to make it stop talking";
     this.canvas.addEventListener("click", () => this.onTap());
     this.g = this.canvas.getContext("2d")!;
     this.nameEl = document.createElement("div");
@@ -268,7 +272,15 @@ export class OrbView {
     this.captionEl = document.createElement("div");
     this.captionEl.className = "orb-caption";
     this.captionEl.setAttribute("aria-live", "polite");
-    this.el.append(this.canvas, this.nameEl, this.captionEl);
+    this.talkEl = document.createElement("button");
+    this.talkEl.type = "button";
+    this.talkEl.className = "orb-talk";
+    this.talkEl.innerHTML =
+      '<svg viewBox="0 0 12 14"><path d="M4 2.5a2 2 0 0 1 4 0v4a2 2 0 0 1-4 0z"/><path d="M1.5 6.5a4.5 4.5 0 0 0 9 0M6 11v2.5"/></svg><span></span>';
+    this.talkLabel = this.talkEl.querySelector("span")!;
+    this.talkEl.addEventListener("click", () => this.onTalk());
+    this.setTalk("off");
+    this.el.append(this.canvas, this.nameEl, this.captionEl, this.talkEl);
     this.calm = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
   }
 
@@ -283,6 +295,17 @@ export class OrbView {
   /** Something failed: a short red glitch. */
   glitch(): void {
     this.glitchUntil = this.last / 1000 + 0.8;
+  }
+
+  /** The microphone button: ready, listening to you, or writing down what you said. */
+  setTalk(state: "off" | "listening" | "writing", note = ""): void {
+    this.talkEl.dataset.state = state;
+    this.talkLabel.textContent =
+      note || (state === "listening" ? "LISTENING · TAP TO SEND" : state === "writing" ? "WRITING IT DOWN…" : "TALK");
+    this.talkEl.title =
+      state === "listening"
+        ? "Speak now. It sends by itself when you pause, or tap to send now (Esc cancels)"
+        : "Talk to Claude (Ctrl+Shift+M)";
   }
 
   /** The latest reply, short, shown under the name for a while. */
@@ -348,6 +371,8 @@ export class OrbView {
     const under = this.cy + this.radius * 1.46;
     this.nameEl.style.top = `${under}px`;
     this.captionEl.style.top = `${under + 30}px`;
+    // Never over the TALK button at the bottom.
+    this.captionEl.style.maxHeight = `${Math.max(20, h - (under + 30) - 64)}px`;
   }
 
   private frame(now: number): void {

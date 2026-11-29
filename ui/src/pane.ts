@@ -14,6 +14,7 @@ import { type FileEntry, type LogEntry, PaneModel } from "./model";
 import { createTerminal, type Shortcut, type TermView } from "./term";
 import type { Theme } from "./theme";
 import { WorkPanel } from "./work";
+import { listener } from "./listen";
 
 export interface PaneHost {
   backend: Backend;
@@ -127,6 +128,8 @@ export class Pane {
   private quietTicks = 0;
   private lastLog: LogEntry | undefined;
   private typingNow = false;
+  /** This pane is the one listening to the microphone. */
+  private talking = false;
   private remoteButton!: HTMLButtonElement;
   private dangerBadge!: HTMLElement;
   /** Restart as soon as Claude finishes (a launch setting changed mid-work). */
@@ -248,11 +251,32 @@ export class Pane {
       },
       () => this.toggleWork(false),
     );
+    // The orb moves with Lou's voice, and with yours while you talk to it.
+    const hearing = () => this.talking && listener()?.state === "listening";
     this.orb = new OrbView(
-      { level: () => voice()?.level() ?? 0, speaking: () => voice()?.speaking() ?? false },
+      {
+        level: () => (voice()?.speaking() ? voice()!.level() : hearing() ? listener()!.level() : 0),
+        speaking: () => (voice()?.speaking() ?? false) || hearing(),
+      },
       voiceName(),
     );
-    this.orb.onTap = () => voice()?.stop();
+    this.orb.onTap = () => void this.talk();
+    this.orb.onTalk = () => void this.talk();
+    listener()?.onState((state) => {
+      if (this.talking) this.orb.setTalk(state);
+    });
+    // Esc while listening: forget the recording.
+    window.addEventListener(
+      "keydown",
+      (event) => {
+        if (event.key === "Escape" && this.talking && listener()?.state === "listening") {
+          event.preventDefault();
+          event.stopPropagation();
+          listener()?.cancel();
+        }
+      },
+      true,
+    );
     this.chat = new ChatView({
       reply: (text, recent) => {
         if (!recent) return;
@@ -314,7 +338,9 @@ export class Pane {
             ? this.setChat(true)
             : which === "orb"
               ? this.switchOrb()
-              : which === "remote"
+              : which === "talk"
+                ? this.talkFromAnywhere()
+                : which === "remote"
                 ? this.toggleRemote()
                 : this.host.shortcut(this, which),
       image: (file) => void this.pasteImage(file),
@@ -419,7 +445,7 @@ export class Pane {
               : a === "thinking"
                 ? "thinking"
                 : "tool"
-            : this.typingNow
+            : this.typingNow || this.talking
               ? "listening"
               : "idle";
     this.orb.setState(state);
@@ -466,12 +492,63 @@ export class Pane {
     }
   }
 
+  /** Ctrl+Shift+M: go to the voice view and talk. */
+  private talkFromAnywhere(): void {
+    if (this.mode !== "voice") this.setMode("voice");
+    void this.talk();
+  }
+
+  /**
+   * TALK (or a tap on the orb): listen, write down what was said and send it
+   * as the prompt. While Lou is speaking, she stops and it listens. While
+   * listening, it sends now.
+   */
+  private async talk(): Promise<void> {
+    const mic = listener();
+    if (!mic || mic.state === "writing") return;
+    voice()?.stop();
+    if (mic.state === "listening") {
+      if (this.talking) void mic.record();
+      return;
+    }
+    if (!this.running) {
+      this.flashTalk("START CLAUDE FIRST");
+      return;
+    }
+    this.talking = true;
+    this.orb.setTalk("listening");
+    try {
+      const text = await mic.record();
+      if (text && !this.disposed) {
+        this.orb.setCaption(`You: ${text}`);
+        if (!this.say(text)) this.flashTalk("CLAUDE IS NOT RUNNING");
+      }
+    } catch (err) {
+      this.flashTalk(micProblem(err));
+    } finally {
+      this.talking = false;
+      if (!this.flashing) this.orb.setTalk("off");
+    }
+  }
+
+  private flashing = 0;
+  /** A short note on the TALK button, then back to normal. */
+  private flashTalk(note: string): void {
+    this.orb.setTalk("off", note);
+    window.clearTimeout(this.flashing);
+    this.flashing = window.setTimeout(() => {
+      this.flashing = 0;
+      this.orb.setTalk(this.talking ? (listener()?.state ?? "off") : "off");
+    }, 5000);
+  }
+
   /** Shortcuts pressed in the chat's prompt box. */
   private chatShortcut(event: KeyboardEvent): boolean {
     if (!mod(event) || event.altKey || !event.shiftKey) return false;
     const map: Record<string, () => void> = {
       KeyT: () => this.setChat(false),
       KeyO: () => this.switchOrb(),
+      KeyM: () => this.talkFromAnywhere(),
       KeyD: () => this.host.shortcut(this, "split-right"),
       KeyE: () => this.host.shortcut(this, "split-down"),
       KeyW: () => this.host.shortcut(this, "close"),
@@ -1036,4 +1113,13 @@ Thinking effort: ${effort}
     this.tray.hidden = true;
     this.fit();
   }
+}
+
+/** What went wrong with the microphone, short enough for the TALK button. */
+function micProblem(err: unknown): string {
+  const name = err instanceof DOMException ? err.name : "";
+  if (name === "NotAllowedError" || name === "SecurityError") return "MICROPHONE BLOCKED";
+  if (name === "NotFoundError" || name === "OverconstrainedError") return "NO MICROPHONE FOUND";
+  if (name === "NotReadableError") return "MICROPHONE IN USE";
+  return /not running/i.test(String(err)) ? "VOICEBOX IS NOT RUNNING" : "COULD NOT HEAR THAT";
 }

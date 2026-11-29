@@ -515,6 +515,8 @@ export interface Backend {
   voiceSpeak(text: string, profile: string): Promise<ArrayBuffer>;
   /** Turn Voicebox's own playback off (true) while this app speaks, or put it back (false). */
   voiceQuiet(quiet: boolean): Promise<void>;
+  /** What was said in a WAV recording, as text. */
+  voiceTranscribe(wav: ArrayBuffer): Promise<string>;
   minimize(): void;
   toggleMaximize(): void;
   /** Enter or leave full screen; resolves to the new state. */
