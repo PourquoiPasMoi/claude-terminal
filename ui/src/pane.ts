@@ -90,6 +90,9 @@ export class Pane {
   private quietPolls = 0;
   /** Claude Code said its session started (after any trust question): it can take a prompt. */
   private sessionStarted = false;
+  /** When this Claude was started, and whether a blank screen was already nudged. */
+  private startedAt = 0;
+  private blankNudged = false;
   /** The terminal was shown by itself for a question; back to chat once it is answered. */
   private autoTerminal = false;
   private answeredTicks = 0;
@@ -281,6 +284,11 @@ export class Pane {
     // The chat view follows the conversation file and the terminal's state.
     this.chatTimer = window.setInterval(() => {
       this.watchRemote();
+      // A shown terminal still blank a few seconds after Claude started: ask it to draw again.
+      if (!this.el.classList.contains("chat-on") && this.running && !this.blankNudged && Date.now() - this.startedAt > 4000) {
+        if (!this.view.screenText(40).trim()) this.redraw();
+        this.blankNudged = true;
+      }
       // A question only the terminal can answer (trust this folder?, a
       // picker, a yes/no): show the terminal for it, then go back to chat.
       const chatOn = this.el.classList.contains("chat-on");
@@ -336,7 +344,10 @@ export class Pane {
       // Once the terminal has its size again, make sure keys (arrows, Enter) reach it.
       requestAnimationFrame(() => {
         this.fit();
-        if (!this.el.classList.contains("chat-on")) this.view.term.focus();
+        if (!this.el.classList.contains("chat-on")) {
+          this.view.term.focus();
+          this.redraw();
+        }
       });
     }
   }
@@ -397,6 +408,21 @@ export class Pane {
 
   fit(): void {
     this.view.fit();
+  }
+
+  /**
+   * Make Claude draw its screen again: a one-column resize and back, which
+   * it answers by redrawing. For a terminal that was shown before it had
+   * its size, and stayed blank.
+   */
+  redraw(): void {
+    if (!this.running) return;
+    const { cols, rows } = this.view.term;
+    const id = this.sessionId;
+    this.host.backend.resize(id, Math.max(2, cols - 1), rows);
+    window.setTimeout(() => {
+      if (this.running && this.sessionId === id) this.host.backend.resize(id, this.view.term.cols, this.view.term.rows);
+    }, 120);
   }
 
   /** The theme or font changed. */
@@ -668,6 +694,8 @@ Thinking effort: ${effort}
       }
       this.sessionId = id;
       this.sessionStarted = false;
+      this.startedAt = Date.now();
+      this.blankNudged = false;
       this.running = true;
       this.resume = null;
       this.resumed = resume;
