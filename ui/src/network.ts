@@ -269,7 +269,9 @@ export class Network {
   }
 
   /** Something sync can't install on its own: Claude finds how to do it on this system. */
-  askClaude(report: ToolReport, item: ToolItem): void {
+  async askClaude(report: ToolReport, item: ToolItem): Promise<void> {
+    // The app's own folder, marked trusted, so Claude starts without asking first.
+    const dir = await this.host.backend.toolsyncSetupDir().catch(() => report.home);
     const here = isMac ? "macOS" : "Windows";
     const what =
       item.kind === "mcp"
@@ -279,7 +281,7 @@ export class Network {
           ? `the Claude Code plugin "${item.name}" (it is installed on ${report.computer}, ${report.os}).`
           : `the Claude Code skill "${item.name}" (it is in ~/.claude/skills on ${report.computer}, ${report.os}).`;
     this.host.startWith(
-      report.home,
+      dir,
       `Set up ${what}\nWhy it could not be installed automatically: ${item.note}.\n` +
         `Find out how it is installed on this computer (${here}), install what it needs, then add it for my user ` +
         (item.kind === "mcp" ? "with `claude mcp add-json -s user`" : "") +

@@ -468,6 +468,9 @@ export function createBackend(): Backend {
       return demoTools;
     },
     async toolsyncForget() {},
+    async toolsyncSetupDir() {
+      return "/Users/me/.claude-terminal/tool-setup";
+    },
     async netsyncFetch() {
       return "demo-1";
     },

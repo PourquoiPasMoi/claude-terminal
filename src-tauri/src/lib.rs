@@ -151,6 +151,7 @@ pub fn run() {
             toolsync::toolsync_check,
             toolsync::toolsync_install,
             toolsync::toolsync_forget,
+            toolsync::toolsync_setup_dir,
             storage::storage_info,
             storage::storage_move,
         ])

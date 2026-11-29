@@ -271,6 +271,9 @@ export function createBackend(): Backend {
     toolsyncInstall(id, keys) {
       return invoke<ToolReport>("toolsync_install", { id, keys });
     },
+    toolsyncSetupDir() {
+      return invoke<string>("toolsync_setup_dir");
+    },
     toolsyncForget(key) {
       return invoke<void>("toolsync_forget", { key });
     },

@@ -44,7 +44,42 @@ fn home() -> Option<PathBuf> {
 fn setup_dir() -> String {
     let dir = home().unwrap_or_default().join(".claude-terminal").join("tool-setup");
     let _ = fs::create_dir_all(&dir);
-    dir.to_string_lossy().into_owned()
+    let path = dir.to_string_lossy().into_owned();
+    trust_folder(&path);
+    path
+}
+
+/// The folder ASK CLAUDE starts Claude in (made and trusted if needed).
+#[tauri::command]
+pub fn toolsync_setup_dir() -> String {
+    setup_dir()
+}
+
+/// Mark the app's own setup folder as trusted in Claude Code's config, so
+/// Claude starts there without the "Do you trust this folder?" question
+/// (whose default answer, "No, exit", ends the session on Enter).
+fn trust_folder(path: &str) {
+    let Some(file) = claude_json() else { return };
+    let mut config = read_json(&file);
+    let Some(root) = config.as_object_mut() else { return };
+    let projects = root.entry("projects").or_insert_with(|| json!({}));
+    let Some(projects) = projects.as_object_mut() else { return };
+    // Claude Code keys projects by path with forward slashes, also on Windows.
+    let key = path.replace('\\', "/");
+    let entry = projects.entry(key).or_insert_with(|| json!({ "allowedTools": [] }));
+    if entry.get("hasTrustDialogAccepted").and_then(Value::as_bool) == Some(true) {
+        return;
+    }
+    if let Some(e) = entry.as_object_mut() {
+        e.insert("hasTrustDialogAccepted".into(), json!(true));
+    }
+    // Written aside and renamed, so a Claude reading it never sees half a file.
+    let tmp = file.with_extension("json.ct-tmp");
+    if let Ok(bytes) = serde_json::to_vec_pretty(&config) {
+        if fs::write(&tmp, bytes).is_ok() && fs::rename(&tmp, &file).is_err() {
+            let _ = fs::remove_file(&tmp);
+        }
+    }
 }
 
 /// Claude Code's user config file (user MCP servers live there).

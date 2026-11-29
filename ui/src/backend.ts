@@ -441,6 +441,8 @@ export interface Backend {
   toolsyncCheck(id: string): Promise<ToolReport>;
   /** Install these items (keys) from another computer, the way this system needs. */
   toolsyncInstall(id: string, keys: string[]): Promise<ToolReport>;
+  /** The folder ASK CLAUDE starts Claude in (made and marked trusted if needed). */
+  toolsyncSetupDir(): Promise<string>;
   /** Forget what sync recorded for an item (removed or failed). */
   toolsyncForget(key: string): Promise<void>;
   /** Where conversations are stored. */

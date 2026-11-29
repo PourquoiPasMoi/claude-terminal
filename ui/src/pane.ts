@@ -88,6 +88,9 @@ export class Pane {
   private cwdLabel: HTMLElement;
   /** Ticks of the chat timer while the chat view is hidden. */
   private quietPolls = 0;
+  /** Claude is being started: the terminal's answers to its questions wait in `pendingInput`. */
+  private spawning = false;
+  private pendingInput = "";
   /** Claude Code said its session started (after any trust question): it can take a prompt. */
   private sessionStarted = false;
   /** When this Claude was started, and whether a blank screen was already nudged. */
@@ -257,6 +260,12 @@ export class Pane {
           this.host.backend.write(this.sessionId, data);
           this.model.keystroke();
           this.host.keystroke(this);
+        } else if (this.spawning) {
+          // Windows asks the terminal where its cursor is while Claude is
+          // still starting (before the session id is known) and waits for
+          // the answer: keep it and pass it on as soon as the session is up.
+          // Dropping it left Claude stuck on a blank terminal.
+          this.pendingInput += data;
         } else if (data === "\r") {
           void this.start();
         }
@@ -659,6 +668,8 @@ Thinking effort: ${effort}
     const term = this.view.term;
     term.reset();
     const resume = this.resume;
+    this.spawning = true;
+    this.pendingInput = "";
     try {
       const id = await backend.spawn({
         cols: term.cols,
@@ -694,6 +705,11 @@ Thinking effort: ${effort}
       }
       this.sessionId = id;
       this.sessionStarted = false;
+      this.spawning = false;
+      if (this.pendingInput) {
+        backend.write(id, this.pendingInput);
+        this.pendingInput = "";
+      }
       this.startedAt = Date.now();
       this.blankNudged = false;
       this.running = true;
@@ -713,6 +729,8 @@ Thinking effort: ${effort}
       this.usageTimer = window.setInterval(() => void this.refreshUsage(false), 30_000);
     } catch (err) {
       this.running = false;
+      this.spawning = false;
+      this.pendingInput = "";
       this.model.offline();
       term.write(`\x1b[31m${String(err)}\x1b[0m\r\n\r\n\x1b[2m[ press Enter to try again ]\x1b[0m\r\n`);
     }
