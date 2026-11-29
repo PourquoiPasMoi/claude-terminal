@@ -37,6 +37,17 @@ export interface SidebarHost {
 
 const SHOWN = 8;
 
+/** Newest conversation of a project on another computer. */
+function latest(r: RemoteProject): number {
+  return Math.max(0, ...r.sessions.map((s) => s.modified));
+}
+
+/** Temporary and app-internal folders on the other computer: not projects. */
+function scratch(path: string): boolean {
+  const p = path.replace(/\\/g, "/").toLowerCase();
+  return /\/appdata\/|\/tmp\/|\/private\/var\/|\/var\/folders\/|scratch-|\/\.[^/]+(\/|$)/.test(p);
+}
+
 
 /** "3h 20m", "45m", "under a minute". */
 export function duration(ms: number): string {
@@ -486,13 +497,37 @@ export class Sidebar {
 
     // Projects only another computer has: listed like the others, marked
     // with that computer's name. Their folder comes over when asked.
+    // Grouped under each computer's name, so the project names get the room.
     const mine = new Set(this.projects.map((p) => matchKey(p)));
-    const listed = new Set<string>();
+    const byPeer = new Map<string, RemoteProject[]>();
     for (const remote of this.host.remote()) {
-      const key = `${remote.peer.id}:${remote.folder}`;
-      if (mine.has(remote.folder) || listed.has(key) || !remote.sessions.length) continue;
-      listed.add(key);
-      items.push(this.remoteItem(remote));
+      if (mine.has(remote.folder) || !remote.sessions.length || scratch(remote.cwd)) continue;
+      const list = byPeer.get(remote.peer.id) ?? [];
+      if (list.some((r) => r.folder === remote.folder)) continue;
+      list.push(remote);
+      byPeer.set(remote.peer.id, list);
+    }
+    for (const list of byPeer.values()) {
+      const peer = list[0].peer;
+      const key = `peer:${peer.id}`;
+      const folded = this.open.has(key); // "open" here means folded away
+      const head = document.createElement("li");
+      head.className = "remote-head";
+      const b = button("remote-head-btn", `${peer.name} (${peer.os}, ${peer.addr})`);
+      b.textContent = `${folded ? "▸" : "▾"} ON ${peer.name.toUpperCase()}`;
+      const count = document.createElement("small");
+      count.textContent = String(list.length);
+      b.append(count);
+      b.addEventListener("click", () => {
+        if (this.open.has(key)) this.open.delete(key);
+        else this.open.add(key);
+        this.render();
+      });
+      head.append(b);
+      items.push(head);
+      if (!folded) {
+        for (const remote of list.sort((a, z) => latest(z) - latest(a))) items.push(this.remoteItem(remote));
+      }
     }
 
     if (!items.length) {
@@ -525,10 +560,9 @@ export class Sidebar {
     name.title = `${remote.cwd}\nOn ${remote.peer.name} (${remote.peer.os}), not on this computer yet.\nGET copies its folder and conversations here.`;
     const b = document.createElement("b");
     b.textContent = nameOf(remote.cwd);
-    const tag = document.createElement("em");
-    tag.className = "remote-tag";
-    tag.textContent = remote.peer.name;
-    name.append(b, tag);
+    const when = document.createElement("small");
+    when.textContent = ago(latest(remote));
+    name.append(b, when);
     name.addEventListener("click", toggle);
     const get = button("proj-btn proj-get", `Copy this project from ${remote.peer.name}`);
     get.textContent = "GET";

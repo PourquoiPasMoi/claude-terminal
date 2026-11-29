@@ -1205,3 +1205,47 @@ input.switch.danger:checked::after {
   gap: 8px;
   margin: 6px 0;
 }
+
+/* Projects on the other computers, grouped under each computer. */
+.remote-head {
+  border-top: 1px solid var(--line);
+}
+.remote-head-btn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 10px 5px;
+  text-align: left;
+  font-size: 10px;
+  letter-spacing: 0.12em;
+  color: var(--dim);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.remote-head-btn small {
+  margin-left: auto;
+  color: var(--dim);
+}
+.remote-head-btn:hover {
+  color: var(--bright);
+}
+.project.remote .proj-row {
+  height: 26px;
+}
+.project.remote .proj-name b {
+  color: var(--fg);
+  opacity: 0.75;
+  font-style: italic;
+}
+.project.remote .proj-name:hover b {
+  opacity: 1;
+  color: var(--bright);
+}
+.project.remote .proj-name small {
+  margin-left: auto;
+  flex: none;
+  font-size: 10px;
+  color: var(--dim);
+}
