@@ -37,6 +37,8 @@ export function soundOn(): boolean {
   return pref("typeSound", "1") !== "0";
 }
 export function replySoundOn(): boolean {
+  // In the orb view the reply is spoken, so it is not typed out loud as well.
+  if (pref("voiceView", "chat") === "orb") return false;
   return pref("replySound", "1") !== "0";
 }
 export function soundVolume(): number {

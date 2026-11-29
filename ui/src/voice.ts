@@ -14,6 +14,8 @@ export const voiceOn = () => pref("voiceOn") === "1";
 export const voiceName = () => pref("voiceName", VOICE_DEFAULT_NAME).trim() || VOICE_DEFAULT_NAME;
 export const voiceId = () => pref("voiceId", VOICE_DEFAULT_ID) || VOICE_DEFAULT_ID;
 export const orbView = () => pref("voiceView") === "orb";
+/** Replies are read aloud with spoken replies on, and always in the orb view. */
+export const speechOn = () => voiceOn() || orbView();
 
 export function voiceVolume(): number {
   const n = Number(pref("voiceVolume", "0.4"));
@@ -127,11 +129,11 @@ export class Voice implements VoiceSource {
   constructor(private backend: Backend) {
     watchPrefs((key) => {
       if (key === "voiceVolume" && this.gain) this.gain.gain.value = voiceVolume();
-      if (key === "voiceOn" && !voiceOn()) {
+      if ((key === "voiceOn" || key === "voiceView") && !speechOn()) {
         this.stop();
         void this.setQuiet(false);
       }
-      if ((key === "voiceName" || key === "voiceId") && voiceOn()) this.stop();
+      if ((key === "voiceName" || key === "voiceId") && speechOn()) this.stop();
     });
   }
 
@@ -164,7 +166,7 @@ export class Voice implements VoiceSource {
 
   /** Read this aloud (when voice is on). Queued behind what is already being said. */
   say(markdown: string): void {
-    if (!voiceOn()) return;
+    if (!speechOn()) return;
     const parts = speakable(markdown);
     if (!parts.length) return;
     this.queue.push(...parts);
@@ -251,7 +253,7 @@ export class Voice implements VoiceSource {
 
   private async pump(force = false): Promise<void> {
     if (this.running) return;
-    if (!force && !voiceOn()) return;
+    if (!force && !speechOn()) return;
     this.running = true;
     const epoch = this.epoch;
     try {
