@@ -248,3 +248,38 @@ input.switch:focus-visible {
     width: 150px;
   }
 }
+
+/* Volume sliders. */
+input.vol {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 140px;
+  height: 18px;
+  margin: 0;
+  background: transparent;
+  cursor: pointer;
+  --fill: 50%;
+}
+input.vol::-webkit-slider-runnable-track {
+  height: 4px;
+  background: linear-gradient(to right, var(--fg) var(--fill), rgba(var(--fg-rgb), 0.18) var(--fill));
+}
+input.vol::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 10px;
+  height: 16px;
+  margin-top: -6px;
+  background: var(--bright);
+  box-shadow: 0 0 8px var(--fg);
+}
+input.vol:focus-visible {
+  outline: 1px solid var(--bright);
+  outline-offset: 3px;
+}
+.vol-v {
+  width: 40px;
+  font-size: 11px;
+  text-align: right;
+  color: var(--dim);
+  font-variant-numeric: tabular-nums;
+}

@@ -21,6 +21,8 @@ Built with Tauri 2, Rust and TypeScript. The installer is about 3 MB.
 - Saved prompts: keep the prompts you type often and send them from a list that also has every slash command.
 - Four themes (Matrix, Amber, Cobalt, Slate), a font picker and adjustable text size.
 - Drop files on a terminal to paste their paths. Paste an image to hand it to Claude.
+- A VISION tab shows every image Claude looks at (screenshots, image files, images you paste) as a hologram.
+- Tray icon with a menu, an option to start with Windows (and hidden in the tray), and close-to-tray.
 - Built-in updates: Settings checks GitHub for a new version and installs it over the current one.
 
 ## Requirements

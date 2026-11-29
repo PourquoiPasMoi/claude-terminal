@@ -1,5 +1,6 @@
 import type { Backend, CommandInfo, ContextInfo, DirEntry, PlanUsage } from "./backend";
 import { GitView } from "./git";
+import { VisionView } from "./vision";
 import { inUse } from "./launch";
 import { type MenuEntry, showMenu } from "./menu";
 import type { Change, FileEntry, PaneModel } from "./model";
@@ -35,8 +36,8 @@ function resetText(iso: string): string {
   return at.toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" });
 }
 
-type Tab = "files" | "git" | "log" | "ctx";
-const TABS: Tab[] = ["files", "git", "log", "ctx"];
+type Tab = "files" | "git" | "log" | "ctx" | "vision";
+const TABS: Tab[] = ["files", "git", "log", "ctx", "vision"];
 
 /** What the operator panel can ask the rest of the app to do. */
 export interface HudActions {
@@ -48,6 +49,8 @@ export interface HudActions {
   showDiff(title: string, path: string, text: string, meta: string): void;
   /** Open the dashboard for a project folder. */
   dashboard(cwd: string): void;
+  /** Show an image full size. */
+  openImage(src: string, title: string): void;
 }
 
 /** Context-window sizes the gauge can be measured against. 0 = from the model. */
@@ -91,6 +94,8 @@ export class Hud {
   private costProject = el("cost-project");
   private tabCtx = el("tab-ctx");
   private tabGit = el("tab-git");
+  private tabVision = el("tab-vision");
+  private vision: VisionView;
   private limitsEl = el("limits");
   private powerModel = el("power-model");
   private powerEffort = el("power-effort");
@@ -123,6 +128,20 @@ export class Hud {
     this.tabFiles.addEventListener("click", () => this.setTab("files"));
     this.tabGit.addEventListener("click", () => this.setTab("git"));
     this.tabCtx.addEventListener("click", () => this.setTab("ctx"));
+    this.tabVision.addEventListener("click", () => this.setTab("vision"));
+    this.vision = new VisionView({
+      backend,
+      open: (src, title) => actions.openImage(src, title),
+      redraw: () => {
+        if (this.tab === "vision") this.renderList();
+      },
+      arrived: () => this.tabVision.classList.add("new"),
+    });
+    // Look for new images every couple of seconds.
+    window.setInterval(() => {
+      this.vision.setTranscript(this.model?.transcript ?? null);
+      void this.vision.poll(this.tab === "vision");
+    }, 2000);
     try {
       const saved = localStorage.getItem("hudTab") as Tab | null;
       if (saved && TABS.includes(saved)) this.tab = saved;
@@ -191,6 +210,8 @@ export class Hud {
     this.tabFiles.setAttribute("aria-selected", String(this.tab === "files"));
     this.tabGit.setAttribute("aria-selected", String(this.tab === "git"));
     this.tabCtx.setAttribute("aria-selected", String(this.tab === "ctx"));
+    this.tabVision.setAttribute("aria-selected", String(this.tab === "vision"));
+    if (this.tab === "vision") this.tabVision.classList.remove("new");
   }
 
   private setTab(tab: Tab): void {
@@ -203,6 +224,10 @@ export class Hud {
     this.markTabs();
     if (tab === "ctx") void this.loadContext(true);
     if (tab === "git" && this.model) this.git.refresh(this.model.cwd);
+    if (tab === "vision") {
+      this.vision.setTranscript(this.model?.transcript ?? null);
+      void this.vision.poll(true);
+    }
     this.renderList();
     if (tab === "files") this.reloadTree(0);
   }
@@ -295,6 +320,9 @@ export class Hud {
       items.push(...this.renderContext(model));
     } else if (this.tab === "git") {
       items.push(...this.git.render(model.cwd));
+    } else if (this.tab === "vision") {
+      this.vision.setTranscript(model.transcript);
+      items.push(...this.vision.render());
     } else if (this.tab === "log") {
       for (const entry of model.log) {
         const item = document.createElement("li");

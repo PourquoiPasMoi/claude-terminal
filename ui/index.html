@@ -87,8 +87,9 @@
           <div class="hud-tabs" role="tablist">
             <button id="tab-files" type="button" role="tab" aria-selected="true">FILES</button>
             <button id="tab-git" type="button" role="tab" aria-selected="false">GIT</button>
-            <button id="tab-log" type="button" role="tab" aria-selected="false">ACTIVITY</button>
-            <button id="tab-ctx" type="button" role="tab" aria-selected="false">CONTEXT</button>
+            <button id="tab-log" type="button" role="tab" aria-selected="false" title="Activity log">LOG</button>
+            <button id="tab-ctx" type="button" role="tab" aria-selected="false" title="What fills the context window">CONTEXT</button>
+            <button id="tab-vision" type="button" role="tab" aria-selected="false" title="Images Claude has looked at">VISION</button>
           </div>
           <ol id="hud-list" class="log"></ol>
         </aside>
@@ -129,6 +130,22 @@
                     <div class="set-text"><b>Reopen the latest conversation</b><p>Instead of an empty session, resume the most recent conversation in the last project folder.</p></div>
                     <div class="set-ctl"><input id="set-latest" type="checkbox" class="switch" /></div>
                   </div>
+                </div>
+                <div class="set-block">
+                  <h3>WINDOWS</h3>
+                  <div class="set-row" data-k="start with windows startup boot launch login autostart">
+                    <div class="set-text"><b>Start with Windows</b><p>Open Claude Terminal when you sign in to Windows.</p></div>
+                    <div class="set-ctl"><input id="set-autostart" type="checkbox" class="switch" /></div>
+                  </div>
+                  <div class="set-row" data-k="minimized tray hidden start windows background">
+                    <div class="set-text"><b>Start in the tray</b><p>When Windows starts it, keep the window hidden. Click the tray icon to open it.</p></div>
+                    <div class="set-ctl"><input id="set-autostart-min" type="checkbox" class="switch" /></div>
+                  </div>
+                  <div class="set-row" data-k="close button tray minimize keep running background">
+                    <div class="set-text"><b>Close to the tray</b><p>The close button hides the window instead of quitting. Quit from the tray menu.</p></div>
+                    <div class="set-ctl"><input id="set-close-tray" type="checkbox" class="switch" /></div>
+                  </div>
+                  <p id="set-autostart-status" class="set-status error" aria-live="polite"></p>
                 </div>
                 <div class="set-block">
                   <h3>NEW SESSIONS</h3>
@@ -198,29 +215,29 @@
               <section class="set-pane" data-tab="sound">
                 <h2>SOUND</h2>
                 <div class="set-block">
-                  <h3>WHAT MAKES A SOUND</h3>
-                  <div class="set-row" data-k="typing sounds keyboard typewriter clicks audio keys replies">
-                    <div class="set-text"><b>Typing sounds</b><p>When you type, and while Claude's replies are typed out.</p></div>
-                    <div class="set-ctl"><input id="set-sound" type="checkbox" class="switch" /></div>
+                  <h3>WHAT MAKES A SOUND, AND HOW LOUD</h3>
+                  <div class="set-row" data-k="typing sounds keyboard my keys me volume loud quiet">
+                    <div class="set-text"><b>Your typing</b><p>Each key you press in a terminal or the chat's prompt box.</p></div>
+                    <div class="set-ctl"><input id="set-vol-type" type="range" min="0" max="100" class="vol" /><span class="vol-v"></span><input id="set-sound" type="checkbox" class="switch" /></div>
                   </div>
-                  <div class="set-row" data-k="interface sounds ui clicks menus folders panels chime audio">
+                  <div class="set-row" data-k="claude typing replies sound volume loud quiet">
+                    <div class="set-text"><b>Claude's typing</b><p>While Claude's replies are typed out in the chat view.</p></div>
+                    <div class="set-ctl"><input id="set-vol-reply" type="range" min="0" max="100" class="vol" /><span class="vol-v"></span><input id="set-reply-sound" type="checkbox" class="switch" /></div>
+                  </div>
+                  <div class="set-row" data-k="interface sounds ui clicks menus folders panels chime volume loud quiet">
                     <div class="set-text"><b>Interface sounds</b><p>Clicks, folders opening and closing, menus, panels, and a chime when Claude is done or needs you.</p></div>
-                    <div class="set-ctl"><input id="set-ui-sound" type="checkbox" class="switch" /></div>
+                    <div class="set-ctl"><input id="set-vol-ui" type="range" min="0" max="100" class="vol" /><span class="vol-v"></span><input id="set-ui-sound" type="checkbox" class="switch" /></div>
                   </div>
                   <div class="set-row" data-k="hover tick mouse sound">
-                    <div class="set-text"><b>Hover tick</b><p>A faint tick when the mouse moves onto something you can click.</p></div>
+                    <div class="set-text"><b>Hover tick</b><p>A faint tick when the mouse moves onto something you can click. Uses the interface volume.</p></div>
                     <div class="set-ctl"><input id="set-hover-sound" type="checkbox" class="switch" /></div>
                   </div>
                 </div>
                 <div class="set-block">
                   <h3>HOW IT SOUNDS</h3>
                   <div class="set-row wide" data-k="sound profile typewriter mechanical thock retro bubble style">
-                    <div class="set-text"><b>Sound</b><p>Picking one plays a sample.</p></div>
+                    <div class="set-text"><b>Sound</b><p>One profile for every sound. Picking one plays a sample.</p></div>
                     <div class="set-ctl"><div id="set-profile" class="chips"></div></div>
-                  </div>
-                  <div class="set-row" data-k="volume loud quiet sound level">
-                    <div class="set-text"><b>Volume</b></div>
-                    <div class="set-ctl"><div id="set-volume" class="chips"></div></div>
                   </div>
                 </div>
               </section>

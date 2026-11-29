@@ -839,3 +839,185 @@ button.dash-proj:hover {
   background: var(--alert);
   border-color: var(--alert);
 }
+
+/* ---- VISION tab: images Claude saw, as holograms ----------------------- */
+#hud-list.vision {
+  padding: 4px 10px 10px;
+}
+.hud-tabs button.new::after {
+  content: "";
+  display: inline-block;
+  width: 5px;
+  height: 5px;
+  margin-left: 4px;
+  vertical-align: 1px;
+  border-radius: 50%;
+  background: var(--bright);
+  box-shadow: 0 0 6px var(--fg);
+  animation: blink 0.8s steps(1) infinite;
+}
+.holo {
+  margin: 8px 0 12px;
+}
+.holo-frame {
+  position: relative;
+  display: block;
+  width: 100%;
+  padding: 0;
+  overflow: hidden;
+  background: rgba(0, 0, 0, 0.55);
+  border: 1px solid rgba(var(--fg-rgb), 0.35);
+  box-shadow:
+    0 0 12px rgba(var(--fg-rgb), 0.18),
+    inset 0 0 18px rgba(var(--fg-rgb), 0.12);
+}
+.holo-frame img {
+  display: block;
+  width: 100%;
+  max-height: 220px;
+  object-fit: contain;
+  filter: var(--mono-filter) brightness(1.05) contrast(1.15);
+  opacity: 0.86;
+  animation: holo-flicker 5s infinite;
+  transition: filter 0.25s, opacity 0.25s;
+}
+/* Scanlines over the picture. */
+.holo-frame::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    repeating-linear-gradient(to bottom, rgba(0, 0, 0, 0.32) 0 1px, transparent 1px 3px),
+    radial-gradient(ellipse at center, transparent 55%, rgba(0, 0, 0, 0.55) 100%);
+  mix-blend-mode: multiply;
+}
+/* A bright line sweeping down: it is being scanned. */
+.holo-scan {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -20%;
+  height: 18%;
+  pointer-events: none;
+  background: linear-gradient(to bottom, transparent, rgba(var(--fg-rgb), 0.28), transparent);
+  animation: holo-scan 3.2s linear infinite;
+}
+.holo-c {
+  position: absolute;
+  width: 10px;
+  height: 10px;
+  border: 0 solid var(--bright);
+  filter: drop-shadow(0 0 3px var(--fg));
+}
+.holo-c.tl {
+  top: 3px;
+  left: 3px;
+  border-top-width: 2px;
+  border-left-width: 2px;
+}
+.holo-c.tr {
+  top: 3px;
+  right: 3px;
+  border-top-width: 2px;
+  border-right-width: 2px;
+}
+.holo-c.bl {
+  bottom: 3px;
+  left: 3px;
+  border-bottom-width: 2px;
+  border-left-width: 2px;
+}
+.holo-c.br {
+  bottom: 3px;
+  right: 3px;
+  border-bottom-width: 2px;
+  border-right-width: 2px;
+}
+/* Hover shows the real colours. */
+.holo-frame:hover img {
+  filter: none;
+  opacity: 1;
+  animation: none;
+}
+.holo-frame:hover {
+  border-color: var(--fg);
+}
+.holo-cap {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-top: 4px;
+  font-size: 10px;
+  letter-spacing: 0.06em;
+}
+#hud-list .holo-cap b {
+  flex: none;
+  color: var(--bright);
+  letter-spacing: 0.12em;
+}
+#hud-list .holo-cap span {
+  grid-column: auto;
+  min-width: 0;
+  color: var(--dim);
+}
+.holo-cap time {
+  margin-left: auto;
+  color: var(--dim);
+}
+/* A new image materialises: it unfolds from a line, glitching. */
+.holo.fresh .holo-frame {
+  animation: holo-in 0.9s steps(12) both;
+}
+.holo.fresh .holo-frame img {
+  animation: holo-glitch 0.9s steps(6) both;
+}
+@keyframes holo-scan {
+  to {
+    top: 110%;
+  }
+}
+@keyframes holo-flicker {
+  0%,
+  92%,
+  100% {
+    opacity: 0.86;
+  }
+  93% {
+    opacity: 0.55;
+  }
+  95% {
+    opacity: 0.9;
+  }
+  96% {
+    opacity: 0.6;
+  }
+}
+@keyframes holo-in {
+  from {
+    clip-path: inset(49% 0 49% 0);
+    opacity: 0.4;
+  }
+  60% {
+    clip-path: inset(10% 0 10% 0);
+  }
+  to {
+    clip-path: inset(0 0 0 0);
+    opacity: 1;
+  }
+}
+@keyframes holo-glitch {
+  0% {
+    transform: translateX(-6px) skewX(8deg);
+    filter: var(--mono-filter) brightness(2);
+  }
+  30% {
+    transform: translateX(4px) skewX(-4deg);
+  }
+  60% {
+    transform: translateX(-2px);
+  }
+  100% {
+    transform: none;
+  }
+}

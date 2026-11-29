@@ -12,7 +12,7 @@ import { showMenu } from "./menu";
 import { Notifier } from "./notify";
 import { Palette } from "./palette";
 import type { Pane } from "./pane";
-import { pref, watchPrefs, zoom } from "./prefs";
+import { pref, setPref, watchPrefs, zoom } from "./prefs";
 import { Rain } from "./rain";
 import { Settings } from "./settings";
 import { Sidebar } from "./sidebar";
@@ -109,6 +109,7 @@ async function main(): Promise<void> {
       workspace.openSession(dir);
     },
     showDiff: (title, path, text, meta) => viewer.openDiff(title, path, text, meta),
+    openImage: (src, title) => viewer.openImage(src, title, ""),
     dashboard: (cwd) => void dashboard.open(cwd),
   });
   const notifier = new Notifier(backend);
@@ -560,7 +561,37 @@ async function main(): Promise<void> {
 
   el("win-min").addEventListener("click", () => backend.minimize());
   el("win-max").addEventListener("click", () => backend.toggleMaximize());
-  el("win-close").addEventListener("click", () => backend.close());
+  el("win-close").addEventListener("click", () => {
+    if (pref("closeToTray") === "1") backend.hideToTray();
+    else backend.close();
+  });
+
+  // ---- tray icon: its menu, and its hover text showing what Claude does ----
+  backend.onTray((item) => {
+    if (item === "new") workspace.openSession(workspace.active.cwd);
+    else if (item === "dashboard") void dashboard.open(null);
+    else if (item === "prompts") palette.open();
+    else if (item === "settings") settings.open();
+    else if (item === "updates") settings.openTab("updates");
+    else if (item === "mute") setPref("muted", pref("muted") === "1" ? "0" : "1");
+    pushTray();
+  });
+  let trayText = "";
+  const pushTray = () => {
+    const name = (p: string) => p.replace(/[\\/]+$/, "").split(/[\\/]/).pop() || p;
+    const waiting = workspace.panes.find((p) => p.model.activity === "waiting");
+    const busy = workspace.panes.filter((p) => p.model.working);
+    const text = waiting
+      ? `Claude needs you in ${name(waiting.cwd)}`
+      : busy.length
+        ? `Claude is working${busy.length > 1 ? ` in ${busy.length} terminals` : ` in ${name(busy[0].cwd)}: ${busy[0].model.status.toLowerCase()}`}`
+        : `Claude Terminal: ${workspace.panes.length} terminal${workspace.panes.length === 1 ? "" : "s"}, idle`;
+    const key = `${text}|${pref("muted")}`;
+    if (key === trayText) return;
+    trayText = key;
+    backend.trayState(text, pref("muted") === "1");
+  };
+  window.setInterval(pushTray, 1500);
 
   // --- animation loop: 30 fps, slower when the window is not focused -----
   let focused = document.hasFocus();
@@ -596,6 +627,11 @@ async function main(): Promise<void> {
   await playBoot(theme, cwd);
   first.fit();
   first.focus();
+  // "#vision" opens the VISION tab (handy for previews).
+  if (location.hash === "#vision") {
+    document.getElementById("tab-vision")?.click();
+    return;
+  }
   // "#settings" in the address opens Settings (handy for previews).
   if (location.hash.startsWith("#settings")) {
     const query = decodeURIComponent(location.hash.split("q=")[1] ?? "");

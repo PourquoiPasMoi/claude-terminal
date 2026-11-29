@@ -18,6 +18,7 @@ import type {
   SearchHit,
   SessionInfo,
   UpdateCheck,
+  VisionChunk,
   UpdateProgress,
   UsageReport,
 } from "./backend";
@@ -92,6 +93,10 @@ export function createBackend(): Backend {
       return invoke<SessionInfo[]>("list_sessions", { cwd });
     },
 
+    visionSince(path, offset) {
+      return invoke<VisionChunk>("vision_since", { path, offset });
+    },
+
     chatSince(path, offset) {
       return invoke<ChatChunk>("chat_since", { path, offset });
     },
@@ -163,6 +168,22 @@ export function createBackend(): Backend {
 
     attention(title, body, toast, sound) {
       return invoke<void>("attention", { title, body, toast, sound });
+    },
+
+    trayState(tooltip, muted) {
+      invoke("tray_state", { tooltip, muted }).catch(report("tray_state"));
+    },
+    onTray(listener) {
+      listen<string>("tray", (event) => listener(event.payload)).catch(report("listen tray"));
+    },
+    autostartGet() {
+      return invoke<[boolean, boolean]>("autostart_get");
+    },
+    autostartSet(enabled, minimized) {
+      return invoke<void>("autostart_set", { enabled, minimized });
+    },
+    hideToTray() {
+      invoke("hide_to_tray").catch(report("hide_to_tray"));
     },
 
     appVersion() {

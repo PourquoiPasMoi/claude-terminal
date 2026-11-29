@@ -216,3 +216,154 @@ mod tests {
         assert_eq!(out[3].text, "a.txt");
     }
 }
+
+// ---- what Claude looked at ------------------------------------------------------
+
+/// An image Claude saw: one a tool returned (a screenshot, an image file it
+/// read) or one you pasted into your prompt.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VisionItem {
+    uuid: String,
+    /// "tool" or "pasted".
+    kind: &'static str,
+    /// The tool call it came from, for "tool".
+    tool_id: String,
+    time: String,
+    /// `data:` URL of the image.
+    data: String,
+}
+
+/// A tool call, so an image can be labelled with the tool that made it.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VisionCall {
+    id: String,
+    name: String,
+    target: String,
+}
+
+#[derive(Serialize)]
+pub struct VisionChunk {
+    items: Vec<VisionItem>,
+    calls: Vec<VisionCall>,
+    offset: u64,
+}
+
+/// Biggest image passed on (base64 characters).
+const MAX_IMAGE_B64: usize = 6 * 1024 * 1024;
+const MAX_VISION_FIRST_READ: u64 = 24 * 1024 * 1024;
+
+fn image_url(block: &Value) -> Option<String> {
+    let source = block.get("source")?;
+    if source.get("type").and_then(Value::as_str) != Some("base64") {
+        return None;
+    }
+    let data = source.get("data").and_then(Value::as_str)?;
+    if data.len() > MAX_IMAGE_B64 {
+        return None;
+    }
+    let media = source.get("media_type").and_then(Value::as_str).unwrap_or("image/png");
+    Some(format!("data:{media};base64,{data}"))
+}
+
+fn vision_line(line: &str, items: &mut Vec<VisionItem>, calls: &mut Vec<VisionCall>) {
+    let is_user = line.contains("\"type\":\"user\"");
+    let is_assistant = !is_user && line.contains("\"type\":\"assistant\"");
+    if !is_user && !is_assistant {
+        return;
+    }
+    // Only lines with images or tool calls are worth parsing.
+    if is_user && !line.contains("\"image\"") {
+        return;
+    }
+    if is_assistant && !line.contains("\"tool_use\"") {
+        return;
+    }
+    let Ok(v) = serde_json::from_str::<Value>(line) else { return };
+    if v.get("isSidechain").and_then(Value::as_bool).unwrap_or(false) {
+        return;
+    }
+    let uuid = v.get("uuid").and_then(Value::as_str).unwrap_or("").to_string();
+    let time = v.get("timestamp").and_then(Value::as_str).unwrap_or("").to_string();
+    let Some(Value::Array(blocks)) = v.pointer("/message/content") else { return };
+    for (i, block) in blocks.iter().enumerate() {
+        match block.get("type").and_then(Value::as_str) {
+            Some("tool_use") => {
+                let input = block.get("input");
+                let target = ["file_path", "url", "path", "action", "description", "query"]
+                    .iter()
+                    .find_map(|k| input?.get(*k)?.as_str())
+                    .unwrap_or("")
+                    .chars()
+                    .take(200)
+                    .collect();
+                calls.push(VisionCall {
+                    id: block.get("id").and_then(Value::as_str).unwrap_or("").to_string(),
+                    name: block.get("name").and_then(Value::as_str).unwrap_or("").to_string(),
+                    target,
+                });
+            }
+            Some("tool_result") => {
+                let tool_id = block.get("tool_use_id").and_then(Value::as_str).unwrap_or("").to_string();
+                if let Some(Value::Array(parts)) = block.get("content") {
+                    for (j, part) in parts.iter().enumerate() {
+                        if part.get("type").and_then(Value::as_str) != Some("image") {
+                            continue;
+                        }
+                        if let Some(data) = image_url(part) {
+                            items.push(VisionItem {
+                                uuid: format!("{uuid}:{i}:{j}"),
+                                kind: "tool",
+                                tool_id: tool_id.clone(),
+                                time: time.clone(),
+                                data,
+                            });
+                        }
+                    }
+                }
+            }
+            Some("image") if is_user => {
+                if let Some(data) = image_url(block) {
+                    items.push(VisionItem {
+                        uuid: format!("{uuid}:{i}"),
+                        kind: "pasted",
+                        tool_id: String::new(),
+                        time: time.clone(),
+                        data,
+                    });
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Images Claude saw since byte `offset` of a conversation file.
+#[tauri::command(async)]
+pub fn vision_since(path: String, offset: u64) -> Result<VisionChunk, String> {
+    let mut file = File::open(&path).map_err(|e| format!("Cannot open the conversation: {e}"))?;
+    let len = file.metadata().map_err(|e| e.to_string())?.len();
+    if offset >= len {
+        return Ok(VisionChunk { items: Vec::new(), calls: Vec::new(), offset: offset.min(len) });
+    }
+    let start = if offset == 0 && len > MAX_VISION_FIRST_READ { len - MAX_VISION_FIRST_READ } else { offset };
+    file.seek(SeekFrom::Start(start)).map_err(|e| e.to_string())?;
+    let mut bytes = Vec::with_capacity((len - start) as usize);
+    file.take(len - start).read_to_end(&mut bytes).map_err(|e| e.to_string())?;
+    let from = if start != offset {
+        bytes.iter().position(|&b| b == b'\n').map(|p| p + 1).unwrap_or(bytes.len())
+    } else {
+        0
+    };
+    let end = bytes.iter().rposition(|&b| b == b'\n').map(|p| p + 1).unwrap_or(0);
+    let mut items = Vec::new();
+    let mut calls = Vec::new();
+    if end > from {
+        let text = String::from_utf8_lossy(&bytes[from..end]);
+        for line in text.lines() {
+            vision_line(line, &mut items, &mut calls);
+        }
+    }
+    Ok(VisionChunk { items, calls, offset: start + end.max(from) as u64 })
+}

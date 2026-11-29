@@ -28,13 +28,25 @@ function pref(key: string, fallback: string): string {
   }
 }
 
-/** Sound on/off, volume and profile, from Settings. */
+/** Switches and volumes from Settings: your typing, Claude's typing, the interface. */
+function level(key: string, fallback: number): number {
+  const v = Number(pref(key, String(fallback)));
+  return Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : fallback;
+}
 export function soundOn(): boolean {
   return pref("typeSound", "1") !== "0";
 }
+export function replySoundOn(): boolean {
+  return pref("replySound", "1") !== "0";
+}
 export function soundVolume(): number {
-  const v = Number(pref("typeVolume", "0.5"));
-  return Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : 0.5;
+  return level("typeVolume", 0.5);
+}
+function replyVolume(): number {
+  return level("replyVolume", 0.3);
+}
+function uiVolume(): number {
+  return level("uiVolume", 0.5);
 }
 export function soundProfile(): string {
   const p = pref("typeProfile", "typewriter");
@@ -153,8 +165,14 @@ const PLAYERS: Record<string, Player> = {
 };
 
 /** Play one sound. Replies are thinned out so they never buzz. */
+/** "Mute sounds" from the tray menu. */
+export function muted(): boolean {
+  return pref("muted", "0") === "1";
+}
+
 export function clack(kind: Clack, force = false): void {
-  if (!force && !soundOn()) return;
+  if (muted() && !force) return;
+  if (!force && !(kind === "reply" ? replySoundOn() : soundOn())) return;
   const now = performance.now();
   if (kind === "reply") {
     if (now - lastReply < 38) return;
@@ -162,7 +180,7 @@ export function clack(kind: Clack, force = false): void {
   }
   const ac = audio();
   if (!ac || !noise) return;
-  const volume = soundVolume() * (kind === "reply" ? 0.45 : 1);
+  const volume = kind === "reply" ? replyVolume() : soundVolume();
   if (volume <= 0) return;
   // Replies sound like ordinary keys, only quieter.
   PLAYERS[soundProfile()](ac, ac.currentTime, kind === "reply" ? "key" : kind, volume);
@@ -249,8 +267,9 @@ let lastUi = 0;
  * clicks, selections, folders opening and closing, menus, panels, and a
  * chime when Claude is done or needs you.
  */
-export function ui(kind: UiSound): void {
-  if (!uiSoundOn()) return;
+export function ui(kind: UiSound, force = false): void {
+  if (muted() && !force) return;
+  if (!force && !uiSoundOn()) return;
   if (kind === "hover" && !hoverSoundOn()) return;
   const now = performance.now();
   if (kind === "hover") {
@@ -262,7 +281,7 @@ export function ui(kind: UiSound): void {
   }
   const ac = audio();
   if (!ac || !noise) return;
-  const v = soundVolume();
+  const v = uiVolume();
   if (v <= 0) return;
   const t = ac.currentTime;
   switch (kind) {
@@ -304,4 +323,12 @@ export function ui(kind: UiSound): void {
       [1047, 784, 1047].forEach((f, i) => tone(ac, t + i * 0.13, "triangle", f, f, 0.22 * v, 0.12));
       break;
   }
+}
+
+/** A few characters of a reply, to hear Claude's typing volume. */
+export function sampleReply(force = false): void {
+  for (let i = 0; i < 8; i++) window.setTimeout(() => {
+    lastReply = 0;
+    clack("reply", force);
+  }, i * 45);
 }

@@ -208,6 +208,27 @@ export interface ChatChunk {
   skipped: boolean;
 }
 
+/** An image Claude saw (a tool's screenshot or image) or one you pasted. */
+export interface VisionItem {
+  uuid: string;
+  kind: "tool" | "pasted";
+  toolId: string;
+  time: string;
+  data: string;
+}
+
+export interface VisionCall {
+  id: string;
+  name: string;
+  target: string;
+}
+
+export interface VisionChunk {
+  items: VisionItem[];
+  calls: VisionCall[];
+  offset: number;
+}
+
 export interface UpdateInfo {
   version: string;
   current: string;
@@ -252,6 +273,8 @@ export interface Backend {
   /** Past conversations for a project folder, newest first. */
   listSessions(cwd: string): Promise<SessionInfo[]>;
   readSession(path: string): Promise<Conversation>;
+  /** Images Claude saw, added to a conversation file since byte `offset`. */
+  visionSince(path: string, offset: number): Promise<VisionChunk>;
   /** What was added to a conversation file since byte `offset`. */
   chatSince(path: string, offset: number): Promise<ChatChunk>;
   /** Delete a past conversation's files for good. */
@@ -284,6 +307,15 @@ export interface Backend {
   /** Flash the taskbar button and, with `toast`, show a Windows notification. */
   attention(title: string, body: string, toast: boolean, sound: boolean): Promise<void>;
   appVersion(): Promise<string>;
+  /** Tray icon: its hover text and the "Mute sounds" tick. */
+  trayState(tooltip: string, muted: boolean): void;
+  /** Items picked in the tray menu ("new", "dashboard", "settings", "mute"...). */
+  onTray(listener: (item: string) => void): void;
+  /** Whether the app starts with Windows, and starts hidden in the tray. */
+  autostartGet(): Promise<[boolean, boolean]>;
+  autostartSet(enabled: boolean, minimized: boolean): Promise<void>;
+  /** Hide the window; the tray icon brings it back. */
+  hideToTray(): void;
   /** A newer release (or null) and the newest version GitHub lists. */
   checkUpdate(): Promise<UpdateCheck>;
   /** Open the GitHub releases page in the browser. */

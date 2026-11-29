@@ -7,6 +7,7 @@ mod hooks;
 mod notify;
 mod pty;
 mod sessions;
+mod tray;
 mod updater;
 mod usage;
 
@@ -40,6 +41,9 @@ fn default_cwd() -> String {
 
 pub fn run() {
     tauri::Builder::default()
+        // Starting the app again (or Windows starting it) brings up the one
+        // already running instead of a second copy.
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| tray::show_window(app)))
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(pty::PtyState::default())
         .manage(usage::UsageCache::default())
@@ -49,6 +53,18 @@ pub fn run() {
         .setup(|app| {
             let server = hooks::start(app.handle().clone())?;
             app.manage(server);
+            if let Err(err) = tray::create(app.handle()) {
+                eprintln!("tray icon: {err}");
+            }
+            // The window starts hidden; show it unless Windows started the
+            // app with "start in the tray".
+            let minimized = std::env::args().any(|a| a == tray::MINIMIZED_ARG);
+            if let Some(window) = app.get_webview_window("main") {
+                if !minimized {
+                    let _ = window.show();
+                    let _ = window.set_focus();
+                }
+            }
             Ok(())
         })
         // A (re)loading page has lost track of its sessions: end them so no
@@ -80,6 +96,7 @@ pub fn run() {
             notify::attention,
             sessions::search_sessions,
             chat::chat_since,
+            chat::vision_since,
             usage::usage_history,
             usage::project_stats,
             sessions::list_dir,
@@ -92,6 +109,10 @@ pub fn run() {
             updater::update_check,
             updater::update_install,
             updater::open_releases,
+            tray::tray_state,
+            tray::autostart_get,
+            tray::autostart_set,
+            tray::hide_to_tray,
         ])
         .build(tauri::generate_context!())
         .expect("error while building Claude Terminal")

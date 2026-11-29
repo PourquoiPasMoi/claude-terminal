@@ -3,7 +3,7 @@ import { GROUPS, MODEL_SWITCHES, type BuiltIn } from "./commands";
 import { EFFORTS, launchEffort, launchFocus, launchLatest, launchMode, launchModel, MODELS, MODES, setLaunch } from "./launch";
 import { loadSnippets, saveSnippets, type Snippet } from "./palette";
 import { FONT_MAX, FONT_MIN, FONTS, fontFamily, fontSize, notifyDone, notifyNeeds, notifySound, pref, setPref, watchPrefs, zoom } from "./prefs";
-import { clack, PROFILES, soundProfile } from "./sound";
+import { clack, PROFILES, sampleReply, soundProfile, ui } from "./sound";
 import { themes } from "./themes";
 
 export interface SettingsHost {
@@ -97,46 +97,54 @@ export class Settings {
       box.addEventListener("change", () => setPref(key, box.checked ? "1" : "0"));
     };
     check("set-dash-start", "dashStart", () => pref("dashStart") !== "0");
+    check("set-close-tray", "closeToTray", () => pref("closeToTray") === "1");
+    // Start with Windows lives in the registry, not in the app's settings.
+    const auto = el<HTMLInputElement>("set-autostart");
+    const autoMin = el<HTMLInputElement>("set-autostart-min");
+    const autoStatus = el("set-autostart-status");
+    void backend.autostartGet().then(([on, min]) => {
+      auto.checked = on;
+      autoMin.checked = min;
+      autoMin.disabled = !on;
+    });
+    const applyAuto = () => {
+      autoMin.disabled = !auto.checked;
+      autoStatus.textContent = "";
+      backend.autostartSet(auto.checked, autoMin.checked).catch((err) => (autoStatus.textContent = String(err)));
+    };
+    auto.addEventListener("change", applyAuto);
+    autoMin.addEventListener("change", applyAuto);
     check("set-chat", "chatView", () => pref("chatView") !== "0");
     check("set-fx", "chatFx", () => pref("chatFx") !== "0");
+    // Sounds: your typing, Claude's typing and the interface, each with its
+    // own switch and volume; one sound profile for all of them.
     check("set-sound", "typeSound", () => pref("typeSound") !== "0");
+    check("set-reply-sound", "replySound", () => pref("replySound") !== "0");
     check("set-ui-sound", "uiSound", () => pref("uiSound") !== "0");
     check("set-hover-sound", "hoverSound", () => pref("hoverSound") !== "0");
     el("set-sound").addEventListener("change", () => clack("key"));
-    const volumes: [string, string][] = [
-      ["0.2", "LOW"],
-      ["0.5", "MEDIUM"],
-      ["0.9", "HIGH"],
-    ];
-    const drawVolume = () => {
-      const now = pref("typeVolume") || "0.5";
-      el("set-volume").replaceChildren(
-        ...volumes.map(([v, label]) =>
-          chip(label, `Set the typing sound volume to ${label.toLowerCase()}`, v === now, () => {
-            setPref("typeVolume", v);
-            drawVolume();
-    // Sound profiles: picking one plays a short sample of it.
-    const drawProfiles = () => {
-      const now = soundProfile();
-      el("set-profile").replaceChildren(
-        ...PROFILES.map(([id, label, text]) =>
-          chip(label, text, id === now, () => {
-            setPref("typeProfile", id);
-            drawProfiles();
-            ["key", "key", "space", "key", "enter"].forEach((k, i) =>
-              window.setTimeout(() => clack(k as "key" | "space" | "enter", true), i * 110),
-            );
-          }),
-        ),
-      );
+    el("set-reply-sound").addEventListener("change", () => sampleReply());
+    el("set-ui-sound").addEventListener("change", () => ui("select"));
+    const slider = (id: string, key: string, fallback: number, sample: () => void) => {
+      const range = el<HTMLInputElement>(id);
+      const label = range.nextElementSibling as HTMLElement;
+      const draw = () => {
+        const v = Math.round(Number(pref(key, String(fallback))) * 100);
+        range.value = String(v);
+        label.textContent = `${v}%`;
+        range.style.setProperty("--fill", `${v}%`);
+      };
+      range.addEventListener("input", () => {
+        setPref(key, String(Number(range.value) / 100));
+        label.textContent = `${range.value}%`;
+        range.style.setProperty("--fill", `${range.value}%`);
+      });
+      range.addEventListener("change", sample);
+      draw();
     };
-    drawProfiles();
-            clack("enter", true);
-          }),
-        ),
-      );
-    };
-    drawVolume();
+    slider("set-vol-type", "typeVolume", 0.5, () => clack("enter", true));
+    slider("set-vol-reply", "replyVolume", 0.3, () => sampleReply(true));
+    slider("set-vol-ui", "uiVolume", 0.5, () => ui("open", true));
     // Sound profiles: picking one plays a short sample of it.
     const drawProfiles = () => {
       const now = soundProfile();
@@ -221,6 +229,13 @@ export class Settings {
     window.setTimeout(() => this.search.focus({ preventScroll: true }), 30);
     // Always ask again when the page opens: an old answer must never be shown as current.
     if (!this.busy) void this.check(false);
+  }
+
+  /** Open Settings at one tab. */
+  openTab(tab: string): void {
+    this.open();
+    this.search.value = "";
+    this.showTab(tab);
   }
 
   /** Open Settings at the saved prompts. */

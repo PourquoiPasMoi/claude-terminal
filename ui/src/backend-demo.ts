@@ -138,7 +138,7 @@ export function createBackend(): Backend {
       mine.push(
         window.setTimeout(() => {
           if (step.out) options.onData(encoder.encode(step.out));
-          if (step.hook) hookListener({ session: id, ...step.hook });
+          if (step.hook) hookListener({ session: id, transcript: "demo-1", ...step.hook });
         }, step.at),
       );
     }
@@ -253,6 +253,20 @@ export function createBackend(): Backend {
         ],
       };
     },
+    async visionSince(_path, offset) {
+      if (offset > 0) return { items: [], calls: [], offset };
+      const svg = (fill: string, text: string) =>
+        "data:image/svg+xml;base64," +
+        btoa(`<svg xmlns="http://www.w3.org/2000/svg" width="320" height="200"><rect width="320" height="200" fill="${fill}"/><rect x="20" y="20" width="280" height="24" fill="#fff" opacity=".7"/><rect x="20" y="60" width="180" height="110" fill="#fff" opacity=".35"/><text x="220" y="120" font-size="22" fill="#fff">${text}</text></svg>`);
+      return {
+        offset: 1,
+        calls: [{ id: "s1", name: "mcp__chrome__take_screenshot", target: "localhost:3000" }, { id: "r1", name: "Read", target: `${root}/docs/mockup.png` }],
+        items: [
+          { uuid: "v1", kind: "tool" as const, toolId: "r1", time: new Date(Date.now() - 60_000).toISOString(), data: svg("#3a6ea5", "mockup") },
+          { uuid: "v2", kind: "tool" as const, toolId: "s1", time: new Date().toISOString(), data: svg("#7a3a8a", "site") },
+        ],
+      };
+    },
     async chatSince(_path, offset) {
       if (offset > 0) return { entries: [], offset, skipped: false };
       const e = (kind: "user" | "text" | "tool" | "result", uuid: string, extra: object) => ({
@@ -346,6 +360,13 @@ export function createBackend(): Backend {
       return null;
     },
     async attention() {},
+    trayState() {},
+    onTray() {},
+    async autostartGet() {
+      return [false, false] as [boolean, boolean];
+    },
+    async autostartSet() {},
+    hideToTray() {},
     async appVersion() {
       return "demo";
     },
