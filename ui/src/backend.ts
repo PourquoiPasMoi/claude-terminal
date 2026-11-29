@@ -283,7 +283,7 @@ export interface ToolItem {
 export interface ToolReport {
   computer: string;
   os: string;
-  /** This computer's home folder. */
+  /** Where ASK CLAUDE starts Claude (a setup folder of the app's own). */
   home: string;
   items: ToolItem[];
 }

@@ -18,6 +18,7 @@ use tauri::{AppHandle, Emitter};
 /// Events Claude Code can deliver over HTTP. (SessionStart cannot: it only
 /// accepts command hooks, so the UI treats "process started" as online.)
 const EVENTS: &[&str] = &[
+    "SessionStart",
     "UserPromptSubmit",
     "PreToolUse",
     "PostToolUse",

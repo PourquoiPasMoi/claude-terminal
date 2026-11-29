@@ -38,6 +38,15 @@ fn home() -> Option<PathBuf> {
     std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")).map(PathBuf::from)
 }
 
+/// Where Claude is started to set something up by hand (ASK CLAUDE): a
+/// folder of the app's own, so it is not the home folder (which Claude
+/// asks to trust again every time) and nothing else is in reach.
+fn setup_dir() -> String {
+    let dir = home().unwrap_or_default().join(".claude-terminal").join("tool-setup");
+    let _ = fs::create_dir_all(&dir);
+    dir.to_string_lossy().into_owned()
+}
+
 /// Claude Code's user config file (user MCP servers live there).
 fn claude_json() -> Option<PathBuf> {
     match std::env::var_os("CLAUDE_CONFIG_DIR") {
@@ -559,7 +568,7 @@ pub async fn toolsync_check(app: AppHandle, state: State<'_, NetSync>, id: Strin
     Ok(ToolReport {
         computer: peer.name().to_string(),
         os: peer.os().to_string(),
-        home: home().map(|h| h.to_string_lossy().into_owned()).unwrap_or_default(),
+        home: setup_dir(),
         items,
     })
 }
@@ -764,7 +773,7 @@ pub async fn toolsync_install(app: AppHandle, state: State<'_, NetSync>, id: Str
     Ok(ToolReport {
         computer: peer.name().to_string(),
         os: peer.os().to_string(),
-        home: home().map(|h| h.to_string_lossy().into_owned()).unwrap_or_default(),
+        home: setup_dir(),
         items,
     })
 }

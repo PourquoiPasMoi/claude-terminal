@@ -70,6 +70,9 @@ function quote(path: string): string {
 /** What a question in Claude's terminal looks like (trust this folder?, a menu, yes/no). */
 const QUESTION = /Enter to confirm|Esc to cancel|Do you trust|\(y\/n\)|❯ 1\.|Yes, I accept|Yes, proceed/i;
 
+/** Claude's prompt box is up (its footer hints). */
+const READY = /for shortcuts|shift\+tab to cycle|bypass permissions|accept edits on|plan mode on|Try "/i;
+
 export class Pane {
   readonly el: HTMLElement;
   readonly model: PaneModel;
@@ -85,6 +88,8 @@ export class Pane {
   private cwdLabel: HTMLElement;
   /** Ticks of the chat timer while the chat view is hidden. */
   private quietPolls = 0;
+  /** Claude Code said its session started (after any trust question): it can take a prompt. */
+  private sessionStarted = false;
   /** The terminal was shown by itself for a question; back to chat once it is answered. */
   private autoTerminal = false;
   private answeredTicks = 0;
@@ -509,10 +514,15 @@ export class Pane {
   /** Send a prompt as soon as Claude has started (a few seconds after launch). */
   sendWhenReady(text: string): void {
     const began = Date.now();
+    let readyTicks = 0;
     const tick = () => {
-      // Not while Claude asks something first (trust this folder?): the
-      // text and its Enter would answer that question instead.
-      if (this.running && Date.now() - began > 4000 && !QUESTION.test(this.view.screenText(14))) {
+      // Only once Claude is up and waiting for a prompt, never while it
+      // asks something first (trust this folder?): the text and its Enter
+      // would answer that question instead. Two ready checks in a row.
+      const screen = this.running ? this.view.screenText(20) : "";
+      const ready = this.running && Date.now() - began > 1500 && !QUESTION.test(screen) && (this.sessionStarted || READY.test(screen));
+      readyTicks = ready ? readyTicks + 1 : 0;
+      if (readyTicks >= 2) {
         this.say(text);
         return;
       }
@@ -657,6 +667,7 @@ Thinking effort: ${effort}
         return;
       }
       this.sessionId = id;
+      this.sessionStarted = false;
       this.running = true;
       this.resume = null;
       this.resumed = resume;
@@ -710,6 +721,7 @@ Thinking effort: ${effort}
   }
 
   handleHook(event: HookEvent): void {
+    if (event.event === "SessionStart") this.sessionStarted = true;
     this.model.handle(event);
     this.chat.hook(event);
     this.work.handle(event);
