@@ -241,6 +241,8 @@ export interface Peer {
   paired: boolean;
   /** Seconds since it was last heard from. */
   seen: number;
+  /** It reached this computer lately (the firewall lets it in). */
+  reaches: boolean;
 }
 
 /** What another computer has, project by project. */
@@ -357,6 +359,10 @@ export interface Backend {
   netsyncPeers(): Promise<Peer[]>;
   /** One sync round with every paired computer (also for these listed project folders). */
   netsyncPull(folders: string[]): Promise<SyncReport>;
+  /** Live sync round, both ways (pull what grew there, push what grew here). */
+  netsyncSync(folders: string[]): Promise<SyncReport>;
+  /** Windows: allow the sync server through the firewall (asks for admin rights). */
+  netsyncAllowFirewall(): Promise<void>;
   /** Files and bytes in a project's folder on another computer. */
   netsyncTree(id: string, project: string, git: boolean): Promise<{ files: number; bytes: number }>;
   /** Copy a project's folder from another computer into `target` (missing or newer files). */

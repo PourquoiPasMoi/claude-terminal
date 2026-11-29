@@ -306,6 +306,17 @@ export class Settings {
           state.className = "net-state";
           state.textContent = p.paired ? "SYNCING" : "DIFFERENT CODE";
           row.append(text, state);
+          // Synced both ways only if it can reach this computer too (or this one pushes to it).
+          if (p.paired && !p.reaches && p.seen < 10 && /Win/.test(navigator.platform)) {
+            sub.textContent += " · it can't connect to this PC (firewall); this PC still sends it everything";
+            const fix = document.createElement("button");
+            fix.type = "button";
+            fix.className = "set-btn";
+            fix.textContent = "ALLOW IN FIREWALL";
+            fix.title = "Let your other computers connect to Claude Terminal on this PC (Windows asks for permission)";
+            fix.addEventListener("click", () => void this.backend.netsyncAllowFirewall());
+            row.append(fix);
+          }
           return row;
         }),
       );

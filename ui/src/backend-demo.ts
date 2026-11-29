@@ -385,8 +385,8 @@ export function createBackend(): Backend {
     async netsyncStop() {},
     async netsyncPeers() {
       return [
-        { id: "mac", name: "MacBook Air", os: "macOS", version: "0.22.0", addr: "192.168.1.20", port: 51000, paired: true, seen: 1 },
-        { id: "pc2", name: "Office PC", os: "Windows", version: "0.21.6", addr: "192.168.1.31", port: 52000, paired: false, seen: 2 },
+        { id: "mac", name: "MacBook Air", os: "macOS", version: "0.22.0", addr: "192.168.1.20", port: 51000, paired: true, seen: 1, reaches: true },
+        { id: "pc2", name: "Office PC", os: "Windows", version: "0.21.6", addr: "192.168.1.31", port: 52000, paired: false, seen: 2, reaches: false },
       ];
     },
     async netsyncPull() {
@@ -410,6 +410,10 @@ export function createBackend(): Backend {
         ],
       };
     },
+    async netsyncSync() {
+      return { computers: 1, files: 0, bytes: 0, errors: [] };
+    },
+    async netsyncAllowFirewall() {},
     async netsyncTree() {
       return { files: 1240, bytes: 38_000_000 };
     },

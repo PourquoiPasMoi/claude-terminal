@@ -135,6 +135,16 @@ export class Viewer {
     return this.isOpen && this.current?.kind === "panel" ? this.current.id : null;
   }
 
+  /** Re-read the conversation on screen (new messages arrived), staying at the bottom if it was there. */
+  async refreshChat(): Promise<void> {
+    const shown = this.current;
+    if (!this.isOpen || shown?.kind !== "chat") return;
+    const atEnd = this.body.scrollHeight - this.body.scrollTop - this.body.clientHeight < 60;
+    const scroll = this.body.scrollTop;
+    await this.openConversation(shown.session, shown.cwd, shown.resume);
+    if (!atEnd) this.body.scrollTop = scroll;
+  }
+
   /** The conversation on screen, if any. */
   get conversation(): string | null {
     return this.isOpen && this.current?.kind === "chat" ? this.current.session.id : null;

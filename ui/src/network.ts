@@ -69,7 +69,8 @@ export class Network {
 
   constructor(private host: NetworkHost) {
     window.setInterval(() => void this.refreshPeers(), 3000);
-    window.setInterval(() => void this.pull(), 15_000);
+    // Live: every few seconds, both ways.
+    window.setInterval(() => void this.pull(), 3000);
     window.setInterval(() => void this.loadIndexes(), 20_000);
     watchPrefs((key) => {
       if (key === "netSync") void this.apply(true);
@@ -159,7 +160,7 @@ export class Network {
     if (!this.running || this.pulling || !this.peers.some((p) => p.paired)) return null;
     this.pulling = true;
     try {
-      const report = await this.host.backend.netsyncPull(this.host.folders());
+      const report = await this.host.backend.netsyncSync(this.host.folders());
       this.lastReport = { at: Date.now(), report };
       if (report.files) this.host.synced();
       this.onChange();

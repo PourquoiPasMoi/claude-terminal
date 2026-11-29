@@ -49,11 +49,17 @@ pub struct Peer {
     paired: bool,
     /// Seconds since it was last heard from.
     seen: u64,
+    /// It reached this computer's server lately (so the firewall lets it in).
+    reaches: bool,
     #[serde(skip)]
     last: Option<Instant>,
 }
 
 struct Inner {
+    /// Project folders listed in the app (match key -> conversations folder name).
+    shared: HashMap<String, String>,
+    /// When each address last reached this computer's server.
+    reached: HashMap<String, Instant>,
     running: Option<Arc<AtomicBool>>,
     id: String,
     name: String,
@@ -72,7 +78,7 @@ impl Default for NetSync {
             std::process::id().hash(&mut h);
             h.finish()
         });
-        NetSync(Mutex::new(Inner { running: None, id, name: String::new(), code: String::new(), port: 0, peers: HashMap::new() }))
+        NetSync(Mutex::new(Inner { shared: HashMap::new(), reached: HashMap::new(), running: None, id, name: String::new(), code: String::new(), port: 0, peers: HashMap::new() }))
     }
 }
 
@@ -275,9 +281,86 @@ fn serve(mut stream: TcpStream, app: &AppHandle, code: &str, name: &str) -> io::
     if given.is_empty() || given != code_hash(code) {
         return respond(&mut stream, "403 Forbidden", "text/plain", b"wrong sync code");
     }
+    if let Ok(addr) = stream.peer_addr() {
+        if let Ok(mut inner) = app.state::<NetSync>().0.lock() {
+            inner.reached.insert(addr.ip().to_string(), Instant::now());
+        }
+    }
+    if path.starts_with("/sizes") {
+        let shared = app.state::<NetSync>().0.lock().map(|i| i.shared.clone()).unwrap_or_default();
+        let body = serde_json::to_vec(&sizes(&local_dirs(&shared))).unwrap_or_default();
+        return respond(&mut stream, "200 OK", "application/json", &body);
+    }
+    if path.starts_with("/append") {
+        // Another computer sends the new end of a conversation file.
+        let q = query(&path);
+        let (folder, rel) = (q.get("folder").cloned().unwrap_or_default(), q.get("path").cloned().unwrap_or_default());
+        let from: u64 = q.get("from").and_then(|f| f.parse().ok()).unwrap_or(0);
+        let length = head
+            .split("\r\n")
+            .filter_map(|l| l.split_once(':'))
+            .find(|(k, _)| k.trim().eq_ignore_ascii_case("content-length"))
+            .and_then(|(_, v)| v.trim().parse::<usize>().ok())
+            .unwrap_or(0);
+        if !rel.split('/').all(safe) || !rel.ends_with(".jsonl") || length > 64 * 1024 * 1024 {
+            return respond(&mut stream, "400 Bad Request", "text/plain", b"bad request");
+        }
+        let start = data.windows(4).position(|w| w == b"\r\n\r\n").map(|p| p + 4).unwrap_or(data.len());
+        let mut body = data[start..].to_vec();
+        while body.len() < length {
+            let n = stream.read(&mut buf)?;
+            if n == 0 {
+                break;
+            }
+            body.extend_from_slice(&buf[..n]);
+        }
+        body.truncate(length);
+        let shared = app.state::<NetSync>().0.lock().map(|i| i.shared.clone()).unwrap_or_default();
+        let dirs = local_dirs(&shared);
+        let (Some(dir), Some(root)) = (dirs.get(&folder), projects_root()) else {
+            return respond(&mut stream, "404 Not Found", "text/plain", b"no such project here");
+        };
+        let target = root.join(dir).join(&rel);
+        let have = fs::metadata(&target).map(|m| m.len()).unwrap_or(0);
+        if have == from && !body.is_empty() {
+            if let Some(parent) = target.parent() {
+                let _ = fs::create_dir_all(parent);
+            }
+            OpenOptions::new().create(true).append(true).open(&target)?.write_all(&body)?;
+        }
+        let now = fs::metadata(&target).map(|m| m.len()).unwrap_or(0);
+        return respond(&mut stream, "200 OK", "text/plain", now.to_string().as_bytes());
+    }
     if path.starts_with("/index") {
         let body = serde_json::to_vec(&local_index(app, name)).unwrap_or_default();
         return respond(&mut stream, "200 OK", "application/json", &body);
+    }
+    if path.starts_with("/pull") {
+        let q = query(&path);
+        let (folder, rel) = (q.get("folder").cloned().unwrap_or_default(), q.get("path").cloned().unwrap_or_default());
+        let from: u64 = q.get("from").and_then(|f| f.parse().ok()).unwrap_or(0);
+        let shared = app.state::<NetSync>().0.lock().map(|i| i.shared.clone()).unwrap_or_default();
+        let dirs = local_dirs(&shared);
+        if !rel.split('/').all(safe) || !rel.ends_with(".jsonl") {
+            return respond(&mut stream, "400 Bad Request", "text/plain", b"bad path");
+        }
+        let (Some(dir), Some(root)) = (dirs.get(&folder), projects_root()) else {
+            return respond(&mut stream, "404 Not Found", "text/plain", b"");
+        };
+        let Ok(mut f) = File::open(root.join(dir).join(&rel)) else {
+            return respond(&mut stream, "404 Not Found", "text/plain", b"");
+        };
+        let len = f.metadata().map(|m| m.len()).unwrap_or(0);
+        let mut bytes = Vec::new();
+        if from < len {
+            f.seek(SeekFrom::Start(from))?;
+            f.take((len - from).min(64 * 1024 * 1024)).read_to_end(&mut bytes)?;
+            match bytes.iter().rposition(|&b| b == b'\n') {
+                Some(end) => bytes.truncate(end + 1),
+                None => bytes.clear(),
+            }
+        }
+        return respond(&mut stream, "200 OK", "application/octet-stream", &bytes);
     }
     if path.starts_with("/file") {
         let q = query(&path);
@@ -341,6 +424,47 @@ fn serve(mut stream: TcpStream, app: &AppHandle, code: &str, name: &str) -> io::
         return stream.flush();
     }
     respond(&mut stream, "404 Not Found", "text/plain", b"")
+}
+
+/// Conversations folder of each project this computer has, by match key:
+/// folders with conversations, plus the projects listed in the app.
+fn local_dirs(shared: &HashMap<String, String>) -> HashMap<String, String> {
+    static CWDS: Mutex<Option<HashMap<PathBuf, Option<String>>>> = Mutex::new(None);
+    let mut out = HashMap::new();
+    if let Some(root) = projects_root() {
+        let mut cache = CWDS.lock().unwrap_or_else(|e| e.into_inner());
+        let cache = cache.get_or_insert_with(HashMap::new);
+        for entry in fs::read_dir(&root).into_iter().flatten().flatten() {
+            let dir = entry.path();
+            if !dir.is_dir() {
+                continue;
+            }
+            let cwd = cache.entry(dir.clone()).or_insert_with(|| project_cwd(&dir)).clone();
+            if cwd.is_none() {
+                // Read again later: a new folder may have no conversation yet.
+                cache.remove(&dir);
+            }
+            if let (Some(cwd), Some(name)) = (cwd, dir.file_name()) {
+                out.entry(folder_name(&cwd)).or_insert_with(|| name.to_string_lossy().into_owned());
+            }
+        }
+    }
+    for (key, dir) in shared {
+        out.entry(key.clone()).or_insert_with(|| dir.clone());
+    }
+    out
+}
+
+/// Every conversation file's size, by project match key.
+fn sizes(dirs: &HashMap<String, String>) -> HashMap<String, HashMap<String, u64>> {
+    let mut out = HashMap::new();
+    let Some(root) = projects_root() else { return out };
+    for (key, dir) in dirs {
+        let mut files = Vec::new();
+        walk(&root.join(dir), &root.join(dir), &mut files);
+        out.insert(key.clone(), files.into_iter().map(|(rel, size, _)| (rel, size)).collect());
+    }
+    out
 }
 
 /// Folders that are rebuilt on each computer (packages, build output,
@@ -517,6 +641,7 @@ fn heard(app: &AppHandle, data: &[u8], from: SocketAddr) {
             port: v.get("port").and_then(Value::as_u64).unwrap_or(0) as u16,
             paired,
             seen: 0,
+            reaches: false,
             last: Some(Instant::now()),
         },
     );
@@ -544,6 +669,7 @@ pub fn netsync_peers(state: State<'_, NetSync>) -> Vec<Peer> {
         .cloned()
         .map(|mut p| {
             p.seen = p.last.map(|l| l.elapsed().as_secs()).unwrap_or(0);
+            p.reaches = inner.reached.get(&p.addr).map(|t| t.elapsed() < Duration::from_secs(30)).unwrap_or(false);
             p
         })
         .collect();
@@ -801,4 +927,125 @@ pub async fn netsync_get_project(
         }
     }
     Ok(report)
+}
+
+/// A live sync round with every paired computer, both ways: conversation
+/// files that grew over there are pulled, files that grew here are pushed.
+/// Pushing means a computer whose firewall blocks incoming connections
+/// still gets everything.
+#[tauri::command]
+pub async fn netsync_sync(state: State<'_, NetSync>, folders: Option<Vec<String>>) -> Result<SyncReport, String> {
+    let (peers, code, dirs) = {
+        let mut inner = state.0.lock().map_err(|_| "busy")?;
+        if inner.running.is_none() {
+            return Err("Network sync is off.".into());
+        }
+        let mut shared = HashMap::new();
+        for path in folders.unwrap_or_default() {
+            let encoded: String = path.trim_end_matches(['\\', '/']).chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect();
+            shared.insert(folder_name(&path), encoded);
+        }
+        inner.shared = shared.clone();
+        (inner.peers.values().filter(|p| p.paired).cloned().collect::<Vec<_>>(), code_hash(&inner.code), local_dirs(&shared))
+    };
+    let Some(root) = projects_root() else { return Err("No Claude folder".into()) };
+    let mine = sizes(&dirs);
+    let client = reqwest::Client::builder().timeout(Duration::from_secs(30)).build().map_err(|e| e.to_string())?;
+    let mut report = SyncReport::default();
+    for peer in peers {
+        report.computers += 1;
+        let theirs: HashMap<String, HashMap<String, u64>> = match get(&client, &peer, &code, "/sizes").await {
+            Ok(res) => res.json().await.unwrap_or_default(),
+            Err(e) => {
+                report.errors.push(e);
+                continue;
+            }
+        };
+        for (key, remote_files) in &theirs {
+            let Some(dir) = dirs.get(key) else { continue };
+            let local_files = mine.get(key).cloned().unwrap_or_default();
+            // Pull: grown over there.
+            for (rel, size) in remote_files {
+                if !rel.split('/').all(safe) {
+                    continue;
+                }
+                let have = local_files.get(rel).copied().unwrap_or(0);
+                if *size <= have {
+                    continue;
+                }
+                let target = root.join(dir).join(rel);
+                // The remote's own folder name for this project is not known here: ask by key.
+                let path = format!("/pull?folder={}&path={}&from={have}", enc(key), enc(rel));
+                match get(&client, &peer, &code, &path).await {
+                    Ok(res) => {
+                        if let Ok(bytes) = res.bytes().await {
+                            if !bytes.is_empty() && fs::metadata(&target).map(|m| m.len()).unwrap_or(0) == have {
+                                if let Some(parent) = target.parent() {
+                                    let _ = fs::create_dir_all(parent);
+                                }
+                                if OpenOptions::new().create(true).append(true).open(&target).and_then(|mut f| f.write_all(&bytes)).is_ok() {
+                                    report.files += 1;
+                                    report.bytes += bytes.len() as u64;
+                                }
+                            }
+                        }
+                    }
+                    Err(e) => report.errors.push(e),
+                }
+            }
+            // Push: grown here.
+            for (rel, size) in &local_files {
+                let have = remote_files.get(rel).copied().unwrap_or(0);
+                if *size <= have {
+                    continue;
+                }
+                let file = root.join(dir).join(rel);
+                let Ok(mut f) = File::open(&file) else { continue };
+                if f.seek(SeekFrom::Start(have)).is_err() {
+                    continue;
+                }
+                let mut bytes = Vec::new();
+                if f.take((size - have).min(64 * 1024 * 1024)).read_to_end(&mut bytes).is_err() {
+                    continue;
+                }
+                // Whole lines only.
+                match bytes.iter().rposition(|&b| b == b'\n') {
+                    Some(end) => bytes.truncate(end + 1),
+                    None => continue,
+                }
+                let url = format!("http://{}:{}/append?folder={}&path={}&from={have}", peer.addr, peer.port, enc(key), enc(rel));
+                match client.post(url).header("X-Sync-Code", &code).body(bytes.clone()).send().await {
+                    Ok(res) if res.status().is_success() => {
+                        report.files += 1;
+                        report.bytes += bytes.len() as u64;
+                    }
+                    Ok(res) => report.errors.push(format!("{} answered {}", peer.name, res.status())),
+                    Err(e) => report.errors.push(format!("{} could not be reached: {e}", peer.name)),
+                }
+            }
+        }
+    }
+    Ok(report)
+}
+
+/// Windows: let other computers reach this one's sync server through the
+/// firewall (asks for administrator permission).
+#[tauri::command]
+pub fn netsync_allow_firewall() -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+        let args = format!(
+            "advfirewall firewall add rule name=\"Claude Terminal\" dir=in action=allow program=\"{}\" enable=yes profile=any",
+            exe.display()
+        );
+        let ps = format!("Start-Process netsh -Verb RunAs -WindowStyle Hidden -ArgumentList '{}'", args.replace('\'', "''"));
+        std::process::Command::new("powershell.exe")
+            .args(["-NoProfile", "-Command", &ps])
+            .spawn()
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+    }
+    #[cfg(not(windows))]
+    Ok(())
 }

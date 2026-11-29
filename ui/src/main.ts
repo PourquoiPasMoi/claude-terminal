@@ -362,6 +362,8 @@ async function main(): Promise<void> {
     synced: () => {
       sidebar.reload();
       sidebar.render();
+      // A conversation open for reading follows what the other computer adds.
+      void viewer.refreshChat();
     },
     startWith: (cwd, prompt) => {
       viewer.close();

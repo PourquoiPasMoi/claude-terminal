@@ -223,6 +223,12 @@ export function createBackend(): Backend {
     netsyncPull(folders) {
       return invoke<SyncReport>("netsync_pull", { folders });
     },
+    netsyncSync(folders) {
+      return invoke<SyncReport>("netsync_sync", { folders });
+    },
+    netsyncAllowFirewall() {
+      return invoke<void>("netsync_allow_firewall");
+    },
     netsyncTree(id, project, git) {
       return invoke<{ files: number; bytes: number }>("netsync_tree", { id, project, git });
     },
