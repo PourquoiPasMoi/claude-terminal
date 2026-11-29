@@ -376,6 +376,49 @@ export function createBackend(): Backend {
     hideToTray() {},
     quit() {},
     onCloseRequested() {},
+    async hostname() {
+      return "Demo PC";
+    },
+    async netsyncStart() {
+      return 47900;
+    },
+    async netsyncStop() {},
+    async netsyncPeers() {
+      return [
+        { id: "mac", name: "MacBook Air", os: "macOS", version: "0.22.0", addr: "192.168.1.20", port: 51000, paired: true, seen: 1 },
+        { id: "pc2", name: "Office PC", os: "Windows", version: "0.21.6", addr: "192.168.1.31", port: 52000, paired: false, seen: 2 },
+      ];
+    },
+    async netsyncPull() {
+      return { computers: 1, files: 2, bytes: 48_000, errors: [] };
+    },
+    async netsyncRemoteIndex() {
+      const now = Date.now();
+      return {
+        name: "MacBook Air",
+        os: "macOS",
+        projects: [
+          {
+            dir: "-Users-me-claude-terminal",
+            cwd: "/Users/me/claude-terminal",
+            folder: "claude-terminal",
+            sessions: [
+              { id: "m1", path: "m1", title: "Fix the full screen button", modified: now - 60_000, prompts: 6, source: "cli" as const },
+              { id: "m2", path: "m2", title: "Mac tray icon", modified: now - 5 * 3_600_000, prompts: 3, source: "cli" as const },
+            ],
+          },
+        ],
+      };
+    },
+    async netsyncFetch() {
+      return "demo-1";
+    },
+    async storageInfo() {
+      return { link: "~/.claude/projects", target: "~/.claude/projects", moved: false, available: true, bytes: 48_000_000 };
+    },
+    async storageMove(folder) {
+      return `${folder}/claude-projects`;
+    },
     async appVersion() {
       return "demo";
     },

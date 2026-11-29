@@ -5,10 +5,12 @@ mod commands;
 mod files;
 mod git;
 mod hooks;
+mod netsync;
 mod live;
 mod notify;
 mod pty;
 mod sessions;
+mod storage;
 mod tray;
 mod updater;
 mod usage;
@@ -52,6 +54,7 @@ pub fn run() {
         .manage(usage::UsageCache::default())
         .manage(sessions::SessionCache::default())
         .manage(sessions::SearchCache::default())
+        .manage(netsync::NetSync::default())
         .manage(updater::Pending::default())
         .setup(|app| {
             let server = hooks::start(app.handle().clone())?;
@@ -128,6 +131,15 @@ pub fn run() {
             tray::autostart_set,
             tray::hide_to_tray,
             tray::quit_app,
+            netsync::netsync_hostname,
+            netsync::netsync_start,
+            netsync::netsync_stop,
+            netsync::netsync_peers,
+            netsync::netsync_pull,
+            netsync::netsync_remote_index,
+            netsync::netsync_fetch,
+            storage::storage_info,
+            storage::storage_move,
         ])
         .build(tauri::generate_context!())
         .expect("error while building Claude Terminal")

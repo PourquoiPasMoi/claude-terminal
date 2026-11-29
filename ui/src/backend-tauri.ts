@@ -13,7 +13,11 @@ import type {
   GitStatus,
   HistoryRow,
   HookEvent,
+  Peer,
   PlanUsage,
+  RemoteIndex,
+  StorageInfo,
+  SyncReport,
   ProjectStat,
   SearchHit,
   SessionInfo,
@@ -202,6 +206,34 @@ export function createBackend(): Backend {
     },
     onCloseRequested(listener) {
       listen("close-requested", () => listener()).catch(report("listen close"));
+    },
+
+    hostname() {
+      return invoke<string>("netsync_hostname");
+    },
+    netsyncStart(name, code) {
+      return invoke<number>("netsync_start", { name, code });
+    },
+    netsyncStop() {
+      return invoke<void>("netsync_stop");
+    },
+    netsyncPeers() {
+      return invoke<Peer[]>("netsync_peers");
+    },
+    netsyncPull() {
+      return invoke<SyncReport>("netsync_pull");
+    },
+    netsyncRemoteIndex(id) {
+      return invoke<RemoteIndex>("netsync_remote_index", { id });
+    },
+    netsyncFetch(id, dir, session) {
+      return invoke<string>("netsync_fetch", { id, dir, session });
+    },
+    storageInfo() {
+      return invoke<StorageInfo>("storage_info");
+    },
+    storageMove(folder) {
+      return invoke<string>("storage_move", { folder });
     },
 
     appVersion() {

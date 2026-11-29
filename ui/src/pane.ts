@@ -721,7 +721,7 @@ Thinking effort: ${effort}
   }
 
   private async chooseFolder(): Promise<void> {
-    const picked = await this.host.backend.pickFolder(this.cwd);
+    const picked = await this.host.backend.pickFolder(localStorage.getItem("projectsRoot") || this.cwd);
     if (!picked || picked === this.cwd) return;
     this.cwd = picked;
     this.resumed = null;

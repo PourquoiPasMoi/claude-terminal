@@ -229,6 +229,42 @@ export interface VisionChunk {
   offset: number;
 }
 
+/** Another Claude Terminal found on the local network. */
+export interface Peer {
+  id: string;
+  name: string;
+  os: string;
+  version: string;
+  addr: string;
+  port: number;
+  /** Same sync code: it syncs with this computer. */
+  paired: boolean;
+  /** Seconds since it was last heard from. */
+  seen: number;
+}
+
+/** What another computer has, project by project. */
+export interface RemoteIndex {
+  name: string;
+  os: string;
+  projects: { dir: string; cwd: string; folder: string; sessions: SessionInfo[] }[];
+}
+
+export interface SyncReport {
+  computers: number;
+  files: number;
+  bytes: number;
+  errors: string[];
+}
+
+export interface StorageInfo {
+  link: string;
+  target: string;
+  moved: boolean;
+  available: boolean;
+  bytes: number;
+}
+
 export interface UpdateInfo {
   version: string;
   current: string;
@@ -313,6 +349,21 @@ export interface Backend {
   /** Flash the taskbar button and, with `toast`, show a Windows notification. */
   attention(title: string, body: string, toast: boolean, sound: boolean): Promise<void>;
   appVersion(): Promise<string>;
+  /** This computer's name. */
+  hostname(): Promise<string>;
+  /** Turn network sync on (or update its name and code); returns the server port. */
+  netsyncStart(name: string, code: string): Promise<number>;
+  netsyncStop(): Promise<void>;
+  netsyncPeers(): Promise<Peer[]>;
+  /** One sync round with every paired computer. */
+  netsyncPull(): Promise<SyncReport>;
+  netsyncRemoteIndex(id: string): Promise<RemoteIndex>;
+  /** Copy a conversation from another computer into a temp file; returns its path. */
+  netsyncFetch(id: string, dir: string, session: string): Promise<string>;
+  /** Where conversations are stored. */
+  storageInfo(): Promise<StorageInfo>;
+  /** Move the conversations into `folder` ("" = back to the default place). */
+  storageMove(folder: string): Promise<string>;
   /** Tray icon: its hover text and the "Mute sounds" tick. */
   trayState(tooltip: string, muted: boolean): void;
   /** Items picked in the tray menu ("new", "dashboard", "settings", "mute"...). */

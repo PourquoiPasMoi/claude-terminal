@@ -112,6 +112,7 @@
               <button type="button" class="set-tab" data-tab="look">APPEARANCE</button>
               <button type="button" class="set-tab" data-tab="sound">SOUND</button>
               <button type="button" class="set-tab" data-tab="notify">NOTIFICATIONS</button>
+              <button type="button" class="set-tab" data-tab="network">NETWORK</button>
               <button type="button" class="set-tab" data-tab="commands">COMMANDS</button>
               <button type="button" class="set-tab" data-tab="prompts">SAVED PROMPTS</button>
               <button type="button" class="set-tab" data-tab="keys">SHORTCUTS</button>
@@ -149,6 +150,18 @@
                     <div class="set-ctl"><input id="set-close-tray" type="checkbox" class="switch" /></div>
                   </div>
                   <p id="set-autostart-status" class="set-status error" aria-live="polite"></p>
+                </div>
+                <div class="set-block">
+                  <h3>STORAGE</h3>
+                  <div class="set-row wide" data-k="storage conversations sessions folder external drive disk hdd move space location">
+                    <div class="set-text"><b>Where conversations are kept</b><p id="set-store-where">…</p></div>
+                    <div class="set-ctl"><button id="set-store-move" type="button" class="set-btn">MOVE…</button><button id="set-store-back" type="button" class="set-btn" hidden>BACK TO DEFAULT</button></div>
+                  </div>
+                  <p id="set-store-status" class="set-status" aria-live="polite"></p>
+                  <div class="set-row wide" data-k="projects folder default location external drive new project">
+                    <div class="set-text"><b>Projects folder</b><p id="set-projects-where">Where folder pickers open, for new projects and terminals.</p></div>
+                    <div class="set-ctl"><button id="set-projects-pick" type="button" class="set-btn">CHOOSE…</button><button id="set-projects-clear" type="button" class="set-btn" hidden>CLEAR</button></div>
+                  </div>
                 </div>
                 <div class="set-block">
                   <h3>NEW SESSIONS</h3>
@@ -258,6 +271,33 @@
                     <div class="set-text"><b>Sound</b><p>One profile for every sound. Picking one plays a sample.</p></div>
                     <div class="set-ctl"><div id="set-profile" class="chips"></div></div>
                   </div>
+                </div>
+              </section>
+
+              <!-- NETWORK -->
+              <section class="set-pane" data-tab="network">
+                <h2>NETWORK SYNC</h2>
+                <div class="set-block">
+                  <p class="set-hint first">Claude Terminal on your other computers (Windows or Mac, on the same network) finds this one and keeps the conversations of the projects you have on both in step, every few seconds. Their sessions, live ones first, show in a NETWORK section of the sessions panel. Every computer needs sync turned on and the same sync code.</p>
+                  <div class="set-row" data-k="network sync lan local wifi computers share sessions live">
+                    <div class="set-text"><b>Sync over the local network</b><p>Only computers with the same sync code can see each other's conversations.</p></div>
+                    <div class="set-ctl"><input id="set-net" type="checkbox" class="switch" /></div>
+                  </div>
+                  <div class="set-row" data-k="computer name network">
+                    <div class="set-text"><b>This computer's name</b><p>How the other computers list this one.</p></div>
+                    <div class="set-ctl"><input id="set-net-name" type="text" class="set-input" spellcheck="false" /></div>
+                  </div>
+                  <div class="set-row" data-k="sync code pairing password network">
+                    <div class="set-text"><b>Sync code</b><p>Type the same code on every computer. Keep it to yourself: anyone on your network with it can read your conversations.</p></div>
+                    <div class="set-ctl"><input id="set-net-code" type="text" class="set-input code" spellcheck="false" /><button id="set-net-copy" type="button" class="set-btn">COPY</button><button id="set-net-new" type="button" class="set-btn">NEW</button></div>
+                  </div>
+                  <p id="set-net-status" class="set-hint"></p>
+                </div>
+                <div class="set-block">
+                  <h3>COMPUTERS ON THIS NETWORK</h3>
+                  <div id="set-net-peers"></div>
+                  <div class="set-actions"><button id="set-net-sync" type="button">SYNC NOW</button></div>
+                  <p id="set-net-report" class="set-hint"></p>
                 </div>
               </section>
 

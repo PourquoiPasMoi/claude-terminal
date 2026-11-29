@@ -1,0 +1,590 @@
+//! Network sync: Claude Terminal copies on the same local network find each
+//! other and keep their conversations in step.
+//!
+//! - Each copy with sync turned on announces itself over UDP broadcast every
+//!   few seconds (name, system, the port of its sync server, and a hash of
+//!   its sync code) and listens for the others.
+//! - Its small HTTP server answers only requests that carry the same sync
+//!   code: the list of projects and conversation files, and the bytes of a
+//!   file from an offset.
+//! - A sync round pulls, for every project both computers have (matched by
+//!   the project folder's name, since paths differ between machines), the
+//!   conversation files that are new or have grown on the other side.
+//!   Conversation files only ever grow, so the missing tail is appended.
+
+use std::collections::hash_map::DefaultHasher;
+use std::collections::HashMap;
+use std::fs::{self, File, OpenOptions};
+use std::hash::{Hash, Hasher};
+use std::io::{self, Read, Seek, SeekFrom, Write};
+use std::net::{SocketAddr, TcpListener, TcpStream, UdpSocket};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::thread;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+use serde::Serialize;
+use serde_json::{json, Value};
+use tauri::{AppHandle, Manager, State};
+
+use crate::sessions::{scan_session_info, SessionCache};
+use crate::usage::{claude_dir, raw_field};
+
+const BEACON_PORT: u16 = 47830;
+const BEACON_EVERY: Duration = Duration::from_secs(3);
+/// A computer not heard from for this long is dropped from the list.
+const PEER_TIMEOUT: Duration = Duration::from_secs(15);
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Peer {
+    id: String,
+    name: String,
+    os: String,
+    version: String,
+    addr: String,
+    port: u16,
+    /// Same sync code as this computer: it can sync.
+    paired: bool,
+    /// Seconds since it was last heard from.
+    seen: u64,
+    #[serde(skip)]
+    last: Option<Instant>,
+}
+
+struct Inner {
+    running: Option<Arc<AtomicBool>>,
+    id: String,
+    name: String,
+    code: String,
+    port: u16,
+    peers: HashMap<String, Peer>,
+}
+
+pub struct NetSync(Mutex<Inner>);
+
+impl Default for NetSync {
+    fn default() -> Self {
+        let id = format!("{:016x}", {
+            let mut h = DefaultHasher::new();
+            SystemTime::now().hash(&mut h);
+            std::process::id().hash(&mut h);
+            h.finish()
+        });
+        NetSync(Mutex::new(Inner { running: None, id, name: String::new(), code: String::new(), port: 0, peers: HashMap::new() }))
+    }
+}
+
+fn code_hash(code: &str) -> String {
+    let mut h = DefaultHasher::new();
+    ("claude-terminal-sync", code.trim()).hash(&mut h);
+    format!("{:016x}", h.finish())
+}
+
+fn os_name() -> &'static str {
+    if cfg!(windows) {
+        "Windows"
+    } else if cfg!(target_os = "macos") {
+        "macOS"
+    } else {
+        "Linux"
+    }
+}
+
+/// This computer's name, as a default for the sync name.
+#[tauri::command]
+pub fn netsync_hostname() -> String {
+    std::env::var("COMPUTERNAME")
+        .or_else(|_| std::env::var("HOSTNAME"))
+        .ok()
+        .filter(|s| !s.is_empty())
+        .or_else(|| {
+            std::process::Command::new("hostname")
+                .output()
+                .ok()
+                .map(|o| String::from_utf8_lossy(&o.stdout).trim().trim_end_matches(".local").to_string())
+        })
+        .unwrap_or_else(|| "This computer".to_string())
+}
+
+// ---- what this computer has ------------------------------------------------------
+
+fn projects_root() -> Option<PathBuf> {
+    claude_dir().map(|d| d.join("projects"))
+}
+
+/// The project folder a conversation folder belongs to (its "cwd").
+fn project_cwd(dir: &Path) -> Option<String> {
+    let mut files: Vec<PathBuf> = fs::read_dir(dir)
+        .ok()?
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.extension().map(|e| e == "jsonl").unwrap_or(false))
+        .collect();
+    files.sort();
+    for file in files.iter().take(5) {
+        let mut head = vec![0u8; 64 * 1024];
+        let n = File::open(file).and_then(|mut f| f.read(&mut head)).unwrap_or(0);
+        let text = String::from_utf8_lossy(&head[..n]);
+        for line in text.lines() {
+            if let Some(cwd) = raw_field(line, "cwd") {
+                return Some(cwd.replace("\\\\", "\\"));
+            }
+        }
+    }
+    None
+}
+
+fn folder_name(cwd: &str) -> String {
+    cwd.trim_end_matches(['\\', '/']).rsplit(['\\', '/']).next().unwrap_or(cwd).to_lowercase()
+}
+
+fn walk(dir: &Path, base: &Path, out: &mut Vec<(String, u64, u64)>) {
+    let Ok(entries) = fs::read_dir(dir) else { return };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let Ok(meta) = entry.metadata() else { continue };
+        if meta.is_dir() {
+            if path.file_name().map(|n| n != "memory").unwrap_or(false) {
+                walk(&path, base, out);
+            }
+        } else if path.extension().map(|e| e == "jsonl").unwrap_or(false) {
+            let rel = path.strip_prefix(base).unwrap_or(&path).to_string_lossy().replace('\\', "/");
+            let modified = meta
+                .modified()
+                .ok()
+                .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+                .map(|d| d.as_millis() as u64)
+                .unwrap_or(0);
+            out.push((rel, meta.len(), modified));
+        }
+    }
+}
+
+/// Every project with its conversation files (and, for the main files, titles).
+fn local_index(app: &AppHandle, name: &str) -> Value {
+    let mut projects = Vec::new();
+    if let Some(root) = projects_root() {
+        let cache = app.state::<SessionCache>();
+        for entry in fs::read_dir(&root).into_iter().flatten().flatten() {
+            let dir = entry.path();
+            if !dir.is_dir() {
+                continue;
+            }
+            let Some(cwd) = project_cwd(&dir) else { continue };
+            let mut files = Vec::new();
+            walk(&dir, &dir, &mut files);
+            if files.is_empty() {
+                continue;
+            }
+            let sessions: Vec<Value> = files
+                .iter()
+                .filter(|(rel, ..)| !rel.contains('/'))
+                .filter_map(|(rel, ..)| scan_session_info(&cache, &dir.join(rel)))
+                .map(|s| serde_json::to_value(s).unwrap_or(Value::Null))
+                .collect();
+            projects.push(json!({
+                "dir": dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
+                "cwd": cwd,
+                "folder": folder_name(&cwd),
+                "files": files.iter().map(|(p, s, m)| json!({ "path": p, "size": s, "modified": m })).collect::<Vec<_>>(),
+                "sessions": sessions,
+            }));
+        }
+    }
+    json!({ "name": name, "os": os_name(), "projects": projects })
+}
+
+fn safe(part: &str) -> bool {
+    !part.is_empty() && !part.contains("..") && !part.starts_with('/') && !part.starts_with('\\') && !part.contains(':')
+}
+
+// ---- the server ---------------------------------------------------------------------
+
+fn respond(stream: &mut TcpStream, status: &str, kind: &str, body: &[u8]) -> io::Result<()> {
+    stream.write_all(
+        format!("HTTP/1.1 {status}\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len())
+            .as_bytes(),
+    )?;
+    stream.write_all(body)?;
+    stream.flush()
+}
+
+fn query(path: &str) -> HashMap<String, String> {
+    let mut out = HashMap::new();
+    if let Some((_, q)) = path.split_once('?') {
+        for pair in q.split('&') {
+            if let Some((k, v)) = pair.split_once('=') {
+                out.insert(k.to_string(), decode(v));
+            }
+        }
+    }
+    out
+}
+
+fn decode(v: &str) -> String {
+    let bytes = v.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'%' if i + 2 < bytes.len() => {
+                if let Ok(b) = u8::from_str_radix(&v[i + 1..i + 3], 16) {
+                    out.push(b);
+                    i += 3;
+                    continue;
+                }
+                out.push(b'%');
+            }
+            b'+' => out.push(b' '),
+            b => out.push(b),
+        }
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+fn serve(mut stream: TcpStream, app: &AppHandle, code: &str, name: &str) -> io::Result<()> {
+    stream.set_read_timeout(Some(Duration::from_secs(10)))?;
+    let mut data = Vec::new();
+    let mut buf = [0u8; 4096];
+    while !data.windows(4).any(|w| w == b"\r\n\r\n") {
+        let n = stream.read(&mut buf)?;
+        if n == 0 || data.len() > 32 * 1024 {
+            return Ok(());
+        }
+        data.extend_from_slice(&buf[..n]);
+    }
+    let head = String::from_utf8_lossy(&data).into_owned();
+    let mut lines = head.split("\r\n");
+    let path = lines.next().unwrap_or("").split_whitespace().nth(1).unwrap_or("").to_string();
+    let given = lines
+        .filter_map(|l| l.split_once(':'))
+        .find(|(k, _)| k.trim().eq_ignore_ascii_case("x-sync-code"))
+        .map(|(_, v)| v.trim().to_string())
+        .unwrap_or_default();
+    if given.is_empty() || given != code_hash(code) {
+        return respond(&mut stream, "403 Forbidden", "text/plain", b"wrong sync code");
+    }
+    if path.starts_with("/index") {
+        let body = serde_json::to_vec(&local_index(app, name)).unwrap_or_default();
+        return respond(&mut stream, "200 OK", "application/json", &body);
+    }
+    if path.starts_with("/file") {
+        let q = query(&path);
+        let (dir, rel) = (q.get("dir").cloned().unwrap_or_default(), q.get("path").cloned().unwrap_or_default());
+        let from: u64 = q.get("from").and_then(|f| f.parse().ok()).unwrap_or(0);
+        if !safe(&dir) || !rel.split('/').all(safe) || !rel.ends_with(".jsonl") {
+            return respond(&mut stream, "400 Bad Request", "text/plain", b"bad path");
+        }
+        let Some(root) = projects_root() else {
+            return respond(&mut stream, "404 Not Found", "text/plain", b"");
+        };
+        let file = root.join(&dir).join(&rel);
+        let Ok(mut f) = File::open(&file) else {
+            return respond(&mut stream, "404 Not Found", "text/plain", b"");
+        };
+        let len = f.metadata().map(|m| m.len()).unwrap_or(0);
+        let mut bytes = Vec::new();
+        if from < len {
+            f.seek(SeekFrom::Start(from))?;
+            f.take((len - from).min(64 * 1024 * 1024)).read_to_end(&mut bytes)?;
+            // Only whole lines: a line still being written comes next time.
+            if let Some(end) = bytes.iter().rposition(|&b| b == b'\n') {
+                bytes.truncate(end + 1);
+            } else {
+                bytes.clear();
+            }
+        }
+        return respond(&mut stream, "200 OK", "application/octet-stream", &bytes);
+    }
+    respond(&mut stream, "404 Not Found", "text/plain", b"")
+}
+
+/// Turn network sync on (or update its name and code). Returns the server port.
+#[tauri::command]
+pub fn netsync_start(app: AppHandle, state: State<'_, NetSync>, name: String, code: String) -> Result<u16, String> {
+    let mut inner = state.0.lock().map_err(|_| "busy")?;
+    inner.name = name.trim().chars().take(60).collect();
+    inner.code = code.trim().to_string();
+    if inner.code.len() < 6 {
+        return Err("The sync code must be at least 6 characters.".into());
+    }
+    if inner.running.is_some() {
+        return Ok(inner.port);
+    }
+    let listener = TcpListener::bind("0.0.0.0:0").map_err(|e| format!("Cannot open the sync server: {e}"))?;
+    let port = listener.local_addr().map_err(|e| e.to_string())?.port();
+    let beacon = UdpSocket::bind(("0.0.0.0", BEACON_PORT)).or_else(|_| UdpSocket::bind("0.0.0.0:0")).map_err(|e| e.to_string())?;
+    beacon.set_broadcast(true).map_err(|e| e.to_string())?;
+    beacon.set_read_timeout(Some(Duration::from_millis(500))).ok();
+    let running = Arc::new(AtomicBool::new(true));
+    inner.running = Some(running.clone());
+    inner.port = port;
+
+    // Server: answers the other computers.
+    {
+        let running = running.clone();
+        let app = app.clone();
+        listener.set_nonblocking(true).ok();
+        thread::spawn(move || {
+            while running.load(Ordering::Relaxed) {
+                match listener.accept() {
+                    Ok((stream, _)) => {
+                        stream.set_nonblocking(false).ok();
+                        let app = app.clone();
+                        let (code, name) = {
+                            let state = app.state::<NetSync>();
+                            let inner = state.0.lock();
+                            match inner {
+                                Ok(i) => (i.code.clone(), i.name.clone()),
+                                Err(_) => continue,
+                            }
+                        };
+                        thread::spawn(move || {
+                            let _ = serve(stream, &app, &code, &name);
+                        });
+                    }
+                    Err(_) => thread::sleep(Duration::from_millis(150)),
+                }
+            }
+        });
+    }
+
+    // Beacon: announce this computer and listen for the others.
+    {
+        let running = running.clone();
+        let app = app.clone();
+        thread::spawn(move || {
+            let mut last_sent = Instant::now() - BEACON_EVERY;
+            let mut buf = [0u8; 2048];
+            while running.load(Ordering::Relaxed) {
+                if last_sent.elapsed() >= BEACON_EVERY {
+                    last_sent = Instant::now();
+                    let state = app.state::<NetSync>();
+                    let msg = match state.0.lock() {
+                        Ok(i) => json!({
+                            "app": "claude-terminal",
+                            "id": i.id, "name": i.name, "os": os_name(),
+                            "version": app.package_info().version.to_string(),
+                            "port": i.port, "code": code_hash(&i.code),
+                        })
+                        .to_string(),
+                        Err(_) => continue,
+                    };
+                    let _ = beacon.send_to(msg.as_bytes(), ("255.255.255.255", BEACON_PORT));
+                }
+                if let Ok((n, from)) = beacon.recv_from(&mut buf) {
+                    heard(&app, &buf[..n], from);
+                }
+            }
+        });
+    }
+    Ok(port)
+}
+
+fn heard(app: &AppHandle, data: &[u8], from: SocketAddr) {
+    let Ok(v) = serde_json::from_slice::<Value>(data) else { return };
+    if v.get("app").and_then(Value::as_str) != Some("claude-terminal") {
+        return;
+    }
+    let s = |k: &str| v.get(k).and_then(Value::as_str).unwrap_or("").to_string();
+    let state = app.state::<NetSync>();
+    let Ok(mut inner) = state.0.lock() else { return };
+    let id = s("id");
+    if id.is_empty() || id == inner.id {
+        return;
+    }
+    let paired = s("code") == code_hash(&inner.code);
+    inner.peers.insert(
+        id.clone(),
+        Peer {
+            id,
+            name: s("name"),
+            os: s("os"),
+            version: s("version"),
+            addr: from.ip().to_string(),
+            port: v.get("port").and_then(Value::as_u64).unwrap_or(0) as u16,
+            paired,
+            seen: 0,
+            last: Some(Instant::now()),
+        },
+    );
+}
+
+#[tauri::command]
+pub fn netsync_stop(state: State<'_, NetSync>) {
+    if let Ok(mut inner) = state.0.lock() {
+        if let Some(running) = inner.running.take() {
+            running.store(false, Ordering::Relaxed);
+        }
+        inner.peers.clear();
+        inner.port = 0;
+    }
+}
+
+/// The computers heard from recently.
+#[tauri::command]
+pub fn netsync_peers(state: State<'_, NetSync>) -> Vec<Peer> {
+    let Ok(mut inner) = state.0.lock() else { return Vec::new() };
+    inner.peers.retain(|_, p| p.last.map(|l| l.elapsed() < PEER_TIMEOUT).unwrap_or(false));
+    let mut peers: Vec<Peer> = inner
+        .peers
+        .values()
+        .cloned()
+        .map(|mut p| {
+            p.seen = p.last.map(|l| l.elapsed().as_secs()).unwrap_or(0);
+            p
+        })
+        .collect();
+    peers.sort_by(|a, b| a.name.cmp(&b.name));
+    peers
+}
+
+// ---- pulling from the others ----------------------------------------------------------
+
+fn peer_and_code(state: &State<'_, NetSync>, id: &str) -> Result<(Peer, String), String> {
+    let inner = state.0.lock().map_err(|_| "busy")?;
+    let peer = inner.peers.get(id).cloned().ok_or("That computer is not on the network any more.")?;
+    if !peer.paired {
+        return Err(format!("{} uses a different sync code.", peer.name));
+    }
+    Ok((peer, code_hash(&inner.code)))
+}
+
+async fn get(client: &reqwest::Client, peer: &Peer, code: &str, path: &str) -> Result<reqwest::Response, String> {
+    let res = client
+        .get(format!("http://{}:{}{}", peer.addr, peer.port, path))
+        .header("X-Sync-Code", code)
+        .timeout(Duration::from_secs(60))
+        .send()
+        .await
+        .map_err(|e| format!("{} did not answer: {e}", peer.name))?;
+    if !res.status().is_success() {
+        return Err(format!("{} answered {}", peer.name, res.status()));
+    }
+    Ok(res)
+}
+
+fn enc(v: &str) -> String {
+    v.bytes()
+        .map(|b| if b.is_ascii_alphanumeric() || b"-_.~/".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") })
+        .collect()
+}
+
+/// What another computer has: its projects and conversations.
+#[tauri::command]
+pub async fn netsync_remote_index(state: State<'_, NetSync>, id: String) -> Result<Value, String> {
+    let (peer, code) = peer_and_code(&state, &id)?;
+    let client = reqwest::Client::new();
+    get(&client, &peer, &code, "/index").await?.json::<Value>().await.map_err(|e| e.to_string())
+}
+
+#[derive(Serialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct SyncReport {
+    computers: usize,
+    files: usize,
+    bytes: u64,
+    errors: Vec<String>,
+}
+
+/// One sync round: pull new and grown conversations, for the projects this
+/// computer also has, from every paired computer.
+#[tauri::command]
+pub async fn netsync_pull(app: AppHandle, state: State<'_, NetSync>) -> Result<SyncReport, String> {
+    let (peers, code, name) = {
+        let inner = state.0.lock().map_err(|_| "busy")?;
+        if inner.running.is_none() {
+            return Err("Network sync is off.".into());
+        }
+        (inner.peers.values().filter(|p| p.paired).cloned().collect::<Vec<_>>(), code_hash(&inner.code), inner.name.clone())
+    };
+    let Some(root) = projects_root() else { return Err("No Claude folder".into()) };
+    // Local projects by folder name.
+    let mine = local_index(&app, &name);
+    let mut local: HashMap<String, String> = HashMap::new();
+    for p in mine["projects"].as_array().into_iter().flatten() {
+        if let (Some(folder), Some(dir)) = (p["folder"].as_str(), p["dir"].as_str()) {
+            local.entry(folder.to_string()).or_insert_with(|| dir.to_string());
+        }
+    }
+    let client = reqwest::Client::new();
+    let mut report = SyncReport::default();
+    for peer in peers {
+        report.computers += 1;
+        let index = match get(&client, &peer, &code, "/index").await {
+            Ok(res) => match res.json::<Value>().await {
+                Ok(v) => v,
+                Err(e) => {
+                    report.errors.push(e.to_string());
+                    continue;
+                }
+            },
+            Err(e) => {
+                report.errors.push(e);
+                continue;
+            }
+        };
+        for project in index["projects"].as_array().into_iter().flatten() {
+            let (Some(folder), Some(remote_dir)) = (project["folder"].as_str(), project["dir"].as_str()) else { continue };
+            let Some(local_dir) = local.get(folder) else { continue };
+            for file in project["files"].as_array().into_iter().flatten() {
+                let (Some(rel), Some(size)) = (file["path"].as_str(), file["size"].as_u64()) else { continue };
+                if !rel.split('/').all(safe) {
+                    continue;
+                }
+                let target = root.join(local_dir).join(rel);
+                let have = fs::metadata(&target).map(|m| m.len()).unwrap_or(0);
+                if size <= have {
+                    continue;
+                }
+                let path = format!("/file?dir={}&path={}&from={have}", enc(remote_dir), enc(rel));
+                match get(&client, &peer, &code, &path).await {
+                    Ok(res) => match res.bytes().await {
+                        Ok(bytes) if !bytes.is_empty() => {
+                            if let Some(dir) = target.parent() {
+                                let _ = fs::create_dir_all(dir);
+                            }
+                            let written = OpenOptions::new()
+                                .create(true)
+                                .append(true)
+                                .open(&target)
+                                .and_then(|mut f| f.write_all(&bytes));
+                            match written {
+                                Ok(()) => {
+                                    report.files += 1;
+                                    report.bytes += bytes.len() as u64;
+                                }
+                                Err(e) => report.errors.push(format!("{rel}: {e}")),
+                            }
+                        }
+                        Ok(_) => {}
+                        Err(e) => report.errors.push(e.to_string()),
+                    },
+                    Err(e) => report.errors.push(e),
+                }
+            }
+        }
+    }
+    Ok(report)
+}
+
+/// Copy one conversation from another computer to a temporary file, to
+/// read it here (for live sessions in projects this computer doesn't have).
+#[tauri::command]
+pub async fn netsync_fetch(state: State<'_, NetSync>, id: String, dir: String, session: String) -> Result<String, String> {
+    if !safe(&dir) || !safe(&session) {
+        return Err("bad path".into());
+    }
+    let (peer, code) = peer_and_code(&state, &id)?;
+    let client = reqwest::Client::new();
+    let path = format!("/file?dir={}&path={}.jsonl&from=0", enc(&dir), enc(&session));
+    let bytes = get(&client, &peer, &code, &path).await?.bytes().await.map_err(|e| e.to_string())?;
+    let out = std::env::temp_dir().join("claude-terminal").join("network");
+    fs::create_dir_all(&out).map_err(|e| e.to_string())?;
+    let file = out.join(format!("{session}.jsonl"));
+    fs::write(&file, &bytes).map_err(|e| e.to_string())?;
+    Ok(file.to_string_lossy().into_owned())
+}

@@ -9,6 +9,7 @@ import { Hud } from "./hud";
 import { Layouts } from "./layouts";
 import { inUse, launchLatest, power } from "./launch";
 import { showMenu } from "./menu";
+import { Network } from "./network";
 import { Notifier } from "./notify";
 import { Palette } from "./palette";
 import type { Pane } from "./pane";
@@ -344,6 +345,22 @@ async function main(): Promise<void> {
     busy: () => workspace.panes.some((p) => p.model.working),
   });
   el("side").append(layouts.el);
+
+  // Network sync: the other computers' sessions, and live sync of shared projects.
+  const network = new Network({
+    backend,
+    folders: () => sidebar.folders,
+    preview: (session, cwd) => {
+      // A project this computer has too: its conversations are synced, so RESUME works here.
+      const local = sidebar.folders.some((f) => f.replace(/\\/g, "/").toLowerCase() === cwd.replace(/\\/g, "/").toLowerCase());
+      void viewer.openConversation(session, cwd, () => {
+        if (local) workspace.openSession(cwd, session.id);
+      });
+    },
+    synced: () => sidebar.reload(),
+  });
+  el("side").insertBefore(network.el, layouts.el);
+  settings.attachNetwork(network);
 
   // How strong the falling-glyph background is (Settings > Appearance).
   const rainCanvas = el<HTMLCanvasElement>("rain");

@@ -83,7 +83,7 @@ fn iso_ms(s: &str) -> Option<i64> {
 }
 
 /// The string value of `"key":"..."` in a JSON line, without parsing it.
-fn raw_field<'a>(line: &'a str, key: &str) -> Option<&'a str> {
+pub(crate) fn raw_field<'a>(line: &'a str, key: &str) -> Option<&'a str> {
     let tag = format!("\"{key}\":\"");
     let start = line.find(&tag)? + tag.len();
     let rest = &line[start..];

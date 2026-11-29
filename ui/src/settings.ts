@@ -4,6 +4,7 @@ import { EFFORTS, launchEffort, launchFocus, launchLatest, launchMode, launchMod
 import { loadSnippets, saveSnippets, type Snippet } from "./palette";
 import { FONT_MAX, FONT_MIN, FONTS, fontFamily, fontSize, notifyDone, notifyNeeds, notifySound, pref, setPref, watchPrefs, zoom } from "./prefs";
 import { clack, PROFILES, sampleReply, soundProfile, ui } from "./sound";
+import { type Network, newCode } from "./network";
 import { mod } from "./platform";
 import { themes } from "./themes";
 
@@ -99,6 +100,7 @@ export class Settings {
     };
     check("set-dash-start", "dashStart", () => pref("dashStart") !== "0");
     check("set-close-tray", "closeToTray", () => pref("closeToTray") !== "0");
+    this.setupStorage();
     check("set-remote", "remoteDefault", () => pref("remoteDefault") === "1");
     check("set-skip-perms", "skipPermissions", () => pref("skipPermissions") === "1");
     el("set-skip-perms").addEventListener("change", () => void this.checkSkipBlock());
@@ -255,6 +257,74 @@ export class Settings {
     }
   }
 
+  // ---- network sync ---------------------------------------------------------
+
+  /** Wire the NETWORK tab to the network sync. */
+  attachNetwork(net: Network): void {
+    const on = el<HTMLInputElement>("set-net");
+    const name = el<HTMLInputElement>("set-net-name");
+    const code = el<HTMLInputElement>("set-net-code");
+    on.checked = pref("netSync") === "1";
+    on.addEventListener("change", () => setPref("netSync", on.checked ? "1" : "0"));
+    void this.backend.hostname().then((h) => {
+      name.placeholder = h;
+      name.value = pref("netName");
+    });
+    name.addEventListener("change", () => setPref("netName", name.value.trim()));
+    code.value = pref("netCode");
+    code.addEventListener("change", () => {
+      const v = code.value.trim().toUpperCase();
+      if (v.length >= 6) setPref("netCode", v);
+      else code.value = pref("netCode");
+    });
+    el("set-net-copy").addEventListener("click", () => void navigator.clipboard.writeText(code.value).catch(() => {}));
+    el("set-net-new").addEventListener("click", () => {
+      code.value = newCode();
+      setPref("netCode", code.value);
+    });
+    el("set-net-sync").addEventListener("click", () => void net.pull());
+    const draw = () => {
+      if (!code.value && pref("netCode")) code.value = pref("netCode");
+      el("set-net-status").textContent = net.isRunning
+        ? "On. This computer is visible to the others on the network."
+        : on.checked
+          ? "Could not start. Another program may be using the network port, or the firewall blocked it."
+          : "Off.";
+      const peers = el("set-net-peers");
+      peers.replaceChildren(
+        ...net.peers.map((p) => {
+          const row = document.createElement("div");
+          row.className = `set-row net-row${p.paired ? "" : " other"}`;
+          const text = document.createElement("div");
+          text.className = "set-text";
+          const b = document.createElement("b");
+          b.textContent = p.name;
+          const sub = document.createElement("p");
+          sub.textContent = `${p.os} · ${p.addr} · Claude Terminal ${p.version}`;
+          text.append(b, sub);
+          const state = document.createElement("span");
+          state.className = "net-state";
+          state.textContent = p.paired ? "SYNCING" : "DIFFERENT CODE";
+          row.append(text, state);
+          return row;
+        }),
+      );
+      if (!net.peers.length) {
+        const p = document.createElement("p");
+        p.className = "set-hint";
+        p.textContent = net.isRunning ? "None found yet. Turn sync on on the other computer too, with the same code." : "Turn sync on to look for them.";
+        peers.append(p);
+      }
+      const last = net.lastReport;
+      el("set-net-report").textContent = last
+        ? `Last sync ${new Date(last.at).toLocaleTimeString()}: ${last.report.files} conversation file(s) updated from ${last.report.computers} computer(s)` +
+          (last.report.errors.length ? `. Problem: ${last.report.errors[0]}` : ".")
+        : "";
+    };
+    net.onChange = draw;
+    draw();
+  }
+
   /** Open Settings at one tab. */
   openTab(tab: string): void {
     this.open();
@@ -367,6 +437,71 @@ export class Settings {
     }
     if (!words.length) for (const t of document.querySelectorAll(".set-tab")) t.classList.remove("has-match");
     el("set-no-match").hidden = !words.length || any;
+  }
+
+  // ---- storage ----------------------------------------------------------------
+
+  private setupStorage(): void {
+    const where = el("set-store-where");
+    const status = el("set-store-status");
+    const back = el<HTMLButtonElement>("set-store-back");
+    const move = el<HTMLButtonElement>("set-store-move");
+    const mb = (n: number) => (n >= 1e9 ? `${(n / 1e9).toFixed(1)} GB` : `${Math.round(n / 1e6)} MB`);
+    const draw = async () => {
+      try {
+        const info = await this.backend.storageInfo();
+        where.textContent = info.moved
+          ? `${info.target}${info.available ? ` (${mb(info.bytes)})` : " (NOT REACHABLE: is the drive plugged in?)"}. Claude Code still finds them through ${info.link}.`
+          : `${info.target} (${mb(info.bytes)}), Claude Code's default place. Move them to another drive to save space here.`;
+        back.hidden = !info.moved;
+      } catch (err) {
+        where.textContent = String(err);
+      }
+    };
+    const run = async (folder: string) => {
+      status.classList.remove("error");
+      status.textContent = "Moving the conversations… this can take a minute.";
+      move.disabled = back.disabled = true;
+      try {
+        const to = await this.backend.storageMove(folder);
+        status.textContent = `Done: conversations are now in ${to}.`;
+      } catch (err) {
+        status.classList.add("error");
+        status.textContent = String(err);
+      } finally {
+        move.disabled = back.disabled = false;
+        void draw();
+      }
+    };
+    move.addEventListener("click", async () => {
+      const folder = await this.backend.pickFolder(pref("projectsRoot") || this.host.cwd());
+      if (folder) void run(folder);
+    });
+    back.addEventListener("click", () => void run(""));
+    void draw();
+
+    // Default projects folder: where folder pickers open.
+    const projWhere = el("set-projects-where");
+    const clear = el<HTMLButtonElement>("set-projects-clear");
+    const drawProjects = () => {
+      const root = pref("projectsRoot");
+      projWhere.textContent = root
+        ? `${root}. Folder pickers (new project, a terminal's folder, moving conversations) open here.`
+        : "Where folder pickers open, for new projects and terminals. Not set: they open at the current project.";
+      clear.hidden = !root;
+    };
+    el("set-projects-pick").addEventListener("click", async () => {
+      const folder = await this.backend.pickFolder(pref("projectsRoot") || this.host.cwd());
+      if (folder) {
+        setPref("projectsRoot", folder);
+        drawProjects();
+      }
+    });
+    clear.addEventListener("click", () => {
+      setPref("projectsRoot", "");
+      drawProjects();
+    });
+    drawProjects();
   }
 
   // ---- appearance --------------------------------------------------------

@@ -540,3 +540,19 @@ mod tests {
         assert_eq!(&s.chars().collect::<String>()[a..b], "world");
     }
 }
+
+/// One conversation file's summary (cached like the session list), for
+/// network sync's index.
+pub(crate) fn scan_session_info(cache: &SessionCache, path: &Path) -> Option<SessionInfo> {
+    let meta = fs::metadata(path).ok()?;
+    let (len, modified) = (meta.len(), meta.modified().ok());
+    let mut cache = cache.0.lock().ok()?;
+    if let Some((l, m, info)) = cache.get(path) {
+        if *l == len && *m == modified {
+            return info.clone();
+        }
+    }
+    let info = scan_session(path, modified);
+    cache.insert(path.to_path_buf(), (len, modified, info.clone()));
+    info
+}

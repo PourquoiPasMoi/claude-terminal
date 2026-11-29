@@ -530,7 +530,7 @@ export class Sidebar {
   }
 
   private async addProject(): Promise<void> {
-    const start = this.host.active().cwd;
+    const start = localStorage.getItem("projectsRoot") || this.host.active().cwd;
     const picked = await this.host.backend.pickFolder(start);
     if (!picked) return;
     const key = keyOf(picked);
@@ -581,6 +581,11 @@ export class Sidebar {
     writeList("projects", this.projects);
     writeList("projectsOpen", [...this.open]);
     writeList("projectsHidden", [...this.hidden]);
+  }
+
+  /** Re-read every open project's conversations (after a network sync). */
+  reload(): void {
+    this.refreshAll();
   }
 
   private refreshAll(): void {

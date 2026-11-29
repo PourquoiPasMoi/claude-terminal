@@ -1126,3 +1126,52 @@ input.switch.danger:checked::after {
   background: var(--alert);
   box-shadow: 0 0 6px var(--alert);
 }
+
+/* Network sync: the NETWORK section of the sessions panel, and Settings. */
+.netsec {
+  flex: none;
+  max-height: 40%;
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid var(--line);
+}
+.netsec[hidden] {
+  display: none;
+}
+.net-peer b {
+  color: var(--bright);
+}
+.net-sess {
+  padding-left: 30px;
+}
+.set-input {
+  width: 200px;
+  padding: 4px 7px;
+  font: inherit;
+  color: var(--bright);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  outline: none;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.set-input:focus {
+  border-color: var(--fg);
+}
+.set-input.code {
+  width: 130px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+.net-row .net-state {
+  flex: none;
+  font-size: 10px;
+  letter-spacing: 0.12em;
+  color: var(--fg);
+}
+.net-row.other .net-state {
+  color: var(--alert);
+}
+.net-row.other b {
+  color: var(--dim);
+}
