@@ -545,3 +545,44 @@ button.ch-target:hover {
 .pane.active.chat-on .ch-input {
   box-shadow: inset 0 1px 0 rgba(var(--fg-rgb), 0.25);
 }
+
+/* Tool calls read as sentences; their details fold away. */
+.ch-tool {
+  margin: 3px 0 3px 20px;
+}
+.ch-tool-head {
+  cursor: pointer;
+  font-style: italic;
+}
+.ch-tool-head:hover .ch-target {
+  color: var(--bright);
+}
+.ch-tool .ch-target {
+  color: var(--dim);
+  white-space: normal;
+}
+.ch-tool.done .ch-target {
+  color: var(--fg);
+  opacity: 0.8;
+}
+.ch-tool-dot {
+  font-style: normal;
+  color: var(--dim);
+}
+.ch-open {
+  flex: none;
+  font-style: normal;
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  color: var(--dim);
+  text-decoration: underline dotted;
+}
+.ch-open:hover {
+  color: var(--bright);
+}
+.ch-tool:not(.open) .ch-tool-body {
+  display: none;
+}
+.ch-tool .ch-counts {
+  font-style: normal;
+}

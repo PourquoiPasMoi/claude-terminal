@@ -171,10 +171,18 @@ export class PaneModel {
         this.addLog("FAILED", event.tool ?? "");
         break;
       case "PermissionRequest":
-      case "Notification":
-        // Permission prompts and "waiting for your input" reminders.
         this.set("waiting", words.waiting, detail, true);
         this.addLog(words.waiting, detail);
+        break;
+      case "Notification":
+        if (/permission|approve|question|answer/i.test(detail)) {
+          this.set("waiting", words.waiting, detail, true);
+          this.addLog(words.waiting, detail);
+        } else if (!this.busy) {
+          // "Claude is waiting for your input": its turn is over. It may be
+          // standing by for a background task to finish; it does not need you.
+          this.set("idle", "STANDING BY", "", false);
+        }
         break;
       case "PreCompact":
         this.set("thinking", words.compacting, "", true);

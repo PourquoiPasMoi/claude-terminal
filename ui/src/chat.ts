@@ -28,26 +28,6 @@ export interface ChatHost {
   shortcut(event: KeyboardEvent): boolean;
 }
 
-/** Verbs shown on tool lines, like the WORK panel. */
-const VERBS: Record<string, string> = {
-  Write: "WRITE",
-  Edit: "EDIT",
-  MultiEdit: "EDIT",
-  NotebookEdit: "NOTEBOOK",
-  Read: "READ",
-  Bash: "RUN",
-  PowerShell: "RUN",
-  Grep: "SEARCH",
-  Glob: "FIND",
-  WebFetch: "FETCH",
-  WebSearch: "WEB",
-  Task: "AGENT",
-  Agent: "AGENT",
-  TodoWrite: "PLAN",
-  Skill: "SKILL",
-  AskUserQuestion: "QUESTION",
-  ExitPlanMode: "PLAN",
-};
 
 /** Slash commands that open a picker or a dialog: they need the real terminal. */
 const INTERACTIVE = new Set([
@@ -58,6 +38,15 @@ const INTERACTIVE = new Set([
 ]);
 
 const MAX_ENTRIES = 1500;
+
+/** Show tool details (commands, diffs, output) unfolded (Settings). */
+function detailsShown(): boolean {
+  try {
+    return localStorage.getItem("chatDetails") === "1";
+  } catch {
+    return false;
+  }
+}
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, className = "", text = ""): HTMLElementTagNameMap[K] {
   const node = document.createElement(tag);
@@ -566,24 +555,88 @@ export class ChatView {
       .slice(0, 160);
   }
 
+  /** What a tool call does, as a short sentence ("Editing pane.ts"). */
+  private phrase(name: string, input: Record<string, unknown>): string {
+    const file = str(input.file_path) || str(input.notebook_path);
+    const base = (p: string) => p.replace(/\\/g, "/").split("/").filter(Boolean).pop() ?? p;
+    const said = str(input.description).trim();
+    const cap = (s: string) => (s ? s[0].toUpperCase() + s.slice(1) : s);
+    const short = (s: string, n = 70) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
+    switch (name) {
+      case "Read":
+        return /\.(png|jpe?g|gif|webp|bmp)$/i.test(file) ? `Looking at ${base(file)}` : `Reading ${base(file)}`;
+      case "Edit":
+      case "MultiEdit":
+        return `Editing ${base(file)}`;
+      case "Write":
+        return `Writing ${base(file)}`;
+      case "NotebookEdit":
+        return `Editing the notebook ${base(file)}`;
+      case "Bash":
+      case "PowerShell":
+        return said ? cap(said) : "Running a command";
+      case "Grep":
+        return `Searching the code for "${short(str(input.pattern), 40)}"`;
+      case "Glob":
+        return `Looking for files matching ${short(str(input.pattern), 40)}`;
+      case "WebFetch": {
+        const url = str(input.url);
+        try {
+          return `Reading ${new URL(url).host}`;
+        } catch {
+          return "Reading a web page";
+        }
+      }
+      case "WebSearch":
+        return `Searching the web for "${short(str(input.query), 50)}"`;
+      case "Task":
+      case "Agent":
+        return said ? `Sending a helper to ${said.charAt(0).toLowerCase()}${said.slice(1)}` : "Sending a helper agent";
+      case "TodoWrite":
+        return "Updating the plan";
+      case "Skill":
+        return `Using the ${str(input.skill) || "skill"} skill`;
+      case "AskUserQuestion":
+        return "Asking you a question";
+      case "ExitPlanMode":
+        return "Here is the plan";
+    }
+    if (said) return cap(said);
+    const tool = name.startsWith("mcp__") ? name.split("__").pop() ?? name : name;
+    return cap(tool.replace(/[_-]+/g, " "));
+  }
+
   private addTool(entry: ChatEntry): void {
     const input = (entry.input ?? {}) as Record<string, unknown>;
-    const short = entry.name.startsWith("mcp__") ? entry.name.split("__").pop() ?? entry.name : entry.name;
     const card = el("div", "ch-tool");
     const head = el("div", "ch-tool-head");
-    const verb = el("b", "", VERBS[entry.name] ?? short.toUpperCase());
-    const target = this.target(entry.name, input);
     const file = str(input.file_path) || str(input.notebook_path);
-    const what = el(file ? "button" : "span", "ch-target", target);
-    if (file) {
-      (what as HTMLButtonElement).type = "button";
-      what.title = `${file}\nClick to open`;
-      what.addEventListener("click", () => this.host.openFile(file));
-    } else if (target) {
-      what.title = target;
-    }
+    const what = el("span", "ch-target", this.phrase(entry.name, input));
+    what.title = this.target(entry.name, input);
     const state = el("i", "ch-state", "…");
-    head.append(el("span", "ch-tool-dot", "▸"), verb, what, state);
+    const toggle = el("button", "ch-tool-dot", "▸");
+    toggle.type = "button";
+    toggle.title = "Show the details";
+    head.append(toggle, what);
+    if (file) {
+      const open = el("button", "ch-open", "open");
+      open.type = "button";
+      open.title = `${file}\nOpen the file`;
+      open.addEventListener("click", (event) => {
+        event.stopPropagation();
+        this.host.openFile(file);
+      });
+      head.append(open);
+    }
+    head.append(state);
+    // Details (command, diff, output) stay folded unless asked for.
+    const shown = detailsShown() || entry.name === "AskUserQuestion" || entry.name === "ExitPlanMode";
+    if (shown) card.classList.add("open");
+    head.addEventListener("click", () => {
+      card.classList.toggle("open");
+      toggle.textContent = card.classList.contains("open") ? "▾" : "▸";
+    });
+    toggle.textContent = shown ? "▾" : "▸";
     const body = el("div", "ch-tool-body");
     card.append(head, body);
 
