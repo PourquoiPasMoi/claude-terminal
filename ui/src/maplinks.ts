@@ -6,6 +6,7 @@
 
 import type { MapEdge } from "./backend";
 import { type Box, groupOf, type Layout } from "./maplayout";
+import { LiveTrails } from "./maplive";
 
 export interface View {
   x: number;
@@ -62,6 +63,10 @@ export class LinkLayer {
   readonly el: HTMLElement;
   private base: HTMLCanvasElement;
   private hot: HTMLCanvasElement;
+  /** Claude's live moves between files (comet and trails). */
+  private live: HTMLCanvasElement;
+  private trails = new LiveTrails();
+  private liveFrame = 0;
   private edges: MapEdge[] = [];
   private lay: Layout | null = null;
   private opts: LinkOptions = { board: true, dense: false };
@@ -81,7 +86,9 @@ export class LinkLayer {
     this.el.className = "map-linklayer";
     this.base = document.createElement("canvas");
     this.hot = document.createElement("canvas");
-    this.el.append(this.base, this.hot);
+    this.live = document.createElement("canvas");
+    this.live.className = "map-live-canvas";
+    this.el.append(this.base, this.hot, this.live);
     new ResizeObserver(() => this.resize()).observe(this.el);
   }
 
@@ -128,6 +135,38 @@ export class LinkLayer {
       if (!this.focus) this.clear(this.hot);
     });
     if (this.focus) this.startHot();
+    if (this.trails.active) this.startLive();
+  }
+
+  /**
+   * Claude went from route[0] to the last file of `route`, along the links
+   * between them (or straight across when `jump`): a comet runs along the
+   * way and the route glows for a while.
+   */
+  travel(route: string[], jump: boolean, edit: boolean): void {
+    if (route.length < 2) return;
+    this.trails.add({ route, jump, edit });
+    this.startLive();
+  }
+
+  /** Forget every live route (the map was drawn again for another project). */
+  clearLive(): void {
+    this.trails.clear();
+    this.clear(this.live);
+  }
+
+  private startLive(): void {
+    if (this.liveFrame) return;
+    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const step = (now: number) => {
+      this.liveFrame = 0;
+      const ctx = this.clear(this.live);
+      if (!this.lay || !this.size.w) return;
+      this.trails.draw(ctx, this.lay, this.view.k, this.colours, this.opts.board, reduce, now);
+      // Keep going while something is still travelling or fading out.
+      if (this.trails.active) this.liveFrame = requestAnimationFrame(step);
+    };
+    this.liveFrame = requestAnimationFrame(step);
   }
 
   private readColours(): void {
@@ -143,7 +182,7 @@ export class LinkLayer {
     const r = this.el.getBoundingClientRect();
     const dpr = Math.min(2, window.devicePixelRatio || 1);
     this.size = { w: r.width, h: r.height, dpr };
-    for (const c of [this.base, this.hot]) {
+    for (const c of [this.base, this.hot, this.live]) {
       c.width = Math.max(1, Math.round(r.width * dpr));
       c.height = Math.max(1, Math.round(r.height * dpr));
     }

@@ -140,8 +140,10 @@ export function createBackend(): Backend {
     })),
     { at: 19600, out: "\r\n\r\n" },
     { at: 19700, hook: { event: "Stop" } },
+    // A walk through the app's own files, for the MAP view's live activity.
+    ...mapWalk(root, 20100),
   ];
-  const loopLength = 26000;
+  const loopLength = 27500;
 
   function stop(id: number): void {
     timers.get(id)?.forEach((t) => window.clearTimeout(t));
@@ -511,3 +513,32 @@ export function createBackend(): Backend {
     close() {},
   };
 }
+
+/** Reads and edits across the demo map's files, a second apart, ending with Stop. */
+function mapWalk(root: string, at: number): { at: number; hook: Omit<HookEvent, "session"> }[] {
+  const steps: [string, string][] = [
+    ["Read", "ui/src/main.ts"],
+    ["Read", "ui/src/workspace.ts"],
+    ["Read", "ui/src/pane.ts"],
+    ["Edit", "ui/src/pane.ts"],
+    ["Read", "ui/src/backend.ts"],
+    ["Edit", "ui/src/chat.ts"],
+  ];
+  const out: { at: number; hook: Omit<HookEvent, "session"> }[] = [{ at, hook: { event: "UserPromptSubmit" } }];
+  steps.forEach(([tool, rel], i) => {
+    const t = at + 300 + i * 800;
+    const path = `${root}/${rel}`;
+    const id = `walk${i}`;
+    out.push({ at: t, hook: { event: "PreToolUse", tool, detail: path, path, file: tool === "Edit" ? path : null, id } });
+    out.push({ at: t + 600, hook: { event: "PostToolUse", tool, path, file: tool === "Edit" ? path : null, id } });
+  });
+  const grep = at + 300 + steps.length * 800;
+  out.push({ at: grep, hook: { event: "PreToolUse", tool: "Grep", detail: "handleHook", id: "walkg" } });
+  out.push({
+    at: grep + 300,
+    hook: { event: "PostToolUse", tool: "Grep", id: "walkg", hits: ["ui/src/pane.ts", "ui/src/model.ts", "ui/src/work.ts", "ui/src/chat.ts"].map((f) => `${root}/${f}`) },
+  });
+  out.push({ at: grep + 800, hook: { event: "Stop" } });
+  return out;
+}
+

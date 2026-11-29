@@ -16,6 +16,10 @@ export interface HookEvent {
   work?: Work | null;
   /** The call started a command or helper that keeps running in the background. */
   background?: boolean;
+  /** Full path of the file any file tool (Read included) is working on. */
+  path?: string | null;
+  /** Files a search (Grep, Glob) found. */
+  hits?: string[] | null;
 }
 
 /** What a tool call contains, shown in a terminal's work panel. */

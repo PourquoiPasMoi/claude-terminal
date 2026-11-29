@@ -859,3 +859,219 @@ body.map-full #stage > #hud {
 .map.big .map-stage {
   background-color: var(--bg);
 }
+
+/* ---- live: watching Claude work ----------------------------------------- */
+/* the comet canvas sits above the links, under nothing that takes clicks */
+.map-live-canvas {
+  z-index: 1;
+}
+.map-card.live {
+  z-index: 4;
+  border-color: var(--bright);
+  background: color-mix(in srgb, var(--bg) 78%, var(--fg));
+  box-shadow: 0 0 0 2px rgba(var(--fg-rgb), 0.7), 0 0 34px rgba(var(--fg-rgb), 0.5);
+  animation: map-live 1.3s ease-in-out infinite;
+}
+.map-card.live-edit {
+  border-color: var(--alert);
+  background: color-mix(in srgb, var(--bg) 80%, var(--alert));
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--alert) 75%, transparent), 0 0 38px color-mix(in srgb, var(--alert) 55%, transparent);
+  animation-name: map-live-edit;
+}
+@keyframes map-live {
+  50% {
+    box-shadow: 0 0 0 3px rgba(var(--fg-rgb), 0.9), 0 0 54px rgba(var(--fg-rgb), 0.7);
+  }
+}
+@keyframes map-live-edit {
+  50% {
+    box-shadow: 0 0 0 3px var(--alert), 0 0 60px color-mix(in srgb, var(--alert) 75%, transparent);
+  }
+}
+/* a scan line sweeping down the file Claude is on */
+.map-card.live::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 45%;
+  pointer-events: none;
+  background: linear-gradient(180deg, transparent, rgba(var(--fg-rgb), 0.28) 70%, rgba(var(--fg-rgb), 0.55) 100%);
+  border-bottom: 1px solid var(--bright);
+  transform: translateY(-100%);
+  animation: map-scanline 1.1s linear infinite;
+}
+.map-card.live-edit::after {
+  background: linear-gradient(180deg, transparent, color-mix(in srgb, var(--alert) 30%, transparent) 70%, color-mix(in srgb, var(--alert) 60%, transparent));
+  border-bottom-color: var(--alert);
+  animation-duration: 0.7s;
+}
+@keyframes map-scanline {
+  to {
+    transform: translateY(240%);
+  }
+}
+.map-live-tag {
+  position: absolute;
+  right: 0;
+  top: 0;
+  z-index: 1;
+  padding: 1px 5px;
+  font-size: 9px;
+  letter-spacing: 0.12em;
+  color: var(--bg);
+  background: var(--bright);
+}
+.map-card.live-edit .map-live-tag {
+  background: var(--alert);
+}
+/* zoomed far out the tag would be hidden with the rest: the block glows instead */
+.map.far .map-card.live {
+  background: var(--bright);
+}
+.map.far .map-card.live-edit {
+  background: var(--alert);
+}
+.map.focusing .map-card.live {
+  opacity: 1;
+}
+/* once Claude moves on, the glow fades out */
+.map-card.afterglow {
+  animation: map-afterglow 9s ease-out forwards;
+}
+@keyframes map-afterglow {
+  0% {
+    border-color: var(--bright);
+    box-shadow: 0 0 0 2px rgba(var(--fg-rgb), 0.55), 0 0 30px rgba(var(--fg-rgb), 0.4);
+  }
+  100% {
+    box-shadow: none;
+  }
+}
+/* files Claude changed while the map was open keep an amber mark */
+.map-card.wrote {
+  box-shadow: inset 3px 0 0 var(--alert);
+}
+.map-card.wrote.afterglow {
+  animation-name: map-afterglow-wrote;
+}
+@keyframes map-afterglow-wrote {
+  0% {
+    border-color: var(--alert);
+    box-shadow: inset 3px 0 0 var(--alert), 0 0 0 2px color-mix(in srgb, var(--alert) 55%, transparent), 0 0 30px color-mix(in srgb, var(--alert) 40%, transparent);
+  }
+  100% {
+    box-shadow: inset 3px 0 0 var(--alert);
+  }
+}
+/* files a search found: a quick flicker each */
+.map-card.hit {
+  animation: map-hit 1.2s ease-out var(--hit-delay, 0ms) both;
+}
+@keyframes map-hit {
+  0%,
+  100% {
+    outline: 1px solid transparent;
+  }
+  10%,
+  40% {
+    outline: 1px solid var(--bright);
+    outline-offset: 3px;
+    background: color-mix(in srgb, var(--bg) 70%, var(--fg));
+  }
+  25% {
+    outline-color: transparent;
+  }
+}
+
+/* the live pill, above the legend */
+.map-watch {
+  position: absolute;
+  z-index: 5;
+  left: 10px;
+  bottom: 48px;
+  max-width: min(460px, calc(100% - 20px));
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 4px 4px 10px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  font-size: 10.5px;
+}
+.map.blank .map-watch {
+  display: none;
+}
+.map-watch-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--dim);
+}
+.map-watch[data-state="read"] .map-watch-dot,
+.map-watch[data-state="busy"] .map-watch-dot,
+.map-watch[data-state="think"] .map-watch-dot {
+  background: var(--bright);
+  box-shadow: 0 0 8px var(--bright);
+  animation: map-watch-blink 1s steps(2, jump-none) infinite;
+}
+.map-watch[data-state="edit"] .map-watch-dot {
+  background: var(--alert);
+  box-shadow: 0 0 8px var(--alert);
+  animation: map-watch-blink 0.6s steps(2, jump-none) infinite;
+}
+@keyframes map-watch-blink {
+  50% {
+    opacity: 0.3;
+  }
+}
+.map-watch-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  gap: 8px;
+  overflow: hidden;
+  white-space: nowrap;
+  color: var(--fg);
+  text-align: left;
+}
+.map-watch-text:not(:disabled):hover span {
+  color: var(--bright);
+  text-decoration: underline;
+}
+.map-watch-text b {
+  font-weight: normal;
+  letter-spacing: 0.12em;
+  color: var(--bright);
+}
+.map-watch[data-state="edit"] .map-watch-text b {
+  color: var(--alert);
+}
+.map-watch[data-state="idle"] .map-watch-text b {
+  color: var(--dim);
+}
+.map-watch-text span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.map-watch-follow {
+  padding: 2px 8px;
+  font-size: 10px;
+}
+.map-watch-follow[aria-pressed="true"] {
+  color: var(--bright);
+  background: rgba(var(--fg-rgb), 0.18);
+  box-shadow: inset 0 -2px 0 var(--fg);
+}
+@media (prefers-reduced-motion: reduce) {
+  .map-card.live,
+  .map-card.live::after,
+  .map-watch-dot {
+    animation: none !important;
+  }
+  .map-card.live::after {
+    display: none;
+  }
+}

@@ -57,7 +57,15 @@ struct HookEvent {
     work: Option<Value>,
     /// The call started something that keeps running in the background.
     background: bool,
+    /// Full path of the file any file tool (Read included) is working on,
+    /// for the map's live view.
+    path: Option<String>,
+    /// Files a search (Grep, Glob) found, at most MAX_HITS.
+    hits: Option<Vec<String>>,
 }
+
+/// Most search results passed on for the map's live view.
+const MAX_HITS: usize = 80;
 
 fn random_token() -> String {
     // Two independently seeded SipHash states: unpredictable enough to stop
@@ -289,6 +297,32 @@ fn summarize(session: u32, payload: &Value) -> HookEvent {
             .map(|f| !std::path::Path::new(f).exists())
             .unwrap_or(false);
 
+    let path = payload
+        .get("tool_input")
+        .filter(|_| {
+            matches!(
+                tool.as_deref(),
+                Some("Read" | "Write" | "Edit" | "MultiEdit" | "NotebookEdit" | "NotebookRead")
+            )
+        })
+        .and_then(|input| text(input, "file_path").or_else(|| text(input, "notebook_path")));
+    let hits = if event == "PostToolUse" && matches!(tool.as_deref(), Some("Grep" | "Glob")) {
+        payload
+            .get("tool_response")
+            .and_then(|r| r.get("filenames"))
+            .and_then(Value::as_array)
+            .map(|list| {
+                list.iter()
+                    .filter_map(Value::as_str)
+                    .take(MAX_HITS)
+                    .map(str::to_string)
+                    .collect::<Vec<_>>()
+            })
+            .filter(|list| !list.is_empty())
+    } else {
+        None
+    };
+
     let work = work(&event, tool.as_deref(), payload);
     // A command or helper agent started in the background: it goes on
     // after this call returns, until a task notification says it ended.
@@ -315,6 +349,8 @@ fn summarize(session: u32, payload: &Value) -> HookEvent {
         id: text(payload, "tool_use_id"),
         work,
         background,
+        path,
+        hits,
     }
 }
 

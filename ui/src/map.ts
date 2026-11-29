@@ -5,9 +5,10 @@
 // frame per folder). Cards or frames can be dragged around; their places and
 // the view are saved per project.
 
-import type { Backend, MapEdge, MapFile, MapScan } from "./backend";
+import type { Backend, HookEvent, MapEdge, MapFile, MapScan } from "./backend";
 import { boardLayout, bounds, type Box, cardName, groupOf, type Layout, layout, type Point, UNLINKED } from "./maplayout";
 import { LinkLayer } from "./maplinks";
+import { MapWatch } from "./mapwatch";
 
 export interface MapHost {
   backend: Backend;
@@ -111,6 +112,8 @@ export class ProjectMap {
   /** What applyFocus last lit, so only the changes touch the page. */
   private lit = { sel: null as string | null, linked: new Set<string>(), match: new Set<string>(), q: "" };
   private saveTimer = 0;
+  /** Claude's live moves on the board. */
+  private watch: MapWatch;
 
   constructor(private host: MapHost) {
     this.el = el("div", "map");
@@ -179,7 +182,19 @@ export class ProjectMap {
     const hint = el("p", "map-hint", "Uses CodeGraph when it is installed (it indexes the project first), otherwise reads each file's imports. Nothing leaves this computer.");
     this.empty.append(art, head, text, go, hint);
 
-    this.el.append(this.stage, this.bar, zoom, this.legend, this.info, this.status, this.empty);
+    this.watch = new MapWatch({
+      root: () => this.root,
+      card: (path) => this.cardEls.get(path),
+      neighbours: (path) => this.adj.get(path),
+      travel: (route, jump, edit) => this.links.travel(route, jump, edit),
+      follow: (path) => this.followCard(path),
+      show: (path) => {
+        this.select(path);
+        this.centerOn(path);
+      },
+    });
+
+    this.el.append(this.stage, this.bar, zoom, this.legend, this.watch.el, this.info, this.status, this.empty);
     this.wire();
   }
 
@@ -190,6 +205,8 @@ export class ProjectMap {
       return;
     }
     this.root = root;
+    this.watch.reset();
+    this.links.clearLive();
     this.title.textContent = root.replace(/[\\/]+$/, "").split(/[\\/]/).pop() || root;
     this.saved = null;
     this.clearBoard();
@@ -219,6 +236,11 @@ export class ProjectMap {
 
   focus(): void {
     this.stage.focus({ preventScroll: true });
+  }
+
+  /** A hook event from this terminal's Claude: shown live on the board. */
+  activity(event: HookEvent): void {
+    this.watch.handle(event);
   }
 
   /** The pane went full screen or came back. */
@@ -399,6 +421,7 @@ export class ProjectMap {
     this.links.setData(edges, this.lay, { board, dense });
     this.drawLegend();
     this.drawMeta();
+    this.watch.reapply();
     if (fit) requestAnimationFrame(() => this.fit(false));
   }
 
@@ -621,6 +644,21 @@ export class ProjectMap {
     this.animateTo({ x: (r.width - right) / 2 - (box.x + box.w / 2) * k, y: r.height / 2 - (box.y + box.h / 2) * k, k }, true);
   }
 
+  /** Pan (without zooming) so a file is in view, unless it already is. */
+  private followCard(path: string): void {
+    const box = this.lay?.cards.get(path);
+    const r = this.stage.getBoundingClientRect();
+    if (!box || !r.width) return;
+    const { x, y, k } = this.view;
+    const left = box.x * k + x;
+    const top = box.y * k + y;
+    const mx = r.width * 0.12;
+    const top0 = 64;
+    const inside = left > mx && left + box.w * k < r.width - mx && top > top0 && top + box.h * k < r.height - 60;
+    if (inside) return;
+    this.animateTo({ x: r.width / 2 - (box.x + box.w / 2) * k, y: (r.height + top0 - 60) / 2 - (box.y + box.h / 2) * k, k }, true);
+  }
+
   private animFrame = 0;
   private animateTo(target: { x: number; y: number; k: number }, animate: boolean): void {
     cancelAnimationFrame(this.animFrame);
@@ -670,6 +708,7 @@ export class ProjectMap {
       "wheel",
       (e) => {
         e.preventDefault();
+        this.watch.handMoved();
         const r = stage.getBoundingClientRect();
         // Pinch (ctrl) and mouse wheels zoom; two-finger trackpad scrolls pan.
         const mouseWheel = e.deltaMode === 1 || (e.deltaX === 0 && Math.abs(e.deltaY) >= 50 && Number.isInteger(e.deltaY));
@@ -712,7 +751,10 @@ export class ProjectMap {
         moved = true;
         if (origin && dragged) this.moveCard(dragged, origin.x + dx / this.view.k, origin.y + dy / this.view.k);
         else if (origin && group !== undefined) this.moveFrame(group, origin.x + dx / this.view.k, origin.y + dy / this.view.k);
-        else this.setView({ ...view, x: view.x + dx, y: view.y + dy });
+        else {
+          this.watch.handMoved();
+          this.setView({ ...view, x: view.x + dx, y: view.y + dy });
+        }
       };
       const up = () => {
         stage.removeEventListener("pointermove", move);

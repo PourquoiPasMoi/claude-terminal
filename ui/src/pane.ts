@@ -821,6 +821,7 @@ Thinking effort: ${effort}
     this.model.handle(event);
     this.chat.hook(event);
     this.work.handle(event);
+    this.map?.activity(event);
     // The prompt went out with its images: the previews are done.
     if (event.event === "UserPromptSubmit") this.clearImages();
     if (event.event === "Stop" || event.event === "PostToolUse") {
