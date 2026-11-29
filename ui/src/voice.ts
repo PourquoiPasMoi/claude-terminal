@@ -23,7 +23,11 @@ export function voiceVolume(): number {
 }
 
 export function toggleOrb(): void {
-  setPref("voiceView", orbView() ? "chat" : "orb");
+  setOrb(!orbView());
+}
+
+export function setOrb(on: boolean): void {
+  if (orbView() !== on) setPref("voiceView", on ? "orb" : "chat");
 }
 
 /** A reply this long is spoken only as far as this many characters. */

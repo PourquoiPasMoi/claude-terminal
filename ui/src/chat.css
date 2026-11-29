@@ -28,8 +28,14 @@
 .pane.chat-on .pane-work-btn {
   display: none;
 }
-.pane-chat-btn[aria-pressed="true"] svg {
-  stroke: var(--fg);
+/* CHAT / TERMINAL / VOICE: the view in use is lit. */
+.pane-mode-btn[aria-pressed="true"] {
+  color: var(--bright);
+  background: rgba(var(--fg-rgb), 0.14);
+  box-shadow: inset 0 -2px 0 var(--fg);
+}
+.pane-mode-btn[aria-pressed="true"] svg {
+  stroke: var(--bright);
 }
 
 .ch-list {

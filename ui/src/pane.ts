@@ -5,7 +5,10 @@ import { EFFORTS, launchArgs, launchEffort, launchFocus, launchModel, MODELS, mo
 import { mascot } from "./mascot";
 import { OrbView, type OrbState } from "./orb";
 import { watchPrefs } from "./prefs";
-import { caption, orbView, toggleOrb, voice, voiceName } from "./voice";
+import { caption, orbView, setOrb, toggleOrb, voice, voiceName } from "./voice";
+
+/** What a pane shows: the chat, the real terminal, or the speaking orb. */
+type ViewMode = "chat" | "terminal" | "voice";
 import { closeMenu, menuOpenFrom, showMenuBelow } from "./menu";
 import { type FileEntry, type LogEntry, PaneModel } from "./model";
 import { createTerminal, type Shortcut, type TermView } from "./term";
@@ -54,7 +57,9 @@ export function chatDefault(): boolean {
 const ICONS = {
   remote:
     '<svg viewBox="0 0 14 12"><path d="M4.5 0.5h5v11h-5z"/><path class="fill" d="M6 9.5h2v1H6z"/><path d="M11 3.5a3 3 0 0 1 0 5M12.6 2a5 5 0 0 1 0 8"/></svg><span>REMOTE</span>',
-  chat: '<svg viewBox="0 0 14 12"><path d="M1.5 1.5h11v7h-6l-3 2.5v-2.5h-2z"/></svg><span>TERMINAL</span>',
+  chat: '<svg viewBox="0 0 14 12"><path d="M1.5 1.5h11v7h-6l-3 2.5v-2.5h-2z"/></svg><span>CHAT</span>',
+  terminal: '<svg viewBox="0 0 14 12"><path d="M1.5 1.5h11v9h-11z"/><path d="M3.5 4.5l2 1.5-2 1.5M7 8h3"/></svg><span>TERMINAL</span>',
+  voice: '<svg viewBox="0 0 14 12"><path d="M2 5v2M4.5 3v6M7 1.5v9M9.5 3v6M12 5v2"/></svg><span>VOICE</span>',
   work: '<svg viewBox="0 0 14 12"><path d="M1.5 1.5h11v9h-11zM1.5 7h11"/><path class="fill" d="M2.5 8h9v1.5h-9z"/></svg><span>WORK</span>',
   right:
     '<svg viewBox="0 0 14 12"><path d="M1.5 1.5h11v9h-11zM7 1.5v9"/><path class="fill" d="M8 2.5h3.5v7H8z"/></svg><span>SPLIT RIGHT</span>',
@@ -113,7 +118,7 @@ export class Pane {
   private lastUsage = 0;
   private usageTimer = 0;
   private chat: ChatView;
-  private chatButton: HTMLButtonElement;
+  private modeButtons = {} as Record<ViewMode, HTMLButtonElement>;
   private chatTimer = 0;
   /** The orb that stands in for the chat's list when the orb view is on. */
   private orb: OrbView;
@@ -189,10 +194,16 @@ export class Pane {
       head.append(b);
       return b;
     };
-    this.chatButton = button(ICONS.chat, "Switch between the chat view and the real terminal (Ctrl+Shift+T)", () =>
-      this.setChat(!this.el.classList.contains("chat-on")),
-    );
-    this.chatButton.classList.add("pane-chat-btn");
+    const modes: [ViewMode, string][] = [
+      ["chat", "Chat view: Claude's replies typed out (Ctrl+Shift+T switches with the terminal)"],
+      ["terminal", "The real terminal (Ctrl+Shift+T)"],
+      ["voice", "Voice view: the orb reads Claude's replies aloud (Ctrl+Shift+O)"],
+    ];
+    for (const [mode, label] of modes) {
+      const b = button(ICONS[mode], label, () => this.setMode(mode));
+      b.classList.add("pane-mode-btn", `pane-mode-${mode}`);
+      this.modeButtons[mode] = b;
+    }
     this.remoteButton = button(ICONS.remote, "Remote Control", () => this.toggleRemote());
     this.remoteButton.classList.add("pane-remote-btn");
     this.drawRemote();
@@ -366,9 +377,26 @@ export class Pane {
     if (orbView()) this.setChat(true);
   }
 
+  /** The CHAT / TERMINAL / VOICE switch in the pane's header. */
+  setMode(mode: ViewMode): void {
+    if (mode !== "terminal") setOrb(mode === "voice");
+    this.setChat(mode !== "terminal");
+  }
+
+  private get mode(): ViewMode {
+    if (!this.el.classList.contains("chat-on")) return "terminal";
+    return orbView() ? "voice" : "chat";
+  }
+
+  private drawMode(): void {
+    const now = this.mode;
+    for (const [mode, b] of Object.entries(this.modeButtons)) b.setAttribute("aria-pressed", String(mode === now));
+  }
+
   private applyOrb(): void {
     const on = this.el.classList.contains("chat-on") && orbView();
     this.el.classList.toggle("orb-on", on);
+    this.drawMode();
     if (on) {
       this.orb.setName(voiceName());
       this.orb.start();
@@ -418,12 +446,6 @@ export class Pane {
     this.autoTerminal = false;
     this.answeredTicks = 0;
     this.el.classList.toggle("chat-on", on);
-    this.chatButton.setAttribute("aria-pressed", String(!on));
-    const label = this.chatButton.querySelector("span");
-    if (label) label.textContent = on ? "TERMINAL" : "CHAT";
-    this.chatButton.title = on
-      ? "Show the real terminal (Ctrl+Shift+T)"
-      : "Back to the chat view (Ctrl+Shift+T)";
     if (on) {
       this.chat.setTranscript(this.model.transcript);
       this.chat.update(this.model);

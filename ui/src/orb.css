@@ -55,9 +55,6 @@
 .orb-caption.show {
   opacity: 0.88;
 }
-.pane-orb-btn[aria-pressed="true"] svg {
-  stroke: var(--fg);
-}
 
 /* Settings: the voice page. */
 .voice-select {
