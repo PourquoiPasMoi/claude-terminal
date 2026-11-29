@@ -47,6 +47,18 @@ function storedLayout(raw: string | null): Layout | null {
     return null;
   }
 }
+/**
+ * The layout without terminals that never got a conversation (an empty new
+ * session is not worth reopening). Null when nothing is left.
+ */
+function withConversations(layout: Layout | null): Layout | null {
+  if (!layout) return null;
+  if ("cwd" in layout) return layout.resume ? layout : null;
+  const a = withConversations(layout.a);
+  const b = withConversations(layout.b);
+  if (a && b) return { ...layout, a, b };
+  return a ?? b;
+}
 function save(key: string, value: string): void {
   try {
     localStorage.setItem(key, value);
@@ -761,25 +773,31 @@ async function main(): Promise<void> {
     }).observe(document.body, { childList: true, subtree: true });
   }
 
-  // Reopen the most recent conversation in this folder instead of starting
-  // an empty one (unless turned off in Settings).
-  let latest: string | null = null;
-  if (launchLatest() && !storedLayout(load("lastLayout"))) {
+  // Start where you left off (unless turned off in Settings): the terminals
+  // that were open last time, minus empty ones that never got a conversation.
+  // Without a saved layout, the latest conversation of the last folder, or of
+  // the most recently used project when that folder has none.
+  async function latestConversation(dir: string): Promise<{ cwd: string; id: string | null }> {
     try {
-      latest = (await backend.listSessions(cwd))[0]?.id ?? null;
+      const here = (await backend.listSessions(dir))[0];
+      if (here) return { cwd: dir, id: here.id };
+      const recent = (await backend.projectStats())
+        .filter((p) => p.exists && p.sessions.length)
+        .sort((x, y) => y.last - x.last)[0];
+      if (recent) return { cwd: recent.cwd, id: (await backend.listSessions(recent.cwd))[0]?.id ?? null };
     } catch {
       /* start fresh */
     }
+    return { cwd: dir, id: null };
   }
-  // Reopen the terminals that were open last time; conversation ids are only
-  // known once Claude reports them, so the layout is saved again now and then.
-  const lastLayout = launchLatest() ? storedLayout(load("lastLayout")) : null;
+  const lastLayout = launchLatest() ? withConversations(storedLayout(load("lastLayout"))) : null;
   let first: Pane;
   if (lastLayout) {
     await workspace.load(lastLayout, true);
     first = workspace.active;
   } else {
-    first = workspace.open(cwd, latest);
+    const start = launchLatest() ? await latestConversation(cwd) : { cwd, id: null };
+    first = workspace.open(start.cwd, start.id);
     void first.start();
   }
   restored = true;
