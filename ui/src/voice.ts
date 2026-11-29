@@ -14,6 +14,8 @@ export const voiceOn = () => pref("voiceOn") === "1";
 export const voiceName = () => pref("voiceName", VOICE_DEFAULT_NAME).trim() || VOICE_DEFAULT_NAME;
 export const voiceId = () => pref("voiceId", VOICE_DEFAULT_ID) || VOICE_DEFAULT_ID;
 export const orbView = () => pref("voiceView") === "orb";
+/** The language you speak to Claude in, for the transcription ("auto" = let it guess). */
+export const listenLanguage = () => pref("listenLanguage", "en") || "en";
 /** Replies are read aloud with spoken replies on, and always in the orb view. */
 export const speechOn = () => voiceOn() || orbView();
 

@@ -1,6 +1,6 @@
 import type { Backend, VoiceChoice, VoiceProgress, VoiceStatus } from "./backend";
 import { pref, setPref, watchPrefs } from "./prefs";
-import { orbView, VOICE_DEFAULT_ID, VOICE_DEFAULT_NAME, voice, voiceId, voiceName, voiceVolume } from "./voice";
+import { listenLanguage, orbView, VOICE_DEFAULT_ID, VOICE_DEFAULT_NAME, voice, voiceId, voiceName, voiceVolume } from "./voice";
 
 const el = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -64,6 +64,11 @@ export class VoiceSettings {
     drawVolume();
 
     el("set-voice-test").addEventListener("click", () => void this.test());
+
+    const lang = el<HTMLSelectElement>("set-listen-lang");
+    lang.value = listenLanguage();
+    if (lang.value !== listenLanguage()) lang.value = "en";
+    lang.addEventListener("change", () => setPref("listenLanguage", lang.value));
 
     const orb = el<HTMLInputElement>("set-voice-orb");
     orb.checked = orbView();

@@ -343,8 +343,8 @@ export function createBackend(): Backend {
     voiceWarm(profile) {
       return invoke<void>("voice_warm", { profile });
     },
-    voiceTranscribe(wav) {
-      return invoke<string>("voice_transcribe", new Uint8Array(wav));
+    voiceTranscribe(wav, language) {
+      return invoke<string>("voice_transcribe", new Uint8Array(wav), { headers: { "x-language": language } });
     },
 
     minimize() {

@@ -508,7 +508,7 @@ pub async fn voice_warm(profile: Option<String>) -> Result<(), String> {
     for model in MODELS {
         send_json(reqwest::Method::POST, "/models/load", &json!({ "model_name": model })).await?;
     }
-    transcribe(silent_wav()).await?;
+    transcribe(silent_wav(), Some("en")).await?;
     if let Some(name) = profile.filter(|p| !p.trim().is_empty()) {
         speak("Hello.", name.trim()).await?;
     }
@@ -534,12 +534,16 @@ pub async fn voice_speak(text: String, profile: String, voice: Option<String>) -
 // ---- listening -----------------------------------------------------------------
 
 /// What was said in a WAV recording, as text (Whisper Base in Voicebox).
-async fn transcribe(wav: Vec<u8>) -> Result<String, String> {
+async fn transcribe(wav: Vec<u8>, language: Option<&str>) -> Result<String, String> {
     let part = reqwest::multipart::Part::bytes(wav)
         .file_name("speech.wav")
         .mime_str("audio/wav")
         .map_err(|e| e.to_string())?;
-    let form = reqwest::multipart::Form::new().part("file", part).text("model", "base");
+    let mut form = reqwest::multipart::Form::new().part("file", part).text("model", "base");
+    // Left to guess, Whisper takes short English phrases for Portuguese and the like.
+    if let Some(lang) = language.filter(|l| !l.is_empty() && *l != "auto") {
+        form = form.text("language", lang.to_string());
+    }
     // The first use loads the model, which can take a while.
     let c = client(90)?;
     let res = local(&c, reqwest::Method::POST, "/transcribe")
@@ -556,9 +560,11 @@ async fn transcribe(wav: Vec<u8>) -> Result<String, String> {
     Ok(value.get("text").and_then(Value::as_str).unwrap_or("").trim().to_string())
 }
 
-/// The page sends the recording as the raw request body (a WAV file).
+/// The page sends the recording as the raw request body (a WAV file) and the
+/// language in the `x-language` header ("auto" lets Whisper guess).
 #[tauri::command(async)]
 pub async fn voice_transcribe(request: tauri::ipc::Request<'_>) -> Result<String, String> {
+    let language = request.headers().get("x-language").and_then(|v| v.to_str().ok()).map(str::to_string);
     let wav = match request.body() {
         tauri::ipc::InvokeBody::Raw(bytes) => bytes.clone(),
         _ => return Err("expected the recording as raw bytes".into()),
@@ -566,7 +572,7 @@ pub async fn voice_transcribe(request: tauri::ipc::Request<'_>) -> Result<String
     if wav.len() < 44 {
         return Err("the recording is empty".into());
     }
-    transcribe(wav).await
+    transcribe(wav, language.as_deref()).await
 }
 
 async fn set_autoplay(on: bool) -> Result<(), String> {
@@ -616,7 +622,7 @@ mod tests {
             assert_eq!(&wav[..4], b"RIFF");
             println!("speech: {} bytes", wav.len());
             voice_warm(Some("Lou".into())).await.expect("warm");
-            let heard = transcribe(wav).await.expect("transcribe");
+            let heard = transcribe(wav, Some("en")).await.expect("transcribe");
             println!("heard: {heard}");
             assert!(heard.to_lowercase().contains("testing"), "heard {heard:?}");
 

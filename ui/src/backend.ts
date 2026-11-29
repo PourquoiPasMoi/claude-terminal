@@ -517,7 +517,7 @@ export interface Backend {
   /** Turn Voicebox's own playback off (true) while this app speaks, or put it back (false). */
   voiceQuiet(quiet: boolean): Promise<void>;
   /** What was said in a WAV recording, as text. */
-  voiceTranscribe(wav: ArrayBuffer): Promise<string>;
+  voiceTranscribe(wav: ArrayBuffer, language: string): Promise<string>;
   /** Load the speech and transcription models ahead of use. */
   voiceWarm(profile: string): Promise<void>;
   minimize(): void;
