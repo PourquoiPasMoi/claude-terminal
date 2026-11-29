@@ -14,7 +14,7 @@ export const matrix: Theme = {
   },
   monoFilter: "grayscale(1) sepia(1) hue-rotate(72deg) saturate(3.4) brightness(0.96)",
   terminal: {
-    fontFamily: '"Cascadia Mono", "Cascadia Code", Consolas, "Courier New", monospace',
+    fontFamily: '"Cascadia Mono", "Cascadia Code", Consolas, "SF Mono", Menlo, Monaco, "Courier New", monospace',
     fontSize: 14,
     lineHeight: 1.18,
     palette: {

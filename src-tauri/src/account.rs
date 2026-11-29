@@ -138,6 +138,18 @@ pub async fn plan_usage() -> Result<PlanUsage, String> {
     }
 }
 
+/// On macOS, Claude Code stores its login in the Keychain instead of a file.
+fn keychain_credentials() -> Option<String> {
+    if !cfg!(target_os = "macos") {
+        return None;
+    }
+    let out = std::process::Command::new("security")
+        .args(["find-generic-password", "-s", "Claude Code-credentials", "-w"])
+        .output()
+        .ok()?;
+    out.status.success().then(|| String::from_utf8_lossy(&out.stdout).trim().to_string())
+}
+
 enum Fetch {
     /// Worth trying again later (rate limited, offline, server trouble).
     Retry { why: String, after: Option<Duration> },
@@ -148,7 +160,10 @@ enum Fetch {
 async fn fetch_plan() -> Result<PlanUsage, Fetch> {
     let final_err = |e: String| Fetch::Final(e);
     let path = claude_dir().ok_or_else(|| final_err("No home folder".into()))?.join(".credentials.json");
-    let text = fs::read_to_string(&path).map_err(|_| final_err("Not signed in to Claude Code".into()))?;
+    let text = match fs::read_to_string(&path) {
+        Ok(text) => text,
+        Err(_) => keychain_credentials().ok_or_else(|| final_err("Not signed in to Claude Code".into()))?,
+    };
     let creds: Value = serde_json::from_str(&text).map_err(|e| final_err(format!("Bad credentials file: {e}")))?;
     let oauth = creds.get("claudeAiOauth").ok_or_else(|| final_err("Not signed in with a Claude plan".into()))?;
     let token = oauth

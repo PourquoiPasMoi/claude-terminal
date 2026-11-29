@@ -50,6 +50,8 @@ export const FONTS: [string, string][] = [
   ["Consolas, monospace", "CONSOLAS"],
   ['"Lucida Console", monospace', "LUCIDA CONSOLE"],
   ['"Courier New", monospace', "COURIER NEW"],
+  ['"SF Mono", Menlo, monospace', "SF MONO"],
+  ["Menlo, monospace", "MENLO"],
 ];
 
 export const FONT_MIN = 9;

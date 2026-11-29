@@ -4,6 +4,7 @@ import { EFFORTS, launchEffort, launchFocus, launchLatest, launchMode, launchMod
 import { loadSnippets, saveSnippets, type Snippet } from "./palette";
 import { FONT_MAX, FONT_MIN, FONTS, fontFamily, fontSize, notifyDone, notifyNeeds, notifySound, pref, setPref, watchPrefs, zoom } from "./prefs";
 import { clack, PROFILES, sampleReply, soundProfile, ui } from "./sound";
+import { mod } from "./platform";
 import { themes } from "./themes";
 
 export interface SettingsHost {
@@ -280,7 +281,7 @@ export class Settings {
     });
     // Ctrl+F in Settings goes to the search box.
     this.root.addEventListener("keydown", (event) => {
-      if (event.ctrlKey && event.code === "KeyF") {
+      if (mod(event) && event.code === "KeyF") {
         event.preventDefault();
         this.search.focus();
         this.search.select();

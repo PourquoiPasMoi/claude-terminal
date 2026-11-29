@@ -1,0 +1,47 @@
+name: macOS build
+
+# Builds the macOS app (one universal build for Apple Silicon and Intel) for
+# a release. The release script starts it, waits for it, downloads the files
+# and signs the update archive with the updater key, which stays offline.
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - run: npm ci
+
+      # Update archives are signed later, offline, so they are left out here.
+      - name: Build
+        run: npx tauri build --target universal-apple-darwin --bundles app,dmg --config '{"bundle":{"createUpdaterArtifacts":false}}'
+
+      - name: Collect the files
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          BUNDLE=src-tauri/target/universal-apple-darwin/release/bundle
+          mkdir -p out
+          cp "$BUNDLE"/dmg/*.dmg "out/ClaudeTerminal_${VERSION}_universal.dmg"
+          tar -czf "out/ClaudeTerminal_${VERSION}_universal.app.tar.gz" -C "$BUNDLE/macos" "Claude Terminal.app"
+          ls -la out
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos
+          path: out/*
+          retention-days: 7

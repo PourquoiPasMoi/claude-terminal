@@ -4,6 +4,7 @@ import { Terminal } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
 import { mascot } from "./mascot";
 import { showMenu } from "./menu";
+import { isMac, mod } from "./platform";
 import { fontFamily, fontSize } from "./prefs";
 import type { Theme } from "./theme";
 
@@ -181,7 +182,7 @@ export function createTerminal(host: HTMLElement, theme: Theme, handlers: TermHa
 
   term.attachCustomKeyEventHandler((event) => {
     if (event.type !== "keydown") return true;
-    const ctrl = event.ctrlKey && !event.altKey;
+    const ctrl = mod(event) && !event.altKey;
 
     if (ctrl && !event.shiftKey && event.code === "KeyA") {
       event.preventDefault();
@@ -255,6 +256,15 @@ export function createTerminal(host: HTMLElement, theme: Theme, handlers: TermHa
     }
     // Ctrl+V: let the browser paste. See the paste listener below.
     if (ctrl && event.code === "KeyV") return false;
+    // On a Mac, Cmd+Left/Right/Backspace edit the prompt like any Mac text field.
+    if (isMac && event.metaKey && !event.shiftKey) {
+      const send: Record<string, string> = { ArrowLeft: "\x01", ArrowRight: "\x05", Backspace: "\x15" };
+      if (send[event.key]) {
+        event.preventDefault();
+        handlers.send(send[event.key]);
+        return false;
+      }
+    }
     // Shift+Enter inserts a new line in Claude's prompt instead of sending.
     if (event.shiftKey && event.key === "Enter") {
       event.preventDefault();

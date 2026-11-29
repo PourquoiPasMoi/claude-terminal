@@ -38,6 +38,45 @@ impl PtyState {
     }
 }
 
+/// Apps started from the Dock or Finder get a bare PATH, without Homebrew,
+/// npm or ~/.local/bin, so `claude` would not be found. Read the PATH a
+/// login shell sets up and use it for this process (and Claude's sessions).
+pub fn adopt_shell_path() {
+    if cfg!(windows) {
+        return;
+    }
+    let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/zsh".to_string());
+    let mut path = std::process::Command::new(&shell)
+        .args(["-ilc", "printf '__PATH__%s__PATH__' \"$PATH\""])
+        .output()
+        .ok()
+        .and_then(|out| {
+            let text = String::from_utf8_lossy(&out.stdout).into_owned();
+            let start = text.find("__PATH__")? + 8;
+            let end = text[start..].find("__PATH__")? + start;
+            Some(text[start..end].to_string())
+        })
+        .unwrap_or_else(|| std::env::var("PATH").unwrap_or_default());
+    // Common places for the Claude CLI, in case the shell did not say.
+    if let Some(home) = std::env::var_os("HOME") {
+        let home = PathBuf::from(home);
+        for dir in [
+            home.join(".local/bin"),
+            home.join(".claude/local"),
+            home.join(".npm-global/bin"),
+            PathBuf::from("/opt/homebrew/bin"),
+            PathBuf::from("/usr/local/bin"),
+        ] {
+            let dir = dir.to_string_lossy().into_owned();
+            if !path.split(':').any(|p| p == dir) {
+                path.push(':');
+                path.push_str(&dir);
+            }
+        }
+    }
+    std::env::set_var("PATH", path);
+}
+
 /// Find a program on PATH. On Windows only real launchers count
 /// (.exe/.cmd/.bat): npm also drops an extension-less shell script next to
 /// `claude.cmd`, and that one cannot be started directly.

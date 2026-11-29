@@ -94,18 +94,31 @@ pub fn read_file(path: String) -> Result<FileView, String> {
     Ok(view)
 }
 
+/// Show a file in Explorer (Windows) or Finder (macOS), selected.
 #[tauri::command]
 pub fn reveal_file(path: String) -> Result<(), String> {
-    let path = path.replace('/', "\\");
+    let path = native(&path);
     if !Path::new(&path).exists() {
         return Err("File no longer exists".to_string());
     }
-    std::process::Command::new("explorer")
-        .arg("/select,")
-        .arg(&path)
-        .spawn()
-        .map(|_| ())
-        .map_err(|e| e.to_string())
+    #[cfg(windows)]
+    let result = std::process::Command::new("explorer").arg("/select,").arg(&path).spawn();
+    #[cfg(target_os = "macos")]
+    let result = std::process::Command::new("open").arg("-R").arg(&path).spawn();
+    #[cfg(not(any(windows, target_os = "macos")))]
+    let result = std::process::Command::new("xdg-open")
+        .arg(Path::new(&path).parent().unwrap_or(Path::new(&path)))
+        .spawn();
+    result.map(|_| ()).map_err(|e| e.to_string())
+}
+
+/// A path with the platform's own separators.
+pub(crate) fn native(path: &str) -> String {
+    if cfg!(windows) {
+        path.replace('/', "\\")
+    } else {
+        path.to_string()
+    }
 }
 
 /// Save an image pasted from the clipboard into the temp folder and return
@@ -165,25 +178,32 @@ pub async fn save_text(name: String, content: String, kind: String) -> Result<Op
     Ok(Some(path.to_string_lossy().into_owned()))
 }
 
-/// Open a file or folder with its default program (a folder opens in Explorer).
+/// Open a file or folder with its default program (a folder opens in
+/// Explorer or Finder).
 #[tauri::command]
 pub fn open_path(path: String) -> Result<(), String> {
-    let path = path.replace('/', "\\");
+    let path = native(&path);
     if !Path::new(&path).exists() {
         return Err("No longer exists".to_string());
     }
-    std::process::Command::new("explorer")
+    #[cfg(windows)]
+    let program = "explorer";
+    #[cfg(target_os = "macos")]
+    let program = "open";
+    #[cfg(not(any(windows, target_os = "macos")))]
+    let program = "xdg-open";
+    std::process::Command::new(program)
         .arg(&path)
         .spawn()
         .map(|_| ())
         .map_err(|e| e.to_string())
 }
 
-/// Open a command prompt in a folder: Windows Terminal when installed,
-/// otherwise PowerShell.
+/// Open a terminal in a folder: Windows Terminal (or PowerShell) on
+/// Windows, Terminal on macOS.
 #[tauri::command]
 pub fn open_terminal(dir: String) -> Result<(), String> {
-    let dir = dir.replace('/', "\\");
+    let dir = native(&dir);
     let dir = if Path::new(&dir).is_dir() {
         dir
     } else {
@@ -192,15 +212,34 @@ pub fn open_terminal(dir: String) -> Result<(), String> {
             .map(|p| p.to_string_lossy().into_owned())
             .ok_or("No such folder")?
     };
-    let wt = std::process::Command::new("wt.exe").arg("-d").arg(&dir).spawn();
-    if wt.is_ok() {
-        return Ok(());
+    #[cfg(windows)]
+    {
+        if std::process::Command::new("wt.exe").arg("-d").arg(&dir).spawn().is_ok() {
+            return Ok(());
+        }
+        // A console program started from a windowed one gets its own console.
+        std::process::Command::new("powershell.exe")
+            .arg("-NoExit")
+            .current_dir(&dir)
+            .spawn()
+            .map(|_| ())
+            .map_err(|e| e.to_string())
     }
-    // A console program started from a windowed one gets its own console.
-    std::process::Command::new("powershell.exe")
-        .arg("-NoExit")
-        .current_dir(&dir)
-        .spawn()
-        .map(|_| ())
-        .map_err(|e| e.to_string())
+    #[cfg(target_os = "macos")]
+    {
+        std::process::Command::new("open")
+            .args(["-a", "Terminal"])
+            .arg(&dir)
+            .spawn()
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
+    {
+        std::process::Command::new("x-terminal-emulator")
+            .current_dir(&dir)
+            .spawn()
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+    }
 }

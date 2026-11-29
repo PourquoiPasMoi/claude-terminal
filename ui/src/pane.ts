@@ -1,5 +1,6 @@
 import type { Backend, HookEvent } from "./backend";
 import { ChatView } from "./chat";
+import { mod } from "./platform";
 import { EFFORTS, launchArgs, launchEffort, launchFocus, launchModel, MODELS, modelLabel } from "./launch";
 import { mascot } from "./mascot";
 import { closeMenu, menuOpenFrom, showMenuBelow } from "./menu";
@@ -266,7 +267,7 @@ export class Pane {
 
   /** Shortcuts pressed in the chat's prompt box. */
   private chatShortcut(event: KeyboardEvent): boolean {
-    if (!event.ctrlKey || event.altKey || !event.shiftKey) return false;
+    if (!mod(event) || event.altKey || !event.shiftKey) return false;
     const map: Record<string, () => void> = {
       KeyT: () => this.setChat(false),
       KeyD: () => this.host.shortcut(this, "split-right"),

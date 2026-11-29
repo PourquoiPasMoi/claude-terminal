@@ -40,6 +40,7 @@ fn default_cwd() -> String {
 }
 
 pub fn run() {
+    pty::adopt_shell_path();
     tauri::Builder::default()
         // Starting the app again (or Windows starting it) brings up the one
         // already running instead of a second copy.

@@ -165,7 +165,13 @@ pub async fn update_check(app: AppHandle, pending: State<'_, Pending>) -> Result
 /// Open the releases page in the browser, for installing by hand.
 #[tauri::command]
 pub fn open_releases() -> Result<(), String> {
-    std::process::Command::new("explorer")
+    #[cfg(windows)]
+    let program = "explorer";
+    #[cfg(target_os = "macos")]
+    let program = "open";
+    #[cfg(not(any(windows, target_os = "macos")))]
+    let program = "xdg-open";
+    std::process::Command::new(program)
         .arg(format!("https://github.com/{REPO}/releases/latest"))
         .spawn()
         .map(|_| ())

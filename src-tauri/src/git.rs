@@ -132,7 +132,7 @@ pub fn git_status(cwd: String) -> Result<GitStatus, String> {
         } else {
             None
         };
-        let full = Path::new(&root).join(&path).to_string_lossy().replace('/', "\\");
+        let full = crate::files::native(&Path::new(&root).join(&path).to_string_lossy());
         files.push(GitFile { path, full, orig, index, work });
         if files.len() >= 2000 {
             break;

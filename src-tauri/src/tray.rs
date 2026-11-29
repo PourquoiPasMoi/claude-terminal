@@ -119,9 +119,23 @@ fn reg(args: &[&str]) -> std::io::Result<std::process::Output> {
     command.output()
 }
 
-/// Whether the app starts with Windows, and whether it then starts hidden.
+/// macOS: the LaunchAgent that opens the app when you log in.
+#[cfg(target_os = "macos")]
+fn launch_agent() -> Option<std::path::PathBuf> {
+    std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join("Library/LaunchAgents/dev.claudeterminal.app.plist"))
+}
+
+/// Whether the app starts with the system, and whether it then starts hidden.
 #[tauri::command]
 pub fn autostart_get() -> (bool, bool) {
+    #[cfg(target_os = "macos")]
+    {
+        match launch_agent().and_then(|p| std::fs::read_to_string(p).ok()) {
+            Some(text) => (true, text.contains(MINIMIZED_ARG)),
+            None => (false, false),
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
     match reg(&["query", RUN_KEY, "/v", RUN_VALUE]) {
         Ok(out) if out.status.success() => {
             let text = String::from_utf8_lossy(&out.stdout);
@@ -131,25 +145,54 @@ pub fn autostart_get() -> (bool, bool) {
     }
 }
 
-/// Start with Windows (or not); `minimized` starts it hidden in the tray.
+/// Start with the system (or not); `minimized` starts it hidden in the tray.
 #[tauri::command]
 pub fn autostart_set(enabled: bool, minimized: bool) -> Result<(), String> {
-    if !enabled {
-        let _ = reg(&["delete", RUN_KEY, "/v", RUN_VALUE, "/f"]);
-        return Ok(());
-    }
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-    let mut data = format!("\"{}\"", exe.display());
-    if minimized {
-        data.push(' ');
-        data.push_str(MINIMIZED_ARG);
+    #[cfg(target_os = "macos")]
+    {
+        let path = launch_agent().ok_or("No home folder")?;
+        if !enabled {
+            let _ = std::fs::remove_file(&path);
+            return Ok(());
+        }
+        let extra = if minimized { format!("<string>{MINIMIZED_ARG}</string>") } else { String::new() };
+        let plist = format!(
+            r#"<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>dev.claudeterminal.app</string>
+  <key>ProgramArguments</key><array><string>{}</string>{extra}</array>
+  <key>RunAtLoad</key><true/>
+</dict>
+</plist>
+"#,
+            exe.display()
+        );
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+        }
+        std::fs::write(&path, plist).map_err(|e| format!("Cannot change the start-up setting: {e}"))
     }
-    let out = reg(&["add", RUN_KEY, "/v", RUN_VALUE, "/t", "REG_SZ", "/d", &data, "/f"])
-        .map_err(|e| format!("Cannot change the start-up setting: {e}"))?;
-    if !out.status.success() {
-        return Err(String::from_utf8_lossy(&out.stderr).trim().to_string());
+    #[cfg(not(target_os = "macos"))]
+    {
+        if !enabled {
+            let _ = reg(&["delete", RUN_KEY, "/v", RUN_VALUE, "/f"]);
+            return Ok(());
+        }
+        let mut data = format!("\"{}\"", exe.display());
+        if minimized {
+            data.push(' ');
+            data.push_str(MINIMIZED_ARG);
+        }
+        let out = reg(&["add", RUN_KEY, "/v", RUN_VALUE, "/t", "REG_SZ", "/d", &data, "/f"])
+            .map_err(|e| format!("Cannot change the start-up setting: {e}"))?;
+        if !out.status.success() {
+            return Err(String::from_utf8_lossy(&out.stderr).trim().to_string());
+        }
+        Ok(())
     }
-    Ok(())
 }
 
 /// Hide the window to the tray (used for "close to tray").

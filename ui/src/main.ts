@@ -12,6 +12,7 @@ import { showMenu } from "./menu";
 import { Notifier } from "./notify";
 import { Palette } from "./palette";
 import type { Pane } from "./pane";
+import { isMac, keys, mod } from "./platform";
 import { pref, setPref, watchPrefs, zoom } from "./prefs";
 import { Rain } from "./rain";
 import { Settings } from "./settings";
@@ -406,7 +407,7 @@ async function main(): Promise<void> {
     "keydown",
     (event) => {
       const inTerminal = (event.target as HTMLElement | null)?.closest?.(".xterm, .ch-input");
-      if (inTerminal && viewer.panel?.startsWith("dash:") && !event.ctrlKey && !event.altKey && event.key.length === 1) {
+      if (inTerminal && viewer.panel?.startsWith("dash:") && !mod(event) && !event.ctrlKey && !event.altKey && event.key.length === 1) {
         viewer.close();
       }
     },
@@ -416,7 +417,7 @@ async function main(): Promise<void> {
   // Shortcuts that also work outside a terminal (the terminals handle their own).
   window.addEventListener("keydown", (event) => {
     if ((event.target as HTMLElement | null)?.closest?.(".xterm")) return;
-    const ctrl = event.ctrlKey && !event.altKey;
+    const ctrl = mod(event) && !event.altKey;
     if (ctrl && event.shiftKey && event.code === "KeyK") {
       event.preventDefault();
       palette.toggle();
@@ -612,6 +613,27 @@ async function main(): Promise<void> {
   requestAnimationFrame(loop);
 
   // --- go -----------------------------------------------------------------
+  // On a Mac, shortcut labels say ⌘ instead of Ctrl.
+  if (isMac) {
+    document.body.classList.add("mac");
+    const relabel = (root: ParentNode) => {
+      const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+      for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+        if (/Ctrl\+/.test(n.nodeValue ?? "")) n.nodeValue = keys(n.nodeValue ?? "");
+      }
+      root.querySelectorAll?.("[title], [placeholder]").forEach((e) => {
+        for (const attr of ["title", "placeholder"]) {
+          const v = e.getAttribute(attr);
+          if (v && /Ctrl\+/.test(v)) e.setAttribute(attr, keys(v));
+        }
+      });
+    };
+    relabel(document.body);
+    new MutationObserver((changes) => {
+      for (const c of changes) c.addedNodes.forEach((n) => n.nodeType === 1 && relabel(n as Element));
+    }).observe(document.body, { childList: true, subtree: true });
+  }
+
   // Reopen the most recent conversation in this folder instead of starting
   // an empty one (unless turned off in Settings).
   let latest: string | null = null;

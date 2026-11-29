@@ -1,5 +1,6 @@
 import type { Backend, CommandInfo, ContextInfo, DirEntry, PlanUsage } from "./backend";
 import { GitView } from "./git";
+import { nativePath } from "./platform";
 import { VisionView } from "./vision";
 import { inUse } from "./launch";
 import { type MenuEntry, showMenu } from "./menu";
@@ -657,7 +658,7 @@ export class Hud {
 
   /** Right-click menu for a file or folder in the tree. */
   private nodeMenu(path: string, dir: boolean, root: string): MenuEntry[] {
-    const full = path.replace(/\//g, "\\");
+    const full = nativePath(path);
     const slashed = path.replace(/\\/g, "/");
     const rel = slashed.toLowerCase().startsWith(root.toLowerCase() + "/") ? slashed.slice(root.length + 1) : slashed;
     const name = slashed.split("/").pop() || slashed;

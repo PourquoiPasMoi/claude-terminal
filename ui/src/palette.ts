@@ -1,5 +1,6 @@
 import type { Backend, CommandInfo } from "./backend";
 import { GROUPS } from "./commands";
+import { mod } from "./platform";
 import { prefJson, setPrefJson } from "./prefs";
 
 export interface Snippet {
@@ -165,7 +166,7 @@ export class Palette {
           this.draw();
         }
       });
-      li.addEventListener("click", (event) => this.choose(item, event.ctrlKey));
+      li.addEventListener("click", (event) => this.choose(item, mod(event)));
       return li;
     });
     if (!rows.length) {
@@ -197,7 +198,7 @@ export class Palette {
     } else if (event.key === "Enter") {
       event.preventDefault();
       const item = this.shown[this.index];
-      if (item) this.choose(item, event.ctrlKey);
+      if (item) this.choose(item, mod(event));
     }
   }
 
