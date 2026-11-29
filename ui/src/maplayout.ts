@@ -257,3 +257,124 @@ export function linkPath(a: Box, b: Box): string {
   const r = (n: number) => Math.round(n * 10) / 10;
   return `M${r(x1)} ${r(y1)}C${r(c1.x)} ${r(c1.y)} ${r(c2.x)} ${r(c2.y)} ${r(x2)} ${r(y2)}`;
 }
+
+const BOARD_COL_GAP = 210;
+const BOARD_SUB_GAP = 48;
+const BOARD_ROW_GAP = 52;
+/** Name of the frame holding the files nothing links to, on the board. */
+export const UNLINKED = "(not linked to anything)";
+
+/**
+ * The board: every file on its own, laid out like a flowchart. Files that
+ * use others sit to their left; inside a column, files are ordered to keep
+ * links short (a few barycenter sweeps). Files with no links at all go in
+ * a block underneath. Cards with a saved position keep it.
+ */
+export function boardLayout(files: MapFile[], edges: MapEdge[], saved: Record<string, Point> = {}): Layout {
+  const linked = new Set<string>();
+  for (const e of edges) {
+    linked.add(e.from);
+    linked.add(e.to);
+  }
+  const graph = files.map((f) => f.path).filter((p) => linked.has(p));
+  const lonely = files
+    .map((f) => f.path)
+    .filter((p) => !linked.has(p))
+    .sort((a, b) => groupOf(a).localeCompare(groupOf(b)) || a.localeCompare(b));
+  const rank = ranks(
+    graph,
+    edges.map((e) => [e.from, e.to]),
+  );
+
+  const columns: string[][] = [];
+  for (const p of graph) (columns[rank.get(p)!] ??= []).push(p);
+  const cols = columns.filter(Boolean);
+  for (const c of cols) c.sort((a, b) => groupOf(a).localeCompare(groupOf(b)) || a.localeCompare(b));
+
+  // Order each column by where its neighbours are, a few times each way.
+  const preds = new Map<string, string[]>(graph.map((p) => [p, []]));
+  const succs = new Map<string, string[]>(graph.map((p) => [p, []]));
+  for (const e of edges) {
+    if (e.from === e.to) continue;
+    succs.get(e.from)?.push(e.to);
+    preds.get(e.to)?.push(e.from);
+  }
+  const pos = new Map<string, number>();
+  const measure = (c: string[]) => c.forEach((p, i) => pos.set(p, (i + 0.5) / c.length));
+  cols.forEach(measure);
+  for (let pass = 0; pass < 6; pass++) {
+    const forward = pass % 2 === 0;
+    const order = forward ? cols : [...cols].reverse();
+    for (const c of order) {
+      const centre = (p: string) => {
+        const near = (forward ? preds : succs).get(p)!.filter((n) => pos.has(n));
+        return near.length ? near.reduce((s, n) => s + pos.get(n)!, 0) / near.length : pos.get(p)!;
+      };
+      const keyed = c.map((p) => [p, centre(p)] as const);
+      keyed.sort((a, b) => a[1] - b[1]);
+      c.splice(0, c.length, ...keyed.map(([p]) => p));
+      measure(c);
+    }
+  }
+
+  // Place the columns; a very tall column wraps into side-by-side sub-columns.
+  const maxRows = Math.max(8, Math.ceil(Math.sqrt(graph.length) * 1.6));
+  const shapes = cols.map((c) => {
+    const sub = Math.ceil(c.length / maxRows);
+    return { c, sub, rows: Math.ceil(c.length / sub) };
+  });
+  const rowH = CARD_H + BOARD_ROW_GAP;
+  const tallest = Math.max(0, ...shapes.map((s) => s.rows * rowH - BOARD_ROW_GAP));
+  const cards = new Map<string, Box>();
+  let x = 0;
+  for (const s of shapes) {
+    const y0 = (tallest - (s.rows * rowH - BOARD_ROW_GAP)) / 2;
+    s.c.forEach((p, i) => {
+      const sc = Math.floor(i / s.rows);
+      const r = i % s.rows;
+      cards.set(p, { x: x + sc * (CARD_W + BOARD_SUB_GAP), y: y0 + r * rowH, w: CARD_W, h: CARD_H });
+    });
+    x += s.sub * (CARD_W + BOARD_SUB_GAP) - BOARD_SUB_GAP + BOARD_COL_GAP;
+  }
+
+  // Files with no links: a grid under the board.
+  const width = Math.max(x - BOARD_COL_GAP, CARD_W);
+  const perRow = Math.max(1, Math.min(lonely.length, Math.floor((width + GAP_X) / (CARD_W + GAP_X)) || 1, 12));
+  const top = (graph.length ? tallest + 140 : 0) + HEAD;
+  lonely.forEach((p, i) => {
+    cards.set(p, {
+      x: PAD + (i % perRow) * (CARD_W + GAP_X),
+      y: top + Math.floor(i / perRow) * (CARD_H + GAP_Y),
+      w: CARD_W,
+      h: CARD_H,
+    });
+  });
+
+  // Saved places win; cards new since then go in a row under everything.
+  const keep = [...cards.keys()].filter((p) => saved[p]);
+  if (keep.length) {
+    let bottom = 0;
+    let left = Infinity;
+    for (const p of keep) {
+      const b = cards.get(p)!;
+      b.x = saved[p].x;
+      b.y = saved[p].y;
+      bottom = Math.max(bottom, b.y + b.h);
+      left = Math.min(left, b.x);
+    }
+    let nx = left;
+    for (const p of [...cards.keys()].filter((q) => !saved[q])) {
+      const b = cards.get(p)!;
+      b.x = nx;
+      b.y = bottom + 120;
+      nx += CARD_W + GAP_X;
+    }
+  }
+
+  const frames = new Map<string, Box>();
+  if (lonely.length) {
+    const b = bounds(lonely.map((p) => cards.get(p)!));
+    frames.set(UNLINKED, { x: b.x - PAD, y: b.y - HEAD, w: b.w + PAD * 2, h: b.h + HEAD + PAD });
+  }
+  return { frames, cards, offsets: new Map() };
+}

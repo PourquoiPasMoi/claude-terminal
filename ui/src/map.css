@@ -687,3 +687,77 @@ button.map-chip:hover {
     animation: none;
   }
 }
+
+/* ---- BOARD: every file on its own, every link drawn --------------------- */
+.map-modes {
+  display: flex;
+}
+.map-modes .map-btn + .map-btn {
+  border-left: 0;
+}
+.map-modes .map-btn[aria-pressed="true"] {
+  color: var(--bright);
+  background: rgba(var(--fg-rgb), 0.18);
+  box-shadow: inset 0 -2px 0 var(--fg);
+}
+.map-card-dir {
+  display: none;
+}
+.map.board .map-card-dir {
+  display: block;
+  color: var(--dim);
+  font-size: 8.5px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin-bottom: -2px;
+}
+.map.board .map-card-doc {
+  -webkit-line-clamp: 1;
+}
+.map.board .map-card {
+  cursor: grab;
+}
+.map.board .map-stage.moving .map-card {
+  cursor: grabbing;
+}
+.map.board .map-frame {
+  cursor: inherit;
+  border-style: dashed;
+}
+/* every link stays drawn on the board, near or far */
+.map.board.far .map-link:not(.folder) {
+  display: inline;
+}
+.map.board .map-link {
+  stroke: rgba(var(--fg-rgb), 0.34);
+}
+.map.board .map-link.k-ipc {
+  stroke: var(--alert);
+}
+.map.board.focusing .map-link:not(.hot) {
+  opacity: 0.12;
+}
+/* far out on the board: the file name stays readable, the rest goes */
+.map.board.far .map-card {
+  background: color-mix(in srgb, var(--bg) 82%, var(--fg));
+  justify-content: center;
+}
+.map.board.far .map-card-top,
+.map.board.far .map-card-name {
+  visibility: visible;
+}
+.map.board.far .map-card-top {
+  justify-content: center;
+}
+.map.board.far .map-card-name {
+  flex: none;
+  max-width: 100%;
+  font-size: min(calc(12px / var(--k, 1)), 34px);
+  text-align: center;
+}
+.map.board.far .map-card-lang {
+  display: none;
+}

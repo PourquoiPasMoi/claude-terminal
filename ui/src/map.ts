@@ -1,10 +1,12 @@
 // Project map: a board of the project's files and how they connect, in the
 // app's own colours. CONSTRUCT builds it the first time, UPDATE brings it up
-// to date and marks what is new. Frames (folders) can be dragged around;
-// their places and the view are saved per project.
+// to date and marks what is new. Two looks: BOARD (every file on its own,
+// laid out like a flowchart, every link drawn) and FOLDERS (files packed in a
+// frame per folder). Cards or frames can be dragged around; their places and
+// the view are saved per project.
 
 import type { Backend, MapEdge, MapFile, MapScan } from "./backend";
-import { bounds, type Box, cardName, groupOf, type Layout, layout, linkPath, type Point } from "./maplayout";
+import { boardLayout, bounds, type Box, cardName, groupOf, type Layout, layout, linkPath, type Point, UNLINKED } from "./maplayout";
 
 export interface MapHost {
   backend: Backend;
@@ -18,6 +20,10 @@ interface SavedMap {
   v: 1;
   scan: MapScan;
   frames: Record<string, Point>;
+  /** BOARD (each file on its own) or FOLDERS (files packed by folder). */
+  mode?: "board" | "folders";
+  /** Card places on the board. */
+  cards?: Record<string, Point>;
   /** Files new, removed or changed in size at the last UPDATE. */
   fresh: string[];
   gone: string[];
@@ -89,6 +95,8 @@ export class ProjectMap {
   private meta: HTMLElement;
   private search: HTMLInputElement;
   private updateButton: HTMLButtonElement;
+  private boardButton: HTMLButtonElement;
+  private foldersButton: HTMLButtonElement;
   private zoomLabel: HTMLElement;
   private legend: HTMLElement;
   private info: HTMLElement;
@@ -135,8 +143,12 @@ export class ProjectMap {
       e.stopPropagation();
     });
     this.updateButton = button("map-btn map-primary", "UPDATE", "Read the project again and mark what is new", () => void this.build());
-    const tidy = button("map-btn", "TIDY", "Put every folder back in its place", () => this.tidy());
-    this.bar.append(mark, names, this.search, this.updateButton, tidy);
+    const tidy = button("map-btn", "TIDY", "Put everything back in its place", () => this.tidy());
+    const modes = el("div", "map-modes");
+    this.boardButton = button("map-btn", "BOARD", "Every file on its own, with every link", () => this.setMode("board"));
+    this.foldersButton = button("map-btn", "FOLDERS", "Files packed in a frame per folder", () => this.setMode("folders"));
+    modes.append(this.boardButton, this.foldersButton);
+    this.bar.append(mark, names, this.search, modes, this.updateButton, tidy);
 
     // Zoom, bottom right.
     const zoom = el("div", "map-zoom");
@@ -232,7 +244,7 @@ export class ProjectMap {
         }
         for (const path of old.keys()) if (!now.has(path)) gone.push(path);
       }
-      this.saved = { v: 1, scan, frames: before?.frames ?? {}, fresh, gone, edited, view: before?.view };
+      this.saved = { ...before, v: 1, scan, frames: before?.frames ?? {}, fresh, gone, edited, view: before?.view };
       this.showEmpty(false);
       this.render(first);
       this.persist();
@@ -306,7 +318,12 @@ export class ProjectMap {
     this.clearBoard();
     const { files, edges } = saved.scan;
     this.files = new Map(files.map((f) => [f.path, f]));
-    this.lay = layout(files, edges, saved.frames);
+    const board = this.isBoard;
+    this.el.classList.toggle("board", board);
+    this.boardButton.setAttribute("aria-pressed", String(board));
+    this.foldersButton.setAttribute("aria-pressed", String(!board));
+    this.lay = board ? boardLayout(files, edges, saved.cards ?? {}) : layout(files, edges, saved.frames);
+    const linkedFiles = new Set(edges.flatMap((e) => [e.from, e.to]));
     const fresh = new Set(saved.fresh);
     const edited = new Set(saved.edited);
 
@@ -314,8 +331,9 @@ export class ProjectMap {
       const frame = el("div", "map-frame");
       frame.dataset.group = group;
       const label = el("div", "map-frame-label");
-      const count = [...this.lay.cards.keys()].filter((p) => groupOf(p) === group).length;
+      const count = board ? files.filter((f) => !linkedFiles.has(f.path)).length : [...this.lay.cards.keys()].filter((p) => groupOf(p) === group).length;
       label.append(el("span", "map-frame-name", group || "/ (project root)"), el("span", "map-frame-count", String(count)));
+      if (group === UNLINKED) frame.classList.add("unlinked");
       frame.append(label);
       this.place(frame, box);
       this.board.append(frame);
@@ -337,10 +355,11 @@ export class ProjectMap {
       else if (edited.has(path)) card.classList.add("edited");
       const top = el("div", "map-card-top");
       top.append(el("span", "map-card-name", cardName(path)), el("span", "map-card-lang", f.lang.toUpperCase()));
+      const dir = el("div", "map-card-dir", groupOf(path) || "/");
       const doc = el("div", "map-card-doc", f.doc || `${f.lines} lines`);
       const foot = el("div", "map-card-foot");
       foot.append(el("span", "", `${f.lines} LN`), el("span", "", `${f.symbols} SYM`), el("span", "", `↙${ins.get(path) ?? 0} ↗${outs.get(path) ?? 0}`));
-      card.append(top, doc, foot);
+      card.append(dir, top, doc, foot);
       if (fresh.has(path)) card.append(el("span", "map-badge", "NEW"));
       card.title = f.doc ? `${path}\n${f.doc}` : path;
       this.place(card, box);
@@ -349,7 +368,7 @@ export class ProjectMap {
     }
 
     // Links: every file link, or (dense projects) folder links plus the selection's.
-    const dense = edges.length > DENSE;
+    const dense = !board && edges.length > DENSE;
     this.el.classList.toggle("dense", dense);
     for (const edge of edges) {
       const path = document.createElementNS(SVG, "path");
@@ -359,7 +378,7 @@ export class ProjectMap {
       this.links.append(path);
       this.edgeEls.push({ edge, path });
     }
-    this.drawFolderLinks(edges);
+    if (!board) this.drawFolderLinks(edges);
     this.route();
     this.drawLegend();
     this.drawMeta();
@@ -594,7 +613,7 @@ export class ProjectMap {
   /** Fit the whole map in view. */
   fit(animate: boolean): void {
     if (!this.lay) return;
-    const b = bounds(this.lay.frames.values());
+    const b = bounds([...this.lay.frames.values(), ...this.lay.cards.values()]);
     const r = this.stage.getBoundingClientRect();
     if (!r.width || !b.w) return;
     const k = Math.min(1.1, Math.max(MIN_K, Math.min((r.width - 80) / b.w, (r.height - 150) / b.h)));
@@ -632,9 +651,21 @@ export class ProjectMap {
     this.animFrame = requestAnimationFrame(step);
   }
 
+  private get isBoard(): boolean {
+    return (this.saved?.mode ?? "board") === "board";
+  }
+
+  private setMode(mode: "board" | "folders"): void {
+    if (!this.saved || (this.isBoard ? "board" : "folders") === mode) return;
+    this.saved.mode = mode;
+    this.render(true);
+    this.persist();
+  }
+
   private tidy(): void {
     if (!this.saved) return;
-    this.saved.frames = {};
+    if (this.isBoard) this.saved.cards = {};
+    else this.saved.frames = {};
     this.render(true);
     this.persist();
   }
@@ -667,11 +698,14 @@ export class ProjectMap {
       stage.focus({ preventScroll: true });
       const target = e.target as HTMLElement;
       const card = target.closest<HTMLElement>(".map-card");
-      const frame = target.closest<HTMLElement>(".map-frame") ?? (card ? this.frameEls.get(groupOf(card.dataset.path!)) : null);
+      const board = this.isBoard;
+      const frame = board ? null : (target.closest<HTMLElement>(".map-frame") ?? (card ? this.frameEls.get(groupOf(card.dataset.path!)) : null));
       const start = { x: e.clientX, y: e.clientY };
       const view = { ...this.view };
       const group = e.button === 0 ? frame?.dataset.group : undefined;
-      const origin = group !== undefined ? { ...this.lay!.frames.get(group)! } : null;
+      // On the board a card moves by itself; in FOLDERS its frame moves.
+      const dragged = board && card && e.button === 0 ? card.dataset.path! : null;
+      const origin = dragged ? { ...this.lay!.cards.get(dragged)! } : group !== undefined ? { ...this.lay!.frames.get(group)! } : null;
       let moved = false;
       try {
         stage.setPointerCapture(e.pointerId);
@@ -685,7 +719,8 @@ export class ProjectMap {
         const dy = ev.clientY - start.y;
         if (!moved && Math.hypot(dx, dy) < 4) return;
         moved = true;
-        if (origin && group !== undefined) this.moveFrame(group, origin.x + dx / this.view.k, origin.y + dy / this.view.k);
+        if (origin && dragged) this.moveCard(dragged, origin.x + dx / this.view.k, origin.y + dy / this.view.k);
+        else if (origin && group !== undefined) this.moveFrame(group, origin.x + dx / this.view.k, origin.y + dy / this.view.k);
         else this.setView({ ...view, x: view.x + dx, y: view.y + dy });
       };
       const up = () => {
@@ -694,7 +729,12 @@ export class ProjectMap {
         stage.removeEventListener("pointercancel", up);
         stage.classList.remove("moving", "panning");
         if (moved) {
-          if (origin && group !== undefined && this.saved) {
+          if (origin && dragged && this.saved) {
+            const cards = (this.saved.cards ??= {});
+            // Pin every card so a new file never pushes the others around.
+            for (const [p, box] of this.lay!.cards) cards[p] = { x: Math.round(box.x), y: Math.round(box.y) };
+            this.persist();
+          } else if (origin && group !== undefined && this.saved) {
             const f = this.lay!.frames.get(group)!;
             this.saved.frames[group] = { x: Math.round(f.x), y: Math.round(f.y) };
             // Pin every frame so a new folder never pushes the others around.
@@ -703,7 +743,7 @@ export class ProjectMap {
           } else this.viewChanged();
         } else if (card) {
           this.select(card.dataset.path === this.selected ? null : card.dataset.path!);
-        } else if (!frame) {
+        } else if (!frame || board) {
           this.select(null);
         }
       };
@@ -741,6 +781,15 @@ export class ProjectMap {
       } else return;
       e.stopPropagation();
     });
+  }
+
+  private moveCard(path: string, x: number, y: number): void {
+    const box = this.lay!.cards.get(path)!;
+    box.x = x;
+    box.y = y;
+    this.cardEls.get(path)!.style.transform = `translate(${x}px, ${y}px)`;
+    cancelAnimationFrame(this.routeFrame);
+    this.routeFrame = requestAnimationFrame(() => this.route());
   }
 
   private moveFrame(group: string, x: number, y: number): void {

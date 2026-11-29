@@ -608,7 +608,8 @@ fn scan(root: &str, index: bool) -> Result<MapScan, String> {
     let mut files = Vec::with_capacity(found.len());
     for (rel, abs, lang) in &found {
         let text = read_text(abs);
-        if graph.is_none() {
+        // CodeGraph does not link pages and stylesheets: read those ourselves.
+        if graph.is_none() || matches!(*lang, "html" | "css") {
             for target in imports(rel, lang, &text, &resolver) {
                 add_link(&mut links, rel, &target, "imports", 1);
             }
