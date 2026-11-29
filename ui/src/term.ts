@@ -18,7 +18,8 @@ export type Shortcut =
   | "zoom-reset"
   | "prompts"
   | "search"
-  | "chat";
+  | "chat"
+  | "remote";
 
 export interface TermHandlers {
   /** Everything the user types. */
@@ -304,6 +305,7 @@ export function createTerminal(host: HTMLElement, theme: Theme, handlers: TermHa
         { label: "Split right", hint: "Ctrl+Shift+D", action: () => handlers.shortcut("split-right") },
         { label: "Split down", hint: "Ctrl+Shift+E", action: () => handlers.shortcut("split-down") },
         { label: "Chat view", hint: "Ctrl+Shift+T", action: () => handlers.shortcut("chat") },
+        { label: "Remote Control (phone)", action: () => handlers.shortcut("remote") },
         { label: "Work panel", hint: "Ctrl+Shift+J", action: () => handlers.shortcut("work") },
         { label: "Prompts and commands", hint: "Ctrl+Shift+K", action: () => handlers.shortcut("prompts") },
         "-",

@@ -54,6 +54,7 @@ const INTERACTIVE = new Set([
   "model", "config", "resume", "permissions", "mcp", "agents", "hooks", "plugin", "plugins",
   "login", "logout", "rewind", "memory", "status", "doctor", "help", "theme", "ide", "add-dir",
   "export", "usage", "context", "cost", "release-notes", "terminal-setup", "vim", "output-style",
+  "remote-control", "rc",
 ]);
 
 const MAX_ENTRIES = 1500;

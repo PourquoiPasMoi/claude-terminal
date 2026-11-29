@@ -1021,3 +1021,22 @@ button.dash-proj:hover {
     transform: none;
   }
 }
+
+/* REMOTE button in a terminal's header: lit while Remote Control is on. */
+.pane-remote-btn.on {
+  background: rgba(var(--fg-rgb), 0.14);
+}
+.pane-remote-btn.on svg,
+.pane-remote-btn.on span {
+  stroke: var(--bright);
+  color: var(--bright);
+}
+.pane-remote-btn.on svg {
+  filter: drop-shadow(0 0 3px var(--fg));
+  animation: remote-pulse 2s ease-in-out infinite;
+}
+@keyframes remote-pulse {
+  50% {
+    filter: drop-shadow(0 0 7px var(--fg));
+  }
+}

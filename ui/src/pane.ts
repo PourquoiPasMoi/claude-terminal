@@ -49,6 +49,8 @@ export function chatDefault(): boolean {
 }
 
 const ICONS = {
+  remote:
+    '<svg viewBox="0 0 14 12"><path d="M4.5 0.5h5v11h-5z"/><path class="fill" d="M6 9.5h2v1H6z"/><path d="M11 3.5a3 3 0 0 1 0 5M12.6 2a5 5 0 0 1 0 8"/></svg><span>REMOTE</span>',
   chat: '<svg viewBox="0 0 14 12"><path d="M1.5 1.5h11v7h-6l-3 2.5v-2.5h-2z"/></svg><span>TERMINAL</span>',
   work: '<svg viewBox="0 0 14 12"><path d="M1.5 1.5h11v9h-11zM1.5 7h11"/><path class="fill" d="M2.5 8h9v1.5h-9z"/></svg><span>WORK</span>',
   right:
@@ -91,6 +93,9 @@ export class Pane {
   private chat: ChatView;
   private chatButton: HTMLButtonElement;
   private chatTimer = 0;
+  private remoteButton!: HTMLButtonElement;
+  /** Remote Control is on: the session can be followed and answered from the Claude app on a phone. */
+  private remote = loadPref("remoteDefault", "0") === "1";
 
   /** Session id to reopen on the next start (`claude --resume`). */
   private resume: string | null;
@@ -148,6 +153,9 @@ export class Pane {
       this.setChat(!this.el.classList.contains("chat-on")),
     );
     this.chatButton.classList.add("pane-chat-btn");
+    this.remoteButton = button(ICONS.remote, "Remote Control", () => this.toggleRemote());
+    this.remoteButton.classList.add("pane-remote-btn");
+    this.drawRemote();
     const workButton = button(ICONS.work, "Show or hide the work panel (Ctrl+Shift+J)", () => this.toggleWork());
     workButton.classList.add("pane-work-btn");
     button(ICONS.right, "Split right (Ctrl+Shift+D)", () => this.host.shortcut(this, "split-right"));
@@ -224,7 +232,13 @@ export class Pane {
         if (this.running) this.host.backend.resize(this.sessionId, cols, rows);
       },
       shortcut: (which) =>
-        which === "work" ? this.toggleWork() : which === "chat" ? this.setChat(true) : this.host.shortcut(this, which),
+        which === "work"
+          ? this.toggleWork()
+          : which === "chat"
+            ? this.setChat(true)
+            : which === "remote"
+              ? this.toggleRemote()
+              : this.host.shortcut(this, which),
       image: (file) => void this.pasteImage(file),
     });
     this.view.term.textarea?.addEventListener("focus", () => this.host.focus(this));
@@ -236,6 +250,7 @@ export class Pane {
     this.setChat(chatDefault(), false);
     // The chat view follows the conversation file and the terminal's state.
     this.chatTimer = window.setInterval(() => {
+      this.watchRemote();
       if (!this.el.classList.contains("chat-on")) return;
       this.chat.setTranscript(this.model.transcript);
       void this.chat.poll();
@@ -385,6 +400,56 @@ export class Pane {
     });
   }
 
+  // ---- Remote Control (follow and answer this session from a phone) ----
+
+  /** The name the session gets in the Claude app: the project folder. */
+  private remoteName(): string {
+    return this.cwd.replace(/[\\/]+$/, "").split(/[\\/]/).pop() || "Claude Terminal";
+  }
+
+  private drawRemote(): void {
+    this.remoteButton.setAttribute("aria-pressed", String(this.remote));
+    this.remoteButton.classList.toggle("on", this.remote);
+    this.remoteButton.title = this.remote
+      ? "Remote Control is on: follow and answer this session from the Claude app on your phone.\nClick for the link, the QR code or to disconnect."
+      : "Remote Control is off. Click to follow and answer this session from the Claude app on your phone.";
+  }
+
+  /**
+   * Turn Remote Control on, or, when it is on, show its panel (session
+   * link, QR code to scan with the phone, and Disconnect) in the terminal.
+   */
+  toggleRemote(): void {
+    if (!this.running) {
+      // Not started yet: it starts with Remote Control on or off.
+      this.remote = !this.remote;
+      this.drawRemote();
+      return;
+    }
+    if (!this.remote) {
+      this.remote = true;
+      this.drawRemote();
+      this.command(`/remote-control ${this.remoteName()}`);
+    } else {
+      // Claude shows the link, a QR code and Disconnect: that needs the terminal.
+      this.command("/remote-control");
+      this.setChat(false);
+    }
+  }
+
+  /** Follow what Claude's own indicator says (on, or turned off from its panel). */
+  private watchRemote(): void {
+    if (!this.running) return;
+    const screen = this.view.screenText(6);
+    let now = this.remote;
+    if (/\/rc active|Remote Control (active|connected|on)\b/i.test(screen)) now = true;
+    else if (/Remote Control (disconnected|off|not started|unavailable|failed)/i.test(screen)) now = false;
+    if (now !== this.remote) {
+      this.remote = now;
+      this.drawRemote();
+    }
+  }
+
   /** Type a slash command (or any line) into Claude's prompt and send it. */
   command(text: string): boolean {
     if (!this.running) return false;
@@ -491,7 +556,12 @@ Thinking effort: ${effort}
         cols: term.cols,
         rows: term.rows,
         cwd: this.cwd,
-        args: [...launchArgs(this.pick), ...(resume ? ["--resume", resume] : [])],
+        args: [
+          ...launchArgs(this.pick),
+          ...(resume ? ["--resume", resume] : []),
+          // A new conversation can start with Remote Control on.
+          ...(this.remote && !resume ? ["--remote-control", this.remoteName()] : []),
+        ],
         focus: launchFocus(),
         onData: (bytes) => {
           if (mine !== this.generation) return;
@@ -519,6 +589,12 @@ Thinking effort: ${effort}
       this.resumed = resume;
       this.model.online();
       if (resume) await this.restoreHistory(resume);
+      // A reopened conversation gets Remote Control once it is up.
+      if (resume && this.remote) {
+        window.setTimeout(() => {
+          if (this.running && this.sessionId === id) this.command(`/remote-control ${this.remoteName()}`);
+        }, 3500);
+      }
       void this.refreshUsage(true);
       window.clearInterval(this.usageTimer);
       this.usageTimer = window.setInterval(() => void this.refreshUsage(false), 30_000);

@@ -22,6 +22,7 @@ Built with Tauri 2, Rust and TypeScript. The Windows installer is about 3 MB.
 - Four themes (Matrix, Amber, Cobalt, Slate), a font picker and adjustable text size.
 - Drop files on a terminal to paste their paths. Paste an image to hand it to Claude.
 - A VISION tab shows every image Claude looks at (screenshots, image files, images you paste) as a hologram.
+- Remote Control per terminal: a REMOTE button lets you follow and answer that session from the Claude app on your phone.
 - Tray icon with a menu, an option to start with Windows (and hidden in the tray), and close-to-tray.
 - Built-in updates: Settings checks GitHub for a new version and installs it over the current one.
 
