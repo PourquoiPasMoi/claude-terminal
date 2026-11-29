@@ -768,16 +768,51 @@ button.map-chip:hover {
   z-index: 15;
   background: var(--bg);
 }
-body.map-full #side,
-body.map-full #side-divider,
-body.map-full #hud-divider,
-body.map-full #hud {
+body.map-full #stage > #side,
+body.map-full #stage > #side-divider,
+body.map-full #stage > #hud-divider,
+body.map-full #stage > #hud {
   visibility: hidden;
 }
+/* the glyph trails and sparks over a panel while it breaks up or comes back */
 .map-wipe {
+  position: fixed;
+  z-index: 17;
+  pointer-events: none;
+}
+/* a panel cut into strips: each strip is a full copy, clipped to its slice */
+.map-shards {
   position: fixed;
   z-index: 16;
   pointer-events: none;
+  overflow: visible;
+}
+.map-shard {
+  position: absolute;
+  inset: 0;
+  will-change: transform, opacity;
+}
+.map-shard > .map-shard-copy {
+  position: absolute;
+  left: 0;
+  top: 0;
+  margin: 0;
+}
+/* the frame that leads the map as it grows or shrinks */
+.map-grow-edge {
+  position: fixed;
+  z-index: 18;
+  pointer-events: none;
+  border: 1px solid var(--bright);
+  box-shadow: 0 0 18px rgba(var(--fg-rgb), 0.55), inset 0 0 22px rgba(var(--fg-rgb), 0.25);
+}
+.map-scan {
+  position: fixed;
+  z-index: 18;
+  height: 2px;
+  pointer-events: none;
+  background: linear-gradient(90deg, transparent, var(--bright) 20%, var(--bright) 80%, transparent);
+  box-shadow: 0 0 14px var(--fg), 0 0 40px rgba(var(--fg-rgb), 0.5);
 }
 .map-full-btn {
   display: inline-flex;
