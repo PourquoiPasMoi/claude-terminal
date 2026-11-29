@@ -1,4 +1,4 @@
-// One-command release:   node scripts/release.mjs notes/v<version>.md [--no-publish] [--windows-only]
+// One-command release:   node scripts/release.mjs notes/v<version>.md [--no-publish] [--windows-only] [--mac-run=<id>]
 //
 // Windows is built here; macOS is built on GitHub (the "macOS build" workflow),
 // started at the beginning so both build at the same time. The macOS update
@@ -53,8 +53,9 @@ const keyPath = process.env.UPDATER_KEY ?? path.join(os.homedir(), ".tauri", "cl
 if (!fs.existsSync(keyPath)) fail(`updater key missing at ${keyPath} (without it, installed copies can't update)`);
 
 // Start the macOS build on GitHub now, from the pushed commit.
-let macRun = null;
-if (withMac) {
+// --mac-run=<id> reuses a finished macOS build of this same commit.
+let macRun = args.find((a) => a.startsWith("--mac-run="))?.split("=")[1] ?? null;
+if (withMac && !macRun) {
   const head = execSync("git rev-parse HEAD", { cwd: root, encoding: "utf8" }).trim();
   execSync("git fetch -q origin main", { cwd: root });
   const remote = execSync("git rev-parse origin/main", { cwd: root, encoding: "utf8" }).trim();
@@ -125,7 +126,7 @@ if (withMac) {
   const dmg = `ClaudeTerminal_${version}_universal.dmg`;
   const archive = `ClaudeTerminal_${version}_universal.app.tar.gz`;
   for (const f of [dmg, archive]) if (!fs.existsSync(path.join(macDir, f))) fail(`macOS build is missing ${f}`);
-  const sign = spawnSync("npx", ["tauri", "signer", "sign", "--private-key-path", keyPath, "--password", "", path.join(macDir, archive)], {
+  const sign = spawnSync("npx", ["tauri", "signer", "sign", "--private-key-path", `"${keyPath}"`, `"${path.join(macDir, archive)}"`], {
     cwd: root,
     shell: true,
     encoding: "utf8",
