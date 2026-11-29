@@ -334,6 +334,8 @@ export interface Backend {
   installUpdate(onProgress: (progress: UpdateProgress) => void): Promise<void>;
   minimize(): void;
   toggleMaximize(): void;
+  /** Enter or leave full screen; resolves to the new state. */
+  toggleFullscreen(): Promise<boolean>;
   close(): void;
 }
 

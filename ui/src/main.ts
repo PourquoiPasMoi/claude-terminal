@@ -572,6 +572,29 @@ async function main(): Promise<void> {
 
   el("win-min").addEventListener("click", () => backend.minimize());
   el("win-max").addEventListener("click", () => backend.toggleMaximize());
+  // Full screen button: Mac only (Windows already has maximize).
+  const fullBtn = el("win-full");
+  const toggleFullscreen = async () => {
+    const on = await backend.toggleFullscreen();
+    fullBtn.classList.toggle("on", on);
+    fullBtn.setAttribute("aria-label", on ? "Exit full screen" : "Full screen");
+  };
+  if (isMac) {
+    fullBtn.hidden = false;
+    fullBtn.addEventListener("click", toggleFullscreen);
+    // Ctrl+Cmd+F, the usual Mac shortcut, works everywhere in the window.
+    window.addEventListener(
+      "keydown",
+      (event) => {
+        if (event.metaKey && event.ctrlKey && !event.altKey && !event.shiftKey && event.code === "KeyF") {
+          event.preventDefault();
+          event.stopPropagation();
+          void toggleFullscreen();
+        }
+      },
+      true,
+    );
+  }
   // ---- closing: to the tray, and never quit in the middle of Claude's work unasked ----
   const busyPanes = () => workspace.panes.filter((p) => p.isRunning && p.model.busy);
   let asking = false;

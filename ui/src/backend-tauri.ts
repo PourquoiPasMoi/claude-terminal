@@ -228,6 +228,16 @@ export function createBackend(): Backend {
     toggleMaximize() {
       appWindow.toggleMaximize().catch(report("toggleMaximize"));
     },
+    async toggleFullscreen() {
+      try {
+        const next = !(await appWindow.isFullscreen());
+        await appWindow.setFullscreen(next);
+        return next;
+      } catch (err) {
+        report("toggleFullscreen")(err);
+        return false;
+      }
+    },
     close() {
       appWindow.close().catch(report("close"));
     },

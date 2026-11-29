@@ -388,6 +388,9 @@ export function createBackend(): Backend {
     },
     minimize() {},
     toggleMaximize() {},
+    async toggleFullscreen() {
+      return false;
+    },
     close() {},
   };
 }

@@ -124,6 +124,13 @@ button:focus-visible {
 .win button:hover {
   background: rgba(var(--fg-rgb), 0.12);
 }
+#win-full .exit,
+#win-full.on .enter {
+  display: none;
+}
+#win-full.on .exit {
+  display: inline;
+}
 #win-close:hover {
   background: #c8382f;
 }
