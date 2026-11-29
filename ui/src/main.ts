@@ -1,5 +1,5 @@
 import { loadBackend } from "./backend";
-import { initVoice, speechOn } from "./voice";
+import { initVoice, speechOn, voiceName } from "./voice";
 import { initListener } from "./listen";
 import { playBoot } from "./boot";
 import { Dashboard } from "./dashboard";
@@ -90,7 +90,12 @@ async function main(): Promise<void> {
     }
   });
   // With spoken replies on, Voicebox is up before the first reply arrives.
-  if (speechOn() && !backend.demo) void backend.voiceLaunch().catch(() => {});
+  if (speechOn() && !backend.demo) {
+    void backend
+      .voiceLaunch()
+      .then((up) => (up ? backend.voiceWarm(voiceName()) : undefined))
+      .catch(() => {});
+  }
   const cwd = load("cwd") || (await backend.defaultCwd());
 
   const rain = new Rain(el<HTMLCanvasElement>("rain"), theme);

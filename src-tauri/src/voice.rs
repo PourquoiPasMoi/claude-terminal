@@ -471,13 +471,48 @@ async fn speak(text: &str, profile: &str) -> Result<Vec<u8>, String> {
     Ok(bytes)
 }
 
-/// Load the speech and transcription models now, so the first reply or the
-/// first thing you say is not held up while Voicebox loads them.
+/// When the models were last warmed up.
+static WARMED: tokio::sync::Mutex<Option<std::time::Instant>> = tokio::sync::Mutex::const_new(None);
+
+/// Half a second of silence as a 16 kHz WAV, for the warm-up.
+fn silent_wav() -> Vec<u8> {
+    let samples = 8000u32;
+    let mut w = Vec::with_capacity(44 + samples as usize * 2);
+    w.extend_from_slice(b"RIFF");
+    w.extend_from_slice(&(36 + samples * 2).to_le_bytes());
+    w.extend_from_slice(b"WAVEfmt ");
+    w.extend_from_slice(&16u32.to_le_bytes());
+    w.extend_from_slice(&1u16.to_le_bytes());
+    w.extend_from_slice(&1u16.to_le_bytes());
+    w.extend_from_slice(&16000u32.to_le_bytes());
+    w.extend_from_slice(&32000u32.to_le_bytes());
+    w.extend_from_slice(&2u16.to_le_bytes());
+    w.extend_from_slice(&16u16.to_le_bytes());
+    w.extend_from_slice(b"data");
+    w.extend_from_slice(&(samples * 2).to_le_bytes());
+    w.resize(44 + samples as usize * 2, 0);
+    w
+}
+
+/// Get the speech and transcription models ready, so the first reply or the
+/// first thing you say is not held up. Loading is not enough on a graphics
+/// card: the first real use there takes half a minute while it starts up, so
+/// this also makes one tiny bit of speech and transcribes half a second of
+/// silence. Done at most every ten minutes; calls meanwhile return at once.
 #[tauri::command(async)]
-pub async fn voice_warm() -> Result<(), String> {
+pub async fn voice_warm(profile: Option<String>) -> Result<(), String> {
+    let Ok(mut warmed) = WARMED.try_lock() else { return Ok(()) };
+    if warmed.is_some_and(|at| at.elapsed() < Duration::from_secs(600)) {
+        return Ok(());
+    }
     for model in MODELS {
         send_json(reqwest::Method::POST, "/models/load", &json!({ "model_name": model })).await?;
     }
+    transcribe(silent_wav()).await?;
+    if let Some(name) = profile.filter(|p| !p.trim().is_empty()) {
+        speak("Hello.", name.trim()).await?;
+    }
+    *warmed = Some(std::time::Instant::now());
     Ok(())
 }
 
@@ -580,6 +615,7 @@ mod tests {
             let wav = speak("Testing one two.", "Lou").await.expect("speak");
             assert_eq!(&wav[..4], b"RIFF");
             println!("speech: {} bytes", wav.len());
+            voice_warm(Some("Lou".into())).await.expect("warm");
             let heard = transcribe(wav).await.expect("transcribe");
             println!("heard: {heard}");
             assert!(heard.to_lowercase().contains("testing"), "heard {heard:?}");

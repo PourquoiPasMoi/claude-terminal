@@ -429,7 +429,7 @@ export class Pane {
     if (on) {
       this.orb.setName(voiceName());
       this.orb.start();
-      if (!this.host.backend.demo) void this.host.backend.voiceWarm().catch(() => {});
+      if (!this.host.backend.demo) void this.host.backend.voiceWarm(voiceName()).catch(() => {});
     } else {
       this.orb.stop();
     }
@@ -571,7 +571,7 @@ export class Pane {
     this.talking = true;
     this.orb.setTalk("listening");
     // Have the transcription model ready by the time you stop talking.
-    void this.host.backend.voiceWarm().catch(() => {});
+    void this.host.backend.voiceWarm(voiceName()).catch(() => {});
     try {
       const text = await mic.record();
       if (text && !this.disposed) {

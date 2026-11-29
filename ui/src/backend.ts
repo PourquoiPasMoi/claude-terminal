@@ -519,7 +519,7 @@ export interface Backend {
   /** What was said in a WAV recording, as text. */
   voiceTranscribe(wav: ArrayBuffer): Promise<string>;
   /** Load the speech and transcription models ahead of use. */
-  voiceWarm(): Promise<void>;
+  voiceWarm(profile: string): Promise<void>;
   minimize(): void;
   toggleMaximize(): void;
   /** Enter or leave full screen; resolves to the new state. */
