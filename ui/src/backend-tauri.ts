@@ -340,6 +340,9 @@ export function createBackend(): Backend {
     voiceQuiet(quiet) {
       return invoke<void>("voice_quiet", { quiet });
     },
+    voiceWarm() {
+      return invoke<void>("voice_warm");
+    },
     voiceTranscribe(wav) {
       return invoke<string>("voice_transcribe", new Uint8Array(wav));
     },

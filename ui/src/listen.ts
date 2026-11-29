@@ -8,7 +8,7 @@
  */
 
 /** How long a pause ends what you are saying, in seconds. */
-const END_SILENCE = 1.4;
+const END_SILENCE = 1.0;
 /** Give up when nothing is said for this long, in seconds. */
 const NO_SPEECH = 8;
 /** The longest recording, in seconds. */

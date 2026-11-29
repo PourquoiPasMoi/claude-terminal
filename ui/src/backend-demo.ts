@@ -553,6 +553,7 @@ export function createBackend(): Backend {
       return demoSpeech(text);
     },
     async voiceQuiet() {},
+    async voiceWarm() {},
     async voiceTranscribe() {
       return "What changed in the last update?";
     },

@@ -125,7 +125,6 @@ export class Pane {
   private orb: OrbView;
   /** Claude's latest reply text, spoken once it stops working. */
   private lastReply = "";
-  private quietTicks = 0;
   private lastLog: LogEntry | undefined;
   private typingNow = false;
   /** This pane is the one listening to the microphone. */
@@ -281,7 +280,6 @@ export class Pane {
       reply: (text, recent) => {
         if (!recent) return;
         this.lastReply = text;
-        this.quietTicks = 0;
         this.orb.setCaption(caption(text));
       },
       typing: (on) => (this.typingNow = on),
@@ -426,6 +424,7 @@ export class Pane {
     if (on) {
       this.orb.setName(voiceName());
       this.orb.start();
+      if (!this.host.backend.demo) void this.host.backend.voiceWarm().catch(() => {});
     } else {
       this.orb.stop();
     }
@@ -455,15 +454,10 @@ export class Pane {
       if (top?.label === "FAILED") this.orb.glitch();
     }
     if (!this.lastReply) return;
-    if (this.model.working) {
-      this.quietTicks = 0;
-      return;
-    }
-    // Quiet for two checks in a row: that was the last text of the turn.
-    if (++this.quietTicks < 2) return;
+    // Spoken once Claude has finished its turn (its last text is the answer).
+    if (this.model.working) return;
     const text = this.lastReply;
     this.lastReply = "";
-    this.quietTicks = 0;
     voice()?.say(text);
   }
 
@@ -517,6 +511,8 @@ export class Pane {
     }
     this.talking = true;
     this.orb.setTalk("listening");
+    // Have the transcription model ready by the time you stop talking.
+    void this.host.backend.voiceWarm().catch(() => {});
     try {
       const text = await mic.record();
       if (text && !this.disposed) {

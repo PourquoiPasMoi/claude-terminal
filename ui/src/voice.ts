@@ -34,6 +34,7 @@ export function setOrb(on: boolean): void {
 const MAX_SPOKEN = 900;
 const CHUNK_MIN = 40;
 const CHUNK_MAX = 220;
+const CHUNK_START = 130;
 
 /** The prose of a reply, as it should be read aloud: no code, links, tables or markup. */
 export function plainProse(markdown: string): string {
@@ -97,12 +98,15 @@ export function speakable(markdown: string): string[] {
   for (const raw of sentences) {
     const s = raw.replace(/\s+/g, " ").trim();
     if (!s || !/[\p{L}\p{N}]/u.test(s)) continue;
-    if (line && line.length + s.length + 1 > CHUNK_MAX) {
+    // The first piece is one sentence and the second stays short, so the voice
+    // starts quickly and the next piece is ready before the first one ends.
+    const max = out.length < 2 ? CHUNK_START : CHUNK_MAX;
+    if (line && line.length + s.length + 1 > max) {
       out.push(line);
       line = "";
     }
     line = line ? `${line} ${s}` : s;
-    if (line.length >= CHUNK_MIN) {
+    if (out.length === 0 || line.length >= CHUNK_MIN) {
       out.push(line);
       line = "";
     }

@@ -166,6 +166,7 @@ pub fn run() {
             voice::voice_speak,
             voice::voice_quiet,
             voice::voice_transcribe,
+            voice::voice_warm,
         ])
         .build(tauri::generate_context!())
         .expect("error while building Claude Terminal")

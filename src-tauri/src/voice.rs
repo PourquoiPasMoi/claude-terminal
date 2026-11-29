@@ -9,7 +9,7 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 use std::time::Duration;
 
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use serde_json::{json, Value};
 use tauri::ipc::{Channel, Response};
 use tauri::State;
@@ -435,11 +435,6 @@ pub async fn voice_apply(name: String, voice: String) -> Result<(), String> {
 
 // ---- speaking ----------------------------------------------------------------
 
-#[derive(Deserialize)]
-struct Generation {
-    id: String,
-}
-
 /// The id of the Voicebox profile with this name.
 async fn profile_id(name: &str) -> Result<String, String> {
     let profiles = get_json("/profiles").await?;
@@ -455,46 +450,35 @@ async fn profile_id(name: &str) -> Result<String, String> {
 
 /// Turn text into speech; returns the WAV bytes.
 ///
-/// Uses /generate, not /speak: /speak also tells the Voicebox app to play the
-/// speech itself, so every reply was heard twice, out of step.
+/// Uses /generate/stream, not /speak: /speak also tells the Voicebox app to
+/// play the speech itself, so every reply was heard twice, out of step. The
+/// stream route answers with the audio in one request, with no waiting for a
+/// saved file.
 async fn speak(text: &str, profile: &str) -> Result<Vec<u8>, String> {
     let id = profile_id(profile).await?;
-    let made: Generation = serde_json::from_value(
-        send_json(
-            reqwest::Method::POST,
-            "/generate",
-            &json!({ "text": text, "profile_id": id, "engine": "kokoro" }),
-        )
-        .await?,
-    )
-    .map_err(|_| "Voicebox gave no generation id".to_string())?;
-
-    let mut waited = 0u64;
-    loop {
-        let item = get_json(&format!("/history/{}", made.id)).await?;
-        match item.get("status").and_then(Value::as_str) {
-            Some("completed") => break,
-            Some("failed") | Some("error") => {
-                let why = item.get("error").and_then(Value::as_str).unwrap_or("it failed");
-                return Err(format!("Voicebox could not make the speech: {why}"));
-            }
-            _ => {}
-        }
-        waited += 1;
-        if waited > 400 {
-            return Err("Voicebox took too long to make the speech.".into());
-        }
-        tokio::time::sleep(Duration::from_millis(150)).await;
-    }
-    let c = client(30)?;
-    let res = local(&c, reqwest::Method::GET, &format!("/audio/{}", made.id))
+    let c = client(60)?;
+    let res = local(&c, reqwest::Method::POST, "/generate/stream")
+        .json(&json!({ "text": text, "profile_id": id, "engine": "kokoro" }))
         .send()
         .await
-        .map_err(|e| e.to_string())?;
-    if !res.status().is_success() {
-        return Err(format!("Voicebox answered {} for the audio", res.status()));
+        .map_err(|_| "Voicebox is not running".to_string())?;
+    let status = res.status();
+    let bytes = res.bytes().await.map_err(|e| e.to_string())?.to_vec();
+    if !status.is_success() {
+        let why = String::from_utf8_lossy(&bytes).chars().take(160).collect::<String>();
+        return Err(format!("Voicebox could not make the speech ({status}): {why}"));
     }
-    Ok(res.bytes().await.map_err(|e| e.to_string())?.to_vec())
+    Ok(bytes)
+}
+
+/// Load the speech and transcription models now, so the first reply or the
+/// first thing you say is not held up while Voicebox loads them.
+#[tauri::command(async)]
+pub async fn voice_warm() -> Result<(), String> {
+    for model in MODELS {
+        send_json(reqwest::Method::POST, "/models/load", &json!({ "model_name": model })).await?;
+    }
+    Ok(())
 }
 
 #[tauri::command(async)]
