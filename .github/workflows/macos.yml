@@ -82,7 +82,8 @@ jobs:
             mv "$file.universal" "$file"
             chmod +x "$file"
           done
-          codesign --force --deep --sign - "$APP"
+          # Signed the way the single-machine build was: ad hoc, hardened runtime.
+          codesign --force --deep --options runtime --sign - "$APP"
           codesign --verify --deep --strict "$APP"
           for file in "$APP"/Contents/MacOS/*; do
             lipo -archs "$file" | grep -q arm64
