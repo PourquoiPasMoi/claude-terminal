@@ -1,4 +1,4 @@
-import type { Backend, HookEvent, LinkEvent, MapScan, Peer, PlanDoc, PlanOp, SpawnOptions, ToolReport } from "./backend";
+import type { Backend, HookEvent, LinkEvent, MapScan, Peer, PlanDoc, PlanOp, ProjectSync, SpawnOptions, ToolReport } from "./backend";
 import { demoMap } from "./mapdemo";
 
 let demoPeers: Peer[] = [
@@ -6,6 +6,9 @@ let demoPeers: Peer[] = [
   { id: "pc3", name: "Home PC", os: "Windows", version: "0.43.0", paired: false, known: true, nearby: false, route: "", outdated: false },
   { id: "pc2", name: "Office PC", os: "Windows", version: "0.43.0", paired: false, known: false, nearby: true, route: "", outdated: false },
   { id: "old", name: "Old laptop", os: "Windows", version: "0.42.0", paired: false, known: false, nearby: true, route: "", outdated: true },
+];
+let demoSynced: ProjectSync[] = [
+  { path: "C:/Users/me/project", key: "project", status: { at: Date.now(), with: ["MacBook Air"], pulled: 3, pushed: 12, removed: 0, conflicts: ["src/auth.ts"], note: "", held: false } },
 ];
 let linkListener: (event: LinkEvent) => void = () => {};
 let demoPairDone: () => void = () => {};
@@ -492,6 +495,24 @@ export function createBackend(): Backend {
       ];
     },
     onSetupProgress() {},
+    async filesyncList() {
+      return demoSynced;
+    },
+    async filesyncSet(path: string, on: boolean) {
+      const key = (path.replace(/[\\/]+$/, "").split(/[\\/]/).pop() ?? path).toLowerCase().replace(/[^a-z0-9]/g, "");
+      demoSynced = demoSynced.filter((p) => p.key !== key);
+      if (on) demoSynced = [...demoSynced, { path, key, status: { at: Date.now(), with: ["MacBook Air"], pulled: 0, pushed: 0, removed: 0, conflicts: [], note: "", held: false } }];
+      return demoSynced;
+    },
+    async filesyncAllow() {},
+    async filesyncBackups(path: string) {
+      return `${path}/../.claude-terminal-backups`;
+    },
+    async filesyncRun() {
+      demoSynced = demoSynced.map((p) => ({ ...p, status: { ...p.status, at: Date.now() } }));
+      return demoSynced;
+    },
+    onFilesyncChanged() {},
     async netsyncRemoteIndex() {
       const now = Date.now();
       return {

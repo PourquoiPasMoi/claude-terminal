@@ -1214,6 +1214,21 @@ input.switch.danger:checked::after {
   cursor: default;
 }
 
+/* A project whose files are kept in sync wears two arrows after its name. */
+.proj-sync {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  color: var(--dim);
+}
+.proj-sync.ok {
+  color: var(--fg);
+  filter: drop-shadow(0 0 4px rgba(var(--fg-rgb), 0.6));
+}
+.proj-sync.alert {
+  color: var(--alert);
+}
+
 /* The code two computers show while they are being connected. */
 .net-code {
   display: block;

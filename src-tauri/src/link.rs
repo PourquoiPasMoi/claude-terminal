@@ -457,7 +457,7 @@ impl Link {
             while let Ok((send, recv)) = serving.accept_bi().await {
                 let link = link.clone();
                 tauri::async_runtime::spawn(async move {
-                    let _ = link.serve(send, recv).await;
+                    let _ = link.serve(&id.to_string(), send, recv).await;
                 });
             }
             let mut conns = lock(&link.conns);
@@ -495,7 +495,7 @@ impl Link {
         });
     }
 
-    async fn serve(self: &Arc<Self>, mut send: SendStream, mut recv: RecvStream) -> Result<(), String> {
+    async fn serve(self: &Arc<Self>, peer: &str, mut send: SendStream, mut recv: RecvStream) -> Result<(), String> {
         let mut len = [0u8; 4];
         recv.read_exact(&mut len).await.map_err(|e| e.to_string())?;
         let len = u32::from_be_bytes(len) as usize;
@@ -509,10 +509,13 @@ impl Link {
         if path.starts_with("/bundle") {
             return crate::bundle::serve(&path, &body, &mut send).await;
         }
-        let host = self.host.clone();
-        let reply = tauri::async_runtime::spawn_blocking(move || host.handle(&path, &body))
-            .await
-            .unwrap_or_else(|_| Reply::new(500, b"failed"));
+        let reply = if path.starts_with("/sync/fetch") {
+            // The other computer has newer files: this one goes and gets them.
+            crate::filesync::serve_fetch(self, peer, &path, &body).await
+        } else {
+            let host = self.host.clone();
+            tauri::async_runtime::spawn_blocking(move || host.handle(&path, &body)).await.unwrap_or_else(|_| Reply::new(500, b"failed"))
+        };
         send.write_all(&reply.status.to_be_bytes()).await.map_err(|e| e.to_string())?;
         send.write_all(&reply.body).await.map_err(|e| e.to_string())?;
         send.finish().map_err(|e| e.to_string())
@@ -559,6 +562,10 @@ impl Link {
     /// Ask a connected computer something, and get the answer's stream once
     /// it said yes (status 200).
     pub(crate) async fn open(self: &Arc<Self>, id: &str, path: &str, body: &[u8]) -> Result<RecvStream, String> {
+        self.open_within(id, path, body, REQUEST_TIMEOUT).await
+    }
+
+    async fn open_within(self: &Arc<Self>, id: &str, path: &str, body: &[u8], patience: Duration) -> Result<RecvStream, String> {
         let key = id.parse::<EndpointId>().map_err(|_| "That computer is not on the list any more.".to_string())?;
         let name = self.name_of(&key);
         let ask = async {
@@ -585,16 +592,26 @@ impl Link {
             recv.read_exact(&mut status).await.map_err(|e| format!("{name} did not answer: {e}"))?;
             Ok::<_, String>((u16::from_be_bytes(status), recv))
         };
-        let (status, recv) = timeout(REQUEST_TIMEOUT, ask).await.map_err(|_| format!("{name} did not answer"))??;
+        let (status, recv) = timeout(patience, ask).await.map_err(|_| format!("{name} did not answer"))??;
         if status != 200 {
             return Err(format!("{name} answered {status}"));
         }
         Ok(recv)
     }
 
+    /// Tell the interface something happened.
+    pub(crate) fn emit(&self, event: &str, payload: Value) {
+        self.host.emit(event, payload);
+    }
+
     /// Ask a connected computer something and read the whole answer.
     pub(crate) async fn request(self: &Arc<Self>, id: &str, path: &str, body: &[u8]) -> Result<Answer, String> {
-        let mut recv = self.open(id, path, body).await?;
+        self.request_slow(id, path, body, REQUEST_TIMEOUT).await
+    }
+
+    /// The same, for work that takes the other computer a while to answer.
+    pub(crate) async fn request_slow(self: &Arc<Self>, id: &str, path: &str, body: &[u8], patience: Duration) -> Result<Answer, String> {
+        let mut recv = self.open_within(id, path, body, patience).await?;
         let bytes = timeout(REQUEST_TIMEOUT * 5, recv.read_to_end(ANSWER_MAX))
             .await
             .map_err(|_| "the answer took too long".to_string())?
@@ -655,7 +672,8 @@ impl Link {
         let nonce = random32();
         let mut hello = self.me();
         hello["commit"] = json!(hex(blake3::hash(&nonce).as_bytes()));
-        write_msg(&mut send, &hello).await?;
+        // Turned away at the door shows up here or at the first answer.
+        write_msg(&mut send, &hello).await.map_err(|_| TURNED_AWAY.to_string())?;
         let theirs = timeout(DIAL_TIMEOUT, read_msg(&mut recv)).await.map_err(|_| "It did not answer.".to_string())?.map_err(|_| TURNED_AWAY.to_string())?;
         let their_nonce = unhex(&text(&theirs, "nonce")).filter(|n| n.len() == 32).ok_or("bad answer")?;
         write_msg(&mut send, &json!({ "nonce": hex(&nonce) })).await?;
@@ -894,6 +912,7 @@ pub(crate) mod testing {
             match path.split('?').next().unwrap_or("") {
                 "/hello" => Reply::ok(json!({ "name": self.name, "os": "TestOS", "version": "9.9.9" }).to_string().into_bytes()),
                 "/echo" => Reply::ok(body.to_vec()),
+                route if route.starts_with("/sync/") => crate::filesync::handle(&|| {}, route, &q, body),
                 "/tree" => {
                     let base = PathBuf::from(q.get("project").cloned().unwrap_or_default());
                     let mut files = Vec::new();

@@ -344,6 +344,7 @@ fn instructions(app: &AppHandle) -> String {
         others = if others.is_empty() { "none".to_string() } else { others.join(", ") },
     );
     text.push_str(&crate::plans::instructions(app));
+    text.push_str(&crate::filesync::instructions());
     if enabled(app) {
         if let Ok(index) = fs::read_to_string(dir(app).join("INDEX.md")) {
             let index: String = index.chars().take(6000).collect();
@@ -560,12 +561,13 @@ pub(crate) fn mcp(app: &AppHandle, body: &[u8]) -> Option<Value> {
         "tools/list" => {
             let mut list = tools().as_array().cloned().unwrap_or_default();
             list.extend(crate::plans::tools());
+            list.extend(crate::filesync::tools());
             json!({ "tools": list })
         }
         "tools/call" => {
             let name = msg["params"]["name"].as_str().unwrap_or("");
             let args = msg["params"].get("arguments").cloned().unwrap_or(json!({}));
-            let answer = crate::plans::call(app, name, &args).unwrap_or_else(|| call(app, name, &args));
+            let answer = crate::plans::call(app, name, &args).or_else(|| crate::filesync::call(name, &args)).unwrap_or_else(|| call(app, name, &args));
             match answer {
                 Ok(text) => json!({ "content": [{ "type": "text", "text": text }] }),
                 Err(text) => json!({ "content": [{ "type": "text", "text": text }], "isError": true }),

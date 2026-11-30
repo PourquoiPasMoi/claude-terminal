@@ -1,4 +1,4 @@
-import type { Backend, BrainInfo, Peer, RemoteIndex, SessionInfo, SyncReport, ToolItem, ToolReport } from "./backend";
+import type { Backend, BrainInfo, Peer, ProjectSync, RemoteIndex, SessionInfo, SyncReport, ToolItem, ToolReport } from "./backend";
 import { Dialog } from "./dialog";
 import { LinkFlows } from "./link";
 import { isMac } from "./platform";
@@ -21,6 +21,8 @@ export interface NetworkHost {
   addProject(path: string): void;
   /** Conversations changed on disk, or the remote lists changed: redraw. */
   synced(): void;
+  /** Something shown next to a project changed: draw the list again. */
+  redraw(): void;
   /** Start Claude in a folder and give it a first prompt (`terminal`: in the terminal view). */
   startWith(cwd: string, prompt: string, terminal?: boolean): void;
 }
@@ -62,6 +64,18 @@ export function internetOn(): boolean {
   return pref("netInternet") !== "0";
 }
 
+/** How often the files of synced projects are compared. */
+const FILES_EVERY = 8000;
+
+/** How a synced project stands, for its mark in the sessions panel. */
+export interface FileSyncMark {
+  key: string;
+  /** ok: the same everywhere reachable. waiting: no other computer reachable. alert: something to look at. */
+  state: "ok" | "waiting" | "alert";
+  tip: string;
+  held: boolean;
+}
+
 /** How often the shared memory is synced. */
 const BRAIN_EVERY = 30_000;
 
@@ -93,6 +107,9 @@ export class Network {
   brainError = "";
   brainSynced: { at: number; pulled: number; pushed: number } | null = null;
   private applying = false;
+  /** Projects whose files are kept the same on the connected computers. */
+  synced: ProjectSync[] = [];
+  private filesBusy = false;
   /** Why connecting could not be turned on, if it could not. */
   startError = "";
   /** The dialogs for connecting two computers. */
@@ -115,6 +132,9 @@ export class Network {
     window.setInterval(() => void this.loadIndexes(), 20_000);
     window.setInterval(() => void this.syncTools(), TOOLS_EVERY);
     window.setInterval(() => void this.syncBrain(), BRAIN_EVERY);
+    window.setInterval(() => void this.syncFiles(), FILES_EVERY);
+    host.backend.onFilesyncChanged(() => void this.loadSynced());
+    void this.loadSynced();
     void this.configureBrain();
     watchPrefs((key) => {
       if (key === "netTools") void this.syncTools();
@@ -166,6 +186,92 @@ export class Network {
       this.startError = String(err);
     }
     this.onChange();
+  }
+
+  // ---- projects whose files are kept in sync ---------------------------------------
+
+  private setSynced(list: ProjectSync[]): void {
+    const sig = (l: ProjectSync[]) => JSON.stringify(l.map((p) => [p.key, p.status.with, p.status.note, p.status.conflicts.length, p.status.held, p.status.at > 0]));
+    const changed = sig(list) !== sig(this.synced);
+    this.synced = list;
+    if (changed) this.host.redraw();
+    this.onChange();
+  }
+
+  private async loadSynced(): Promise<void> {
+    try {
+      this.setSynced(await this.host.backend.filesyncList());
+    } catch {
+      /* next time */
+    }
+  }
+
+  /** One round: every synced project is made the same on the reachable computers. */
+  async syncFiles(): Promise<void> {
+    if (!this.running || this.filesBusy || !this.synced.length) return;
+    this.filesBusy = true;
+    try {
+      this.setSynced(await this.host.backend.filesyncRun(this.host.folders()));
+    } catch {
+      /* next round */
+    } finally {
+      this.filesBusy = false;
+    }
+  }
+
+  /** The sync mark of a project folder, or null when it is not kept in sync. */
+  fileSync(path: string): FileSyncMark | null {
+    const p = this.synced.find((s) => s.key === matchKey(path));
+    if (!p) return null;
+    const s = p.status;
+    const moved = [s.pulled && `${s.pulled} file(s) brought here`, s.pushed && `${s.pushed} sent`, s.removed && `${s.removed} removed`].filter(Boolean).join(", ");
+    const lines = ["Files kept in sync with your connected computers (packages, build output and .git are not)."];
+    if (!this.running) lines.push('Paused: "Connect my computers" is off.');
+    else if (s.with.length) lines.push(`In step with ${s.with.join(", ")}${s.at ? `, checked ${new Date(s.at).toLocaleTimeString()}` : ""}.`);
+    else if (!s.note) lines.push("No other computer is reachable right now. It catches up when one is.");
+    if (moved) lines.push(`Since the app started: ${moved}.`);
+    if (s.conflicts.length) lines.push(`Changed on both computers, newer kept: ${s.conflicts.slice(0, 5).join(", ")}${s.conflicts.length > 5 ? "…" : ""}. The other versions are in the backups.`);
+    if (s.note) lines.push(s.note);
+    const state = s.note || s.held ? "alert" : this.running && s.with.length ? "ok" : "waiting";
+    return { key: p.key, state, tip: lines.join("\n"), held: s.held };
+  }
+
+  /** Turn a project's file sync on (after explaining what it does) or off. */
+  setFileSync(path: string, on: boolean): void {
+    const apply = () =>
+      void this.host.backend
+        .filesyncSet(path, on)
+        .then((list) => {
+          this.setSynced(list);
+          void this.syncFiles();
+        })
+        .catch(() => {});
+    if (!on) return apply();
+    const dialog = new Dialog(`KEEP ${nameOf(path).toUpperCase()} IN SYNC`);
+    dialog.text(
+      "The files of this project are kept the same on every connected computer that has it, a few seconds after each change, in both directions. Packages and build output are left out: each computer installs its own. So is the .git folder: commit and push from one computer, and Claude brings git up to date on the other.",
+    );
+    dialog.text(
+      "If the copies differ now, the newer version of each file wins. When both computers changed the same file while they were apart, the newer one is kept as well. Either way the file that is replaced or deleted is first put in a backup folder next to the project (.claude-terminal-backups, kept two weeks); a file that cannot be backed up is left alone.",
+    );
+    dialog.text("A computer that does not have the project yet can GET it from the sessions panel; it then joins the sync by itself.");
+    dialog.button("KEEP IN SYNC", "primary", () => {
+      dialog.close();
+      apply();
+    });
+    dialog.button("CANCEL", "", () => dialog.close());
+  }
+
+  /** Let the deletions that were held back go ahead. */
+  applyDeletions(key: string): void {
+    void this.host.backend.filesyncAllow(key).then(() => this.syncFiles());
+  }
+
+  openBackups(path: string): void {
+    void this.host.backend
+      .filesyncBackups(path)
+      .then((dir) => this.host.backend.openPath(dir))
+      .catch(() => {});
   }
 
   /** Disconnect a computer for good (after asking). */

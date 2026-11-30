@@ -1,10 +1,19 @@
 name: Windows build
 
 # Builds the Windows installer for a release made from a Mac. The release
-# script starts it, waits for it, downloads the files and signs the installer
-# with the updater key, which stays offline.
+# script starts it and names the draft release the files go to. The installer
+# is signed later, on the releasing computer, with the updater key, which
+# stays offline.
 on:
   workflow_dispatch:
+    inputs:
+      release:
+        description: "Tag of the draft release to add the files to (leave empty to only keep them with this run)"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
 
 jobs:
   build:
@@ -44,3 +53,12 @@ jobs:
           name: windows
           path: out/*
           retention-days: 7
+
+      # Straight onto the draft release, so the releasing computer does not
+      # have to download the files and send them back.
+      - name: Add the files to the draft release
+        if: inputs.release != ''
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "${{ inputs.release }}" out/* --clobber --repo "${{ github.repository }}"

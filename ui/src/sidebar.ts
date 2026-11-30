@@ -1,5 +1,5 @@
 import type { Backend, ProjectStat, SearchHit, SessionInfo, SessionStat } from "./backend";
-import { matchKey, type RemoteProject } from "./network";
+import { matchKey, type FileSyncMark, type RemoteProject } from "./network";
 import { mascot } from "./mascot";
 import { showMenu } from "./menu";
 import type { Pane } from "./pane";
@@ -11,6 +11,11 @@ export interface SidebarHost {
   remote(): RemoteProject[];
   /** Copy a project from another computer (new, or newer files into `local`). */
   getRemote(project: RemoteProject, local: string | null): void;
+  /** How a project's file sync stands, or null when its files are not kept in sync. */
+  fileSync(path: string): FileSyncMark | null;
+  setFileSync(path: string, on: boolean): void;
+  applyDeletions(key: string): void;
+  openBackups(path: string): void;
   /** Read a conversation that is on another computer. */
   previewRemote(project: RemoteProject, session: SessionInfo): void;
   panes(): Pane[];
@@ -35,6 +40,11 @@ export interface SidebarHost {
   /** A conversation was deleted from disk. */
   deleted(id: string): void;
 }
+
+/** Two arrows chasing each other: this project's files are kept in sync. */
+const SYNC_ICON =
+  '<svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="square">' +
+  '<path d="M2.5 6.5a5.5 5.5 0 0 1 10-2M13.5 9.5a5.5 5.5 0 0 1-10 2"/><path d="M12.8 1.6v3.2H9.6M3.2 14.4v-3.2h3.2"/></svg>';
 
 const SHOWN = 8;
 /** Projects not used for this long fold away under OLDER. */
@@ -445,7 +455,19 @@ export class Sidebar {
     name.textContent = nameOf(path);
     const count = document.createElement("small");
     count.textContent = sessions ? String(sessions.length) : "";
-    toggle.append(name, count);
+    toggle.append(name);
+    // Two arrows mark a project whose files are kept the same on the other computers.
+    const sync = this.host.fileSync(path);
+    if (sync) {
+      const mark = document.createElement("span");
+      mark.className = `proj-sync ${sync.state}`;
+      mark.setAttribute("role", "img");
+      mark.setAttribute("aria-label", sync.state === "alert" ? "Files in sync, needs a look" : sync.state === "ok" ? "Files in sync" : "Files in sync, waiting for another computer");
+      mark.innerHTML = SYNC_ICON;
+      toggle.append(mark);
+      toggle.title += `\n\n${sync.tip}`;
+    }
+    toggle.append(count);
     toggle.addEventListener("click", () => {
       if (!this.open.has(key)) this.toggle(key);
       this.host.dashboard(path);
@@ -471,6 +493,13 @@ export class Sidebar {
           .remote()
           .filter((r) => r.folder === matchKey(path))
           .map((r) => ({ label: `Get newer files from ${r.peer.name}…`, action: () => this.host.getRemote(r, path) })),
+        ...(sync
+          ? [
+              { label: "Stop keeping files in sync", action: () => this.host.setFileSync(path, false) },
+              ...(sync.held ? [{ label: "Apply the waiting deletions", action: () => this.host.applyDeletions(sync.key) }] : []),
+              { label: "Open sync backups", action: () => this.host.openBackups(path) },
+            ]
+          : [{ label: "Keep files in sync with my computers…", action: () => this.host.setFileSync(path, true) }]),
         { label: "Open in terminal", action: () => void this.host.backend.openTerminal(path).catch(() => {}) },
         { label: "Copy path", action: () => void navigator.clipboard.writeText(path).catch(() => {}) },
         "-",

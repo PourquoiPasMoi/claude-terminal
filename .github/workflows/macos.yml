@@ -1,14 +1,28 @@
 name: macOS build
 
-# Builds the macOS app (one universal build for Apple Silicon and Intel) for
-# a release. The release script starts it, waits for it, downloads the files
-# and signs the update archive with the updater key, which stays offline.
+# Builds the macOS app for a release: Apple Silicon and Intel at the same
+# time on two machines, then joined into one universal app. The release
+# script starts it and names the draft release the files go to. The update
+# archive is signed later, on the releasing computer, with the updater key,
+# which stays offline.
 on:
   workflow_dispatch:
+    inputs:
+      release:
+        description: "Tag of the draft release to add the files to (leave empty to only keep them with this run)"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
 
 jobs:
   build:
     runs-on: macos-latest
+    strategy:
+      fail-fast: true
+      matrix:
+        target: [aarch64-apple-darwin, x86_64-apple-darwin]
     steps:
       - uses: actions/checkout@v4
 
@@ -19,25 +33,66 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: aarch64-apple-darwin,x86_64-apple-darwin
+          targets: ${{ matrix.target }}
 
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
+          key: ${{ matrix.target }}
 
       - run: npm ci
 
       # Update archives are signed later, offline, so they are left out here.
       - name: Build
-        run: npx tauri build --target universal-apple-darwin --bundles app,dmg --config '{"bundle":{"createUpdaterArtifacts":false}}'
+        run: npx tauri build --target ${{ matrix.target }} --bundles app --config '{"bundle":{"createUpdaterArtifacts":false}}'
 
-      - name: Collect the files
+      # A tar keeps the app's links and permissions between the two jobs.
+      - name: Pack the app
+        run: tar -cf app.tar -C "src-tauri/target/${{ matrix.target }}/release/bundle/macos" "Claude Terminal.app"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: app-${{ matrix.target }}
+          path: app.tar
+          retention-days: 1
+
+  universal:
+    needs: build
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: app-*
+          path: parts
+
+      - name: Join the two builds into one universal app
         run: |
+          set -euo pipefail
           VERSION=$(node -p "require('./package.json').version")
-          BUNDLE=src-tauri/target/universal-apple-darwin/release/bundle
-          mkdir -p out
-          cp "$BUNDLE"/dmg/*.dmg "out/ClaudeTerminal_${VERSION}_universal.dmg"
-          tar -czf "out/ClaudeTerminal_${VERSION}_universal.app.tar.gz" -C "$BUNDLE/macos" "Claude Terminal.app"
+          mkdir arm intel out
+          tar -xf parts/app-aarch64-apple-darwin/app.tar -C arm
+          tar -xf parts/app-x86_64-apple-darwin/app.tar -C intel
+          APP="arm/Claude Terminal.app"
+          # Everything but the programs is the same in both; each program gets both halves.
+          find "$APP/Contents/MacOS" -type f | while read -r file; do
+            other="intel/${file#arm/}"
+            lipo -create "$file" "$other" -output "$file.universal"
+            mv "$file.universal" "$file"
+            chmod +x "$file"
+          done
+          codesign --force --deep --sign - "$APP"
+          codesign --verify --deep --strict "$APP"
+          for file in "$APP"/Contents/MacOS/*; do
+            lipo -archs "$file" | grep -q arm64
+            lipo -archs "$file" | grep -q x86_64
+          done
+          tar -czf "out/ClaudeTerminal_${VERSION}_universal.app.tar.gz" -C arm "Claude Terminal.app"
+          mkdir dmg
+          cp -R "$APP" dmg/
+          ln -s /Applications dmg/Applications
+          hdiutil create -volname "Claude Terminal" -srcfolder dmg -ov -format UDZO "out/ClaudeTerminal_${VERSION}_universal.dmg"
           ls -la out
 
       - uses: actions/upload-artifact@v4
@@ -45,3 +100,11 @@ jobs:
           name: macos
           path: out/*
           retention-days: 7
+
+      # Straight onto the draft release, so the releasing computer does not
+      # have to download the files and send them back.
+      - name: Add the files to the draft release
+        if: inputs.release != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "${{ inputs.release }}" out/* --clobber --repo "${{ github.repository }}"

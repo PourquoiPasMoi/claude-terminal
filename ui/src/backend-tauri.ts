@@ -21,6 +21,7 @@ import type {
   HookEvent,
   Peer,
   PlanUsage,
+  ProjectSync,
   RemoteIndex,
   SetupProgress,
   SetupStep,
@@ -311,6 +312,24 @@ export function createBackend(): Backend {
     },
     projectSetup(root) {
       return invoke<SetupStep[]>("project_setup", { root });
+    },
+    filesyncList() {
+      return invoke<ProjectSync[]>("filesync_list");
+    },
+    filesyncSet(path, on) {
+      return invoke<ProjectSync[]>("filesync_set", { path, on });
+    },
+    filesyncAllow(key) {
+      return invoke<void>("filesync_allow", { key });
+    },
+    filesyncBackups(path) {
+      return invoke<string>("filesync_backups", { path });
+    },
+    filesyncRun(folders) {
+      return invoke<ProjectSync[]>("filesync_run", { folders });
+    },
+    onFilesyncChanged(listener) {
+      listen("filesync-changed", () => listener()).catch(report("listen filesync"));
     },
     onSetupProgress(listener) {
       listen<SetupProgress>("setup-progress", (e) => listener(e.payload)).catch(report("listen setup"));

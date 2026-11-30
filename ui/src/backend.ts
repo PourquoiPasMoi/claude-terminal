@@ -294,6 +294,28 @@ export type LinkEvent =
   | { type: "invite"; state: "used" | "expired"; name?: string }
   | { type: "changed" };
 
+/** A project whose files are kept the same on the connected computers. */
+export interface ProjectSync {
+  path: string;
+  /** How the project is matched between computers (its folder name, simplified). */
+  key: string;
+  status: {
+    /** When it was last found (or made) the same as another computer; 0 = not yet. */
+    at: number;
+    /** The computers it is in step with. */
+    with: string[];
+    pulled: number;
+    pushed: number;
+    removed: number;
+    /** Files changed on both computers, where the newer one won. */
+    conflicts: string[];
+    /** Something to know: a problem, or deletions waiting. */
+    note: string;
+    /** Many deletions wait for APPLY. */
+    held: boolean;
+  };
+}
+
 /** One installer run for a project that just arrived. */
 export interface SetupStep {
   label: string;
@@ -549,6 +571,18 @@ export interface Backend {
   /** Run them; what worked and what did not. */
   projectSetup(root: string): Promise<SetupStep[]>;
   onSetupProgress(listener: (p: SetupProgress) => void): void;
+  /** The projects kept in sync on this computer. */
+  filesyncList(): Promise<ProjectSync[]>;
+  /** Keep a project's files in sync with the connected computers, or stop. */
+  filesyncSet(path: string, on: boolean): Promise<ProjectSync[]>;
+  /** Let a project's waiting deletions go ahead. */
+  filesyncAllow(key: string): Promise<void>;
+  /** The folder where a project's replaced and deleted files are kept. */
+  filesyncBackups(path: string): Promise<string>;
+  /** One sync round for every synced project. */
+  filesyncRun(folders: string[]): Promise<ProjectSync[]>;
+  /** Another computer changed something in a synced project, or its choice. */
+  onFilesyncChanged(listener: () => void): void;
   /** Copy a conversation from another computer into a temp file; returns its path. */
   netsyncFetch(id: string, dir: string, session: string): Promise<string>;
   /** Shared memory and cross-computer tools: on or off, and the memory folder ("" = default). */

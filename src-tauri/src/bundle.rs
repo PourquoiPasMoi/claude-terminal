@@ -25,7 +25,7 @@ use tauri::{AppHandle, Emitter, State};
 use tokio::sync::mpsc;
 
 use crate::link::Link;
-use crate::netsync::{SKIP_DIRS, enc, known_projects, link, query, safe, same_path, NetSync};
+use crate::netsync::{rebuilt_folder, stays_inside, enc, known_projects, link, query, safe, same_path, NetSync};
 
 const BLOCK: usize = 1024 * 1024;
 const CHUNK: usize = 256 * 1024;
@@ -90,7 +90,9 @@ impl<F: FnMut(Vec<u8>) -> bool> Packer<F> {
     fn file(&mut self, base: &Path, rel: &str) -> bool {
         let path = base.join(rel);
         let opened = fs::symlink_metadata(&path).and_then(|meta| {
-            if !meta.is_file() {
+            // A link, or a file reached through a linked folder, may lead
+            // out of the project: only real files inside it are sent.
+            if !meta.is_file() || !stays_inside(base, rel) {
                 return Err(std::io::Error::other("not a file"));
             }
             Ok((File::open(&path)?, meta))
@@ -133,15 +135,18 @@ impl<F: FnMut(Vec<u8>) -> bool> Packer<F> {
 pub(crate) async fn serve(path: &str, body: &[u8], send: &mut SendStream) -> Result<(), String> {
     let q = query(path);
     let project = q.get("project").cloned().unwrap_or_default();
-    // Only the folders of projects this computer has conversations for.
-    if project.is_empty() || !known_projects().iter().any(|p| same_path(p, &project)) {
+    // A project kept in sync is asked for by its match key; any other by
+    // its folder, and only the folders of projects this computer has
+    // conversations for are served.
+    let synced = q.get("folder").and_then(|key| crate::filesync::root_for(key));
+    if synced.is_none() && (project.is_empty() || !known_projects().iter().any(|p| same_path(p, &project))) {
         send.write_all(&403u16.to_be_bytes()).await.map_err(|e| e.to_string())?;
         return send.finish().map_err(|e| e.to_string());
     }
     let wanted: Vec<String> = serde_json::from_slice::<Vec<String>>(body).unwrap_or_default().into_iter().filter(|rel| rel.split('/').all(safe)).collect();
     send.write_all(&200u16.to_be_bytes()).await.map_err(|e| e.to_string())?;
     let (tx, mut rx) = mpsc::channel::<Vec<u8>>(8);
-    let base = PathBuf::from(&project);
+    let base = synced.unwrap_or_else(|| PathBuf::from(&project));
     let producer = tauri::async_runtime::spawn_blocking(move || {
         let mut packer = Packer::new(|frame| tx.blocking_send(frame).is_ok());
         for rel in &wanted {
@@ -190,6 +195,10 @@ struct Unpacker {
     copied: usize,
     bytes: u64,
     errors: Vec<String>,
+    /// Where a file that is about to be replaced is moved first, if anywhere.
+    backup: Option<PathBuf>,
+    /// The files that were asked for: nothing else is accepted.
+    only: Option<std::collections::HashSet<String>>,
 }
 
 struct Cursor<'a>(&'a [u8]);
@@ -222,7 +231,7 @@ fn part_path(dest: &Path) -> PathBuf {
 
 impl Unpacker {
     fn new(base: PathBuf) -> Self {
-        Unpacker { base, current: Current::Nothing, copied: 0, bytes: 0, errors: Vec::new() }
+        Unpacker { base, current: Current::Nothing, copied: 0, bytes: 0, errors: Vec::new(), backup: None, only: None }
     }
 
     fn problem(&mut self, text: String) {
@@ -243,8 +252,13 @@ impl Unpacker {
         self.drop_current();
         // Nothing that gets run or rebuilt is taken from another computer:
         // no packages, no virtual environments, no git hooks.
-        let rebuilt = rel.split('/').any(|part| SKIP_DIRS.contains(&part)) || rel.starts_with(".git/hooks/");
-        if rebuilt || !rel.split('/').all(safe) {
+        let parts: Vec<&str> = rel.split('/').collect();
+        let folders = &parts[..parts.len().saturating_sub(1)];
+        let hooks = folders.windows(2).any(|w| w[0].eq_ignore_ascii_case(".git") && w[1].eq_ignore_ascii_case("hooks"));
+        let rebuilt = hooks || folders.iter().any(|f| rebuilt_folder(f));
+        // Only what was asked for, and only inside the project itself.
+        let unasked = self.only.as_ref().map(|only| !only.contains(rel)).unwrap_or(false);
+        if rebuilt || unasked || !parts.iter().all(|part| safe(part)) || !stays_inside(&self.base, rel) {
             self.problem(format!("{rel}: unsafe path, left out"));
             self.current = Current::Skipping;
             return;
@@ -279,6 +293,15 @@ impl Unpacker {
     fn finish(&mut self) {
         let Current::Writing(w) = std::mem::replace(&mut self.current, Current::Nothing) else { return };
         let Writing { rel, mut file, part, dest, modified, mode } = w;
+        // No backup, no replacing: the file here is never lost to a copy.
+        if let Some(backup) = &self.backup {
+            if !crate::filesync::set_aside(&self.base, &rel, backup) {
+                drop(file);
+                let _ = fs::remove_file(&part);
+                self.problem(format!("{rel}: the copy here could not be backed up, so it was not replaced"));
+                return;
+            }
+        }
         let placed = file.flush().and_then(|_| {
             drop(file);
             fs::rename(&part, &dest)
@@ -395,8 +418,33 @@ pub async fn netsync_get_project(app: AppHandle, state: State<'_, NetSync>, id: 
     .await
 }
 
+/// Folders a project is being copied into right now.
+static COPYING: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+/// Whether a project is being copied into this folder right now: it is
+/// only partly there, and must not be compared with anything yet.
+pub(crate) fn copying(folder: &str) -> bool {
+    COPYING.lock().map(|c| c.iter().any(|t| same_path(t, folder))).unwrap_or(false)
+}
+
+struct Copying(String);
+
+impl Drop for Copying {
+    fn drop(&mut self) {
+        if let Ok(mut c) = COPYING.lock() {
+            if let Some(i) = c.iter().position(|t| t == &self.0) {
+                c.remove(i);
+            }
+        }
+    }
+}
+
 async fn copy_project(link: &Arc<Link>, id: &str, project: &str, target: &str, git: bool, progress: impl Fn(serde_json::Value) + Send + 'static) -> Result<CopyReport, String> {
     clear_stop(target);
+    if let Ok(mut c) = COPYING.lock() {
+        c.push(target.to_string());
+    }
+    let _copying = Copying(target.to_string());
     let (id, project, target) = (id.to_string(), project.to_string(), target.to_string());
     let listing: serde_json::Value = link.request(&id, &format!("/tree?project={}&git={}", enc(&project), if git { 1 } else { 0 }), &[]).await?.json().await?;
     let files = listing["files"].as_array().cloned().unwrap_or_default();
@@ -415,24 +463,62 @@ async fn copy_project(link: &Arc<Link>, id: &str, project: &str, target: &str, g
             report.skipped += 1;
         }
     }
+    let (skipped, failed_before) = (report.skipped, report.errors.len());
     let emit = {
         let target = target.clone();
-        move |copied: usize, skipped: usize, failed: usize, bytes: u64| {
-            progress(json!({ "target": target, "done": copied + skipped + failed, "total": total, "bytes": bytes, "copied": copied, "skipped": skipped }));
+        move |copied: usize, failed: usize, bytes: u64| {
+            progress(json!({ "target": target, "done": copied + skipped + failed_before + failed, "total": total, "bytes": bytes, "copied": copied, "skipped": skipped }));
         }
     };
-    emit(0, report.skipped, report.errors.len(), 0);
+    emit(0, 0, 0);
     if wanted.is_empty() {
         return Ok(report);
     }
+    let source = format!("/bundle?project={}", enc(&project));
+    let done = fetch_files(link, &id, &source, &base, wanted, None, Some(target.clone()), emit).await?;
+    clear_stop(&target);
+    report.copied = done.copied;
+    report.bytes = done.bytes;
+    report.errors.extend(done.errors);
+    report.stopped = done.stopped;
+    Ok(report)
+}
+
+/// What a fetch brought.
+pub(crate) struct Fetched {
+    pub copied: usize,
+    pub bytes: u64,
+    pub errors: Vec<String>,
+    pub stopped: bool,
+}
+
+/// Fetch files from another computer into `base`, packed into one stream.
+/// `source`: the "/bundle" request that names the folder over there.
+/// `backup`: where a file that is about to be replaced is moved first.
+/// `stop`: the key a PAUSE is asked under. `progress`: files copied, files
+/// that failed, bytes written.
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn fetch_files(
+    link: &Arc<Link>,
+    id: &str,
+    source: &str,
+    base: &Path,
+    wanted: Vec<String>,
+    backup: Option<PathBuf>,
+    stop: Option<String>,
+    progress: impl Fn(usize, usize, u64) + Send + 'static,
+) -> Result<Fetched, String> {
     let body = serde_json::to_vec(&wanted).map_err(|e| e.to_string())?;
-    let mut recv = link.open(&id, &format!("/bundle?project={}", enc(&project)), &body).await?;
+    let only: std::collections::HashSet<String> = wanted.into_iter().collect();
+    let mut recv = link.open(id, source, &body).await?;
 
     // Blocks are unpacked and written on their own thread, off the network's.
     let (tx, mut rx) = mpsc::channel::<(Vec<u8>, usize)>(8);
-    let (skipped, failed_before) = (report.skipped, report.errors.len());
+    let base = base.to_path_buf();
     let writer = tauri::async_runtime::spawn_blocking(move || {
         let mut unpacker = Unpacker::new(base);
+        unpacker.backup = backup;
+        unpacker.only = Some(only);
         let mut last = Instant::now();
         let mut broken = None;
         while let Some((packed, raw_len)) = rx.blocking_recv() {
@@ -443,18 +529,19 @@ async fn copy_project(link: &Arc<Link>, id: &str, project: &str, target: &str, g
             }
             if last.elapsed() >= Duration::from_millis(300) {
                 last = Instant::now();
-                emit(unpacker.copied, skipped, failed_before + unpacker.errors.len(), unpacker.bytes);
+                progress(unpacker.copied, unpacker.errors.len(), unpacker.bytes);
             }
         }
         unpacker.drop_current();
-        emit(unpacker.copied, skipped, failed_before + unpacker.errors.len(), unpacker.bytes);
+        progress(unpacker.copied, unpacker.errors.len(), unpacker.bytes);
         (unpacker.copied, unpacker.bytes, std::mem::take(&mut unpacker.errors), broken)
     });
 
     let mut problem = None;
+    let mut stopped = false;
     loop {
-        if copy_stopped(&target) {
-            report.stopped = true;
+        if stop.as_deref().map(copy_stopped).unwrap_or(false) {
+            stopped = true;
             let _ = recv.stop(0u32.into());
             break;
         }
@@ -490,14 +577,10 @@ async fn copy_project(link: &Arc<Link>, id: &str, project: &str, target: &str, g
     }
     drop(tx);
     let (copied, bytes, errors, broken) = writer.await.map_err(|e| e.to_string())?;
-    clear_stop(&target);
-    report.copied = copied;
-    report.bytes = bytes;
-    report.errors.extend(errors);
     match problem.or(broken) {
         // What arrived is in place; the next try carries on from there.
-        Some(text) if !report.stopped => Err(text),
-        _ => Ok(report),
+        Some(text) if !stopped => Err(text),
+        _ => Ok(Fetched { copied, bytes, errors, stopped }),
     }
 }
 
@@ -621,7 +704,7 @@ mod tests {
     fn programs_and_packages_are_never_taken_from_another_computer() {
         let to = scratch("hooks");
         let mut unpacker = Unpacker::new(to.clone());
-        for rel in [".git/hooks/pre-commit", ".venv/bin/python", "web/node_modules/x/index.js"] {
+        for rel in [".git/hooks/pre-commit", ".venv/bin/python", "web/node_modules/x/index.js", ".GIT/Hooks/pre-commit", "sub/.git/hooks/x", "a\\b.txt"] {
             let mut raw = vec![FILE];
             raw.extend_from_slice(&(rel.len() as u16).to_be_bytes());
             raw.extend_from_slice(rel.as_bytes());
@@ -631,7 +714,48 @@ mod tests {
             unpacker.block(&raw).unwrap();
             assert!(!to.join(rel).exists());
         }
-        assert_eq!((unpacker.copied, unpacker.errors.len()), (0, 3));
+        assert_eq!((unpacker.copied, unpacker.errors.len()), (0, 6));
+        // A file that only shares its name with a build folder is a file like any other,
+        // and one that was not asked for is not taken.
+        unpacker.only = Some(["build".to_string()].into_iter().collect());
+        for rel in ["build", "extra.txt"] {
+            let mut raw = vec![FILE];
+            raw.extend_from_slice(&(rel.len() as u16).to_be_bytes());
+            raw.extend_from_slice(rel.as_bytes());
+            raw.extend_from_slice(&0u64.to_be_bytes());
+            raw.extend_from_slice(&0u32.to_be_bytes());
+            raw.extend_from_slice(&[DATA, 0, 0, 0, 1, b'x', END]);
+            unpacker.block(&raw).unwrap();
+        }
+        assert!(to.join("build").is_file() && !to.join("extra.txt").exists());
+        // Nothing is written through a linked folder that leads out of the project.
+        #[cfg(unix)]
+        {
+            let outside = scratch("hooks-outside");
+            std::os::unix::fs::symlink(&outside, to.join("link")).unwrap();
+            let rel = "link/escaped.txt";
+            unpacker.only = None;
+            let mut raw = vec![FILE];
+            raw.extend_from_slice(&(rel.len() as u16).to_be_bytes());
+            raw.extend_from_slice(rel.as_bytes());
+            raw.extend_from_slice(&0u64.to_be_bytes());
+            raw.extend_from_slice(&0u32.to_be_bytes());
+            raw.extend_from_slice(&[DATA, 0, 0, 0, 1, b'x', END]);
+            unpacker.block(&raw).unwrap();
+            assert!(!outside.join("escaped.txt").exists());
+            let mut frames = Vec::new();
+            fs::write(outside.join("secret"), b"s").unwrap();
+            let mut packer = Packer::new(|f| {
+                frames.push(f);
+                true
+            });
+            packer.file(&to, "link/secret");
+            packer.flush();
+            drop(packer);
+            let got = unpack(&frames, &scratch("hooks-got"));
+            assert_eq!((got.copied, got.errors.len()), (0, 1));
+            let _ = fs::remove_dir_all(outside);
+        }
         drop(unpacker);
         let _ = fs::remove_dir_all(to);
     }

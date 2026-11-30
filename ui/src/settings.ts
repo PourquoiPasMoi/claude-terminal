@@ -317,6 +317,7 @@ export class Settings {
       }
       el("set-net-near-head").hidden = !near.length;
       el("set-net-near").replaceChildren(...near.map((p) => this.peerRow(net, p)));
+      this.drawSynced(net);
       const last = net.lastReport;
       el("set-net-report").textContent = last
         ? `Last sync ${new Date(last.at).toLocaleTimeString()}: ${last.report.files} conversation file(s) updated with ${last.report.computers} computer(s)` +
@@ -371,6 +372,49 @@ export class Settings {
   }
 
   /** The CLAUDE'S TOOLS list: per computer, what differs from this one. */
+  /** The projects whose files are kept in sync, each with how it stands. */
+  private drawSynced(net: Network): void {
+    const list = el("set-net-synced");
+    if (!net.synced.length) {
+      const p = document.createElement("p");
+      p.className = "set-hint";
+      p.textContent = "None yet.";
+      list.replaceChildren(p);
+      return;
+    }
+    list.replaceChildren(
+      ...net.synced.map((project) => {
+        const mark = net.fileSync(project.path);
+        const row = document.createElement("div");
+        row.className = `set-row net-row ${mark?.state === "ok" ? "on" : mark?.state === "alert" ? "old" : "away"}`;
+        const text = document.createElement("div");
+        text.className = "set-text";
+        const b = document.createElement("b");
+        b.textContent = project.path.replace(/[\\/]+$/, "").split(/[\\/]/).pop() ?? project.path;
+        const sub = document.createElement("p");
+        sub.textContent = (mark?.tip ?? "").split("\n").slice(1).join(" ") || project.path;
+        text.append(b, sub);
+        const state = document.createElement("span");
+        state.className = "net-state";
+        state.textContent = mark?.state === "ok" ? "IN SYNC" : mark?.state === "alert" ? "LOOK" : "WAITING";
+        row.append(text, state);
+        const button = (label: string, title: string, click: () => void) => {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "set-btn";
+          btn.textContent = label;
+          btn.title = title;
+          btn.addEventListener("click", click);
+          row.append(btn);
+        };
+        if (project.status.held) button("APPLY", "Delete on the other computer what was deleted on one", () => net.applyDeletions(project.key));
+        button("BACKUPS", "Open the folder with the files sync replaced or deleted", () => net.openBackups(project.path));
+        button("STOP", "Stop keeping this project's files in sync (nothing is deleted)", () => net.setFileSync(project.path, false));
+        return row;
+      }),
+    );
+  }
+
   /** One computer in the NETWORK tab: who it is, how it is reached, and what can be done. */
   private peerRow(net: Network, p: Peer): HTMLElement {
     const row = document.createElement("div");

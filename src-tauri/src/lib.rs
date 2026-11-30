@@ -5,6 +5,7 @@ mod chat;
 mod claude_settings;
 mod commands;
 mod files;
+mod filesync;
 mod git;
 mod hooks;
 mod netsync;
@@ -66,6 +67,9 @@ pub fn run() {
         .manage(plans::PlanMode::default())
         .manage(updater::Pending::default())
         .setup(|app| {
+            if let Ok(dir) = app.path().app_data_dir() {
+                filesync::init(dir);
+            }
             let server = hooks::start(app.handle().clone())?;
             app.manage(server);
             if let Err(err) = tray::create(app.handle()) {
@@ -158,6 +162,11 @@ pub fn run() {
             netsync::link_invite_start,
             netsync::link_invite_stop,
             netsync::link_invite_join,
+            filesync::filesync_list,
+            filesync::filesync_set,
+            filesync::filesync_allow,
+            filesync::filesync_backups,
+            filesync::filesync_run,
             setup::project_setup_plan,
             setup::project_setup,
             netsync::netsync_sync,

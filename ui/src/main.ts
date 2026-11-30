@@ -11,7 +11,7 @@ import { inUse, launchLatest, power } from "./launch";
 import { showMenu } from "./menu";
 import { HudLayout } from "./hudlayout";
 import { OperatorDock } from "./operator";
-import { Network, type RemoteProject } from "./network";
+import { Network, type FileSyncMark, type RemoteProject } from "./network";
 import type { SessionInfo } from "./backend";
 import { Notifier } from "./notify";
 import { Palette } from "./palette";
@@ -310,12 +310,23 @@ async function main(): Promise<void> {
   );
 
   let remoteProjects: () => RemoteProject[] = () => [];
+  // Filled in once the network part exists, further down.
+  const fileSync = {
+    mark: (_path: string): FileSyncMark | null => null,
+    set: (_path: string, _on: boolean) => {},
+    apply: (_key: string) => {},
+    backups: (_path: string) => {},
+  };
   let getRemote: (project: RemoteProject, local: string | null) => void = () => {};
   let previewRemote: (project: RemoteProject, session: SessionInfo) => void = () => {};
   const sidebar = new Sidebar(el("side"), {
     backend,
     remote: () => remoteProjects(),
     getRemote: (project, local) => getRemote(project, local),
+    fileSync: (path) => fileSync.mark(path),
+    setFileSync: (path, on) => fileSync.set(path, on),
+    applyDeletions: (key) => fileSync.apply(key),
+    openBackups: (path) => fileSync.backups(path),
     previewRemote: (project, session) => previewRemote(project, session),
     panes: () => workspace.panes,
     active: () => workspace.active,
@@ -408,6 +419,7 @@ async function main(): Promise<void> {
     backend,
     folders: () => sidebar.folders,
     addProject: (path) => sidebar.addPath(path),
+    redraw: () => sidebar.render(),
     synced: () => {
       sidebar.reload();
       sidebar.render();
@@ -423,6 +435,10 @@ async function main(): Promise<void> {
     },
   });
   remoteProjects = () => network.projects();
+  fileSync.mark = (path) => network.fileSync(path);
+  fileSync.set = (path, on) => network.setFileSync(path, on);
+  fileSync.apply = (key) => network.applyDeletions(key);
+  fileSync.backups = (path) => network.openBackups(path);
   getRemote = (project, local) => void network.getProject(project, local);
   previewRemote = (project, session) => {
     void network

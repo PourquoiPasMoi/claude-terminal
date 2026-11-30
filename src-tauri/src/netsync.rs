@@ -169,7 +169,7 @@ fn project_cwd(dir: &Path) -> Option<String> {
     None
 }
 
-fn folder_name(cwd: &str) -> String {
+pub(crate) fn folder_name(cwd: &str) -> String {
     // "Claude Terminal" on one computer is "claude-terminal" on another.
     cwd.trim_end_matches(['\\', '/'])
         .rsplit(['\\', '/'])
@@ -238,7 +238,7 @@ fn local_index(app: &AppHandle, name: &str) -> Value {
 }
 
 pub(crate) fn safe(part: &str) -> bool {
-    !part.is_empty() && !part.contains("..") && !part.starts_with('/') && !part.starts_with('\\') && !part.contains(':')
+    !part.is_empty() && !part.contains("..") && !part.contains(['/', '\\', ':'])
 }
 
 pub(crate) fn query(path: &str) -> HashMap<String, String> {
@@ -308,7 +308,14 @@ fn handle(app: &AppHandle, path: &str, body: &[u8]) -> Reply {
     let q = query(path);
     let arg = |key: &str| q.get(key).cloned().unwrap_or_default();
     let from: u64 = q.get("from").and_then(|f| f.parse().ok()).unwrap_or(0);
-    match path.split('?').next().unwrap_or("") {
+    let route = path.split('?').next().unwrap_or("");
+    if route.starts_with("/sync/") {
+        let changed = || {
+            let _ = app.emit("filesync-changed", Value::Null);
+        };
+        return crate::filesync::handle(&changed, route, &q, body);
+    }
+    match route {
         "/hello" => as_json(&json!({ "name": name, "os": os_name(), "version": app.package_info().version.to_string() })),
         "/sizes" => as_json(&sizes(&local_dirs(&shared))),
         "/append" => {
@@ -477,6 +484,23 @@ const IGNORED_KEEP: u64 = 1024 * 1024;
 /// What the project's own .gitignore leaves out: files, and whole folders
 /// (ending in "/"). Empty when the project is not a git repository.
 fn git_ignored(base: &Path) -> std::collections::HashSet<String> {
+    // Asked again and again for a project kept in sync: one answer serves for a while.
+    type Cache = HashMap<PathBuf, (Instant, std::collections::HashSet<String>)>;
+    static CACHE: Mutex<Option<Cache>> = Mutex::new(None);
+    if let Some((at, list)) = CACHE.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(HashMap::new).get(base) {
+        if at.elapsed() < Duration::from_secs(30) {
+            return list.clone();
+        }
+    }
+    let list = git_ignored_now(base);
+    let mut cache = CACHE.lock().unwrap_or_else(|e| e.into_inner());
+    let cache = cache.get_or_insert_with(HashMap::new);
+    cache.retain(|_, (at, _)| at.elapsed() < Duration::from_secs(300));
+    cache.insert(base.to_path_buf(), (Instant::now(), list.clone()));
+    list
+}
+
+fn git_ignored_now(base: &Path) -> std::collections::HashSet<String> {
     let Some(git) = crate::pty::resolve_program("git") else { return Default::default() };
     if !base.join(".git").exists() {
         return Default::default();
@@ -499,14 +523,76 @@ fn git_ignored(base: &Path) -> std::collections::HashSet<String> {
 /// packages, build output and caches (by name, and by the project's own
 /// .gitignore), which are rebuilt where the project arrives.
 pub(crate) fn tree(dir: &Path, base: &Path, git: bool, out: &mut Vec<(String, u64, u64)>) {
-    walk_tree(dir, base, git, &git_ignored(base), out);
+    walk_tree(dir, base, git, &git_ignored(base), out, &mut None);
 }
 
-fn walk_tree(dir: &Path, base: &Path, git: bool, ignored: &std::collections::HashSet<String>, out: &mut Vec<(String, u64, u64)>) {
-    if out.len() > 100_000 {
+/// The same list, or why it could not be made whole. Used where a missing
+/// file would be taken for a deleted one.
+pub(crate) fn tree_checked(root: &Path) -> Result<Vec<(String, u64, u64)>, String> {
+    let (mut out, mut trouble) = (Vec::new(), None);
+    walk_tree(root, root, false, &git_ignored(root), &mut out, &mut trouble);
+    match trouble {
+        Some(why) => Err(why),
+        None => Ok(out),
+    }
+}
+
+/// A folder that is rebuilt on each computer, whatever the case of its name.
+pub(crate) fn rebuilt_folder(name: &str) -> bool {
+    SKIP_DIRS.iter().any(|d| d.eq_ignore_ascii_case(name))
+}
+
+/// Whether this computer would itself carry a file at this place in a
+/// project: not inside a packages, build or git folder, nor inside a folder
+/// its own .gitignore leaves out. What another computer sends is never
+/// written where this one keeps things of its own.
+pub(crate) fn travels(base: &Path, rel: &str) -> bool {
+    let parts: Vec<&str> = rel.split('/').collect();
+    let folders = &parts[..parts.len().saturating_sub(1)];
+    if folders.iter().any(|f| rebuilt_folder(f) || f.eq_ignore_ascii_case(".git")) {
+        return false;
+    }
+    let ignored = git_ignored(base);
+    let mut prefix = String::new();
+    for folder in folders {
+        prefix.push_str(folder);
+        prefix.push('/');
+        if ignored.contains(&prefix) {
+            return false;
+        }
+    }
+    true
+}
+
+/// No part of the way from a project's folder to this file is a link, so
+/// the file really is inside the project.
+pub(crate) fn stays_inside(root: &Path, rel: &str) -> bool {
+    let mut at = root.to_path_buf();
+    for part in rel.split('/') {
+        at.push(part);
+        match fs::symlink_metadata(&at) {
+            Ok(meta) if meta.file_type().is_symlink() => return false,
+            Ok(_) => {}
+            Err(_) => break,
+        }
+    }
+    true
+}
+
+const TREE_MAX: usize = 100_000;
+
+fn walk_tree(dir: &Path, base: &Path, git: bool, ignored: &std::collections::HashSet<String>, out: &mut Vec<(String, u64, u64)>, trouble: &mut Option<String>) {
+    if out.len() > TREE_MAX {
+        *trouble = Some(format!("more than {TREE_MAX} files"));
         return;
     }
-    let Ok(entries) = fs::read_dir(dir) else { return };
+    let entries = match fs::read_dir(dir) {
+        Ok(entries) => entries,
+        Err(e) => {
+            *trouble = Some(format!("{} could not be read: {e}", dir.display()));
+            return;
+        }
+    };
     for entry in entries.flatten() {
         let name = entry.file_name().to_string_lossy().into_owned();
         let Ok(meta) = entry.metadata() else { continue };
@@ -517,7 +603,7 @@ fn walk_tree(dir: &Path, base: &Path, git: bool, ignored: &std::collections::Has
             if SKIP_DIRS.contains(&name.as_str()) || (name == ".git" && !git) || rel == ".git/hooks" || ignored.contains(&format!("{rel}/")) {
                 continue;
             }
-            walk_tree(&path, base, git, ignored, out);
+            walk_tree(&path, base, git, ignored, out, trouble);
         } else if meta.is_file() {
             if SKIP_FILES.contains(&name.as_str()) || name.ends_with(".ct-download") || name.ends_with(".lock") && path.components().any(|c| c.as_os_str() == ".git") {
                 continue;
@@ -884,7 +970,9 @@ pub async fn netsync_sync(state: State<'_, NetSync>, folders: Option<Vec<String>
         let mut inner = state.0.lock().map_err(|_| "busy")?;
         let link = inner.link.clone().ok_or("Connecting your computers is turned off.")?;
         let mut shared = HashMap::new();
-        for path in folders.unwrap_or_default() {
+        let folders = folders.unwrap_or_default();
+        crate::filesync::set_folders(&folders);
+        for path in folders {
             let encoded: String = path.trim_end_matches(['\\', '/']).chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect();
             shared.insert(folder_name(&path), encoded);
         }
@@ -1065,7 +1153,9 @@ mod tests {
     #[test]
     fn only_plain_names_are_safe_path_parts() {
         assert!(safe("src") && safe(".git") && safe("a b.txt"));
-        assert!(!safe("..") && !safe("") && !safe("/etc") && !safe("C:") && !safe("a..b"));
+        assert!(!safe("..") && !safe("") && !safe("/etc") && !safe("C:") && !safe("a..b") && !safe("a\\b") && !safe("a/b"));
+        assert!(travels(Path::new("/nowhere"), "src/build") && travels(Path::new("/nowhere"), "a.txt"));
+        assert!(!travels(Path::new("/nowhere"), "Node_Modules/x/a.js") && !travels(Path::new("/nowhere"), "sub/.GIT/config"));
     }
 
     #[test]
