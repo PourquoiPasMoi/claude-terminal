@@ -1,8 +1,11 @@
 // Watching Claude work on the map: the file Claude is reading or editing
 // glows, the files a search found flicker, and each move from one file to
-// the next is drawn along the links between them (see maplive.ts).
+// the next is drawn along the links between them (see maplive.ts). Little
+// Claudes act it out (mapcrew.ts). LIVE keeps Claude's file in view and
+// dims every file this turn has not touched.
 
 import type { HookEvent } from "./backend";
+import type { MapCrew } from "./mapcrew";
 import { cardName } from "./maplayout";
 import { pref, setPref } from "./prefs";
 
@@ -19,6 +22,12 @@ export interface WatchHost {
   follow(path: string): void;
   /** Select a file and centre on it. */
   show(path: string): void;
+  /** The little Claudes on the board. */
+  crew: MapCrew;
+  /** Claude is writing a file the map doesn't have yet: put a card for it near `near`. True if it now has one. */
+  ghost(path: string, near: string | null): boolean;
+  /** The file Claude is on now and every file this turn touched (LIVE dims the rest). */
+  live(current: string | null, touched: ReadonlyMap<string, Kind>): void;
 }
 
 const WRITES = new Set(["Write", "Edit", "MultiEdit", "NotebookEdit"]);
@@ -30,7 +39,8 @@ const AFTERGLOW_MS = 9000;
 const HIT_STAGGER_MS = 35;
 const MAX_HIT_FLASHES = 40;
 
-type Kind = "read" | "edit" | "create";
+export type Kind = "read" | "edit" | "create";
+const RANK: Record<Kind, number> = { read: 0, edit: 1, create: 2 };
 
 const LABEL: Record<Kind, string> = { read: "READING", edit: "EDITING", create: "WRITING" };
 
@@ -39,7 +49,12 @@ export class MapWatch {
   private dot: HTMLElement;
   private text: HTMLButtonElement;
   private followButton: HTMLButtonElement;
+  /** LIVE: keep Claude's file in view and spotlight this turn's files. */
   private following = pref("mapFollow", "1") === "1";
+  /** LIVE is on but the board was moved by hand: the view stays put until LIVE is pressed. */
+  private paused = false;
+  /** Files this turn touched, with the most the turn did to each. */
+  private touched = new Map<string, Kind>();
   /** Files being worked on now, by tool call id. */
   private open = new Map<string, { path: string; kind: Kind }>();
   /** The file Claude touched last (where the next move starts). */
@@ -64,25 +79,48 @@ export class MapWatch {
     this.followButton = document.createElement("button");
     this.followButton.type = "button";
     this.followButton.className = "map-btn map-watch-follow";
-    this.followButton.textContent = "FOLLOW";
-    this.followButton.title = "Keep the file Claude is on in view";
-    this.followButton.addEventListener("click", () => this.setFollow(!this.following));
+    this.followButton.innerHTML = '<i class="map-live-dot"></i>LIVE';
+    this.followButton.addEventListener("click", () => this.setFollow(this.paused ? true : !this.following));
     this.el.append(this.dot, this.text, this.followButton);
-    this.setFollow(this.following);
+    this.drawLiveButton();
     this.idle();
   }
 
   setFollow(on: boolean): void {
     this.following = on;
-    this.followButton.setAttribute("aria-pressed", String(on));
+    this.paused = false;
+    this.drawLiveButton();
     setPref("mapFollow", on ? "1" : "0");
     const now = this.current();
     if (on && now) this.host.follow(now.path);
+    this.tellLive();
   }
 
-  /** The person moved the board by hand: stop following until FOLLOW again. */
+  /** LIVE spotlights this turn's files. */
+  get live(): boolean {
+    return this.following;
+  }
+
+  private drawLiveButton(): void {
+    this.followButton.setAttribute("aria-pressed", String(this.following));
+    this.followButton.classList.toggle("paused", this.paused);
+    this.followButton.title = !this.following
+      ? "LIVE: follow Claude from file to file and dim what this turn hasn't touched"
+      : this.paused
+        ? "You moved the board: click to follow Claude again"
+        : "LIVE is on: the view follows Claude and dims the files this turn hasn't touched. Click to turn it off.";
+  }
+
+  /** The person moved the board by hand: the view stops following until LIVE is pressed. */
   handMoved(): void {
-    if (this.following && this.open.size) this.setFollow(false);
+    if (this.following && this.open.size && !this.paused) {
+      this.paused = true;
+      this.drawLiveButton();
+    }
+  }
+
+  private tellLive(): void {
+    this.host.live(this.current()?.path ?? null, this.touched);
   }
 
   /** One hook event of the terminal this map belongs to. */
@@ -100,10 +138,15 @@ export class MapWatch {
       case "SessionEnd":
         for (const { path } of this.open.values()) this.release(path);
         this.open.clear();
+        this.host.crew.clear();
         this.idle();
+        this.tellLive();
         break;
       case "UserPromptSubmit":
+        // A new prompt starts a new piece of work: a fresh spotlight.
+        this.touched.clear();
         this.setState("think", "THINKING", "");
+        this.tellLive();
         break;
     }
   }
@@ -117,6 +160,8 @@ export class MapWatch {
   /** A new project: forget everything. */
   reset(): void {
     this.open.clear();
+    this.touched.clear();
+    this.host.crew.clear();
     this.last = null;
     this.wrote.clear();
     this.afterglow.clear();
@@ -135,6 +180,8 @@ export class MapWatch {
       return;
     }
     const kind: Kind = WRITES.has(event.tool ?? "") ? (event.fresh ? "create" : "edit") : "read";
+    // A new file: it gets a card right away, next to where Claude was.
+    if (!this.host.card(path) && kind === "create") this.host.ghost(path, this.last);
     if (!this.host.card(path)) {
       this.setState(kind === "read" ? "busy" : "edit", LABEL[kind], `${path}${kind === "create" ? " · new, UPDATE adds it" : " · not on the map"}`);
       return;
@@ -142,12 +189,18 @@ export class MapWatch {
     if (this.last && this.last !== path && this.host.card(this.last)) {
       const route = this.route(this.last, path);
       this.host.travel(route ?? [this.last, path], !route, kind !== "read");
+      this.host.crew.walk(route ?? [this.last, path], kind, !route);
     }
     this.last = path;
-    this.open.set(event.id ?? `${event.tool}:${path}`, { path, kind });
+    const id = event.id ?? `${event.tool}:${path}`;
+    this.open.set(id, { path, kind });
+    this.host.crew.start(id, path, kind);
+    const had = this.touched.get(path);
+    if (!had || RANK[kind] > RANK[had]) this.touched.set(path, kind);
     this.light(path, kind);
     this.setState(kind === "read" ? "read" : "edit", LABEL[kind], cardName(path), path);
-    if (this.following) this.host.follow(path);
+    if (this.following && !this.paused) this.host.follow(path);
+    this.tellLive();
   }
 
   private finish(event: HookEvent): void {
@@ -159,6 +212,7 @@ export class MapWatch {
     if (!key) return;
     const done = this.open.get(key)!;
     this.open.delete(key);
+    this.host.crew.stop(key);
     if (done.kind !== "read" && event.event === "PostToolUse") {
       this.wrote.add(done.path);
       this.host.card(done.path)?.classList.add("wrote");
@@ -167,6 +221,7 @@ export class MapWatch {
     const next = this.current();
     if (next) this.setState(next.kind === "read" ? "read" : "edit", LABEL[next.kind], cardName(next.path), next.path);
     else this.setState("think", "THINKING", "");
+    this.tellLive();
   }
 
   private current(): { path: string; kind: Kind } | undefined {
@@ -264,7 +319,7 @@ export class MapWatch {
   // ---- the status pill ---------------------------------------------------
 
   private idle(): void {
-    this.setState("idle", "WATCHING", "Claude's moves show here");
+    this.setState("idle", "WATCHING", this.touched.size ? `${this.touched.size} file${this.touched.size === 1 ? "" : "s"} touched this turn` : "Claude's moves show here");
   }
 
   private setState(state: string, label: string, detail: string, path?: string): void {

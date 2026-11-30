@@ -7,8 +7,12 @@
 
 import type { Backend, HookEvent, MapEdge, MapFile, MapScan } from "./backend";
 import { boardLayout, bounds, type Box, cardName, groupOf, type Layout, layout, type Point, UNLINKED } from "./maplayout";
+import { blastRadius, edgeShown, folderChoices, inFolder, KIND_LABEL, type MapFilter, NO_FILTER, questions, rings } from "./mapfilter";
 import { LinkLayer } from "./maplinks";
-import { MapWatch } from "./mapwatch";
+import { type MenuEntry, showMenu, showMenuBelow } from "./menu";
+import { MapCrew } from "./mapcrew";
+import { ghostBox, ghostCard, ghostFile } from "./mapghost";
+import { type Kind, MapWatch } from "./mapwatch";
 
 export interface MapHost {
   backend: Backend;
@@ -35,6 +39,8 @@ interface SavedMap {
   gone: string[];
   edited: string[];
   view?: { x: number; y: number; k: number };
+  /** Folder and link-kind filters. */
+  filter?: MapFilter;
 }
 
 const MIN_K = 0.08;
@@ -43,16 +49,6 @@ const MAX_K = 2.5;
 const FAR_K = 0.42;
 /** Above this many links, only the selected file's links are drawn (plus folder links). */
 const DENSE = 450;
-
-const KIND_LABEL: Record<string, string> = {
-  imports: "imports",
-  calls: "calls",
-  instantiates: "creates",
-  references: "uses",
-  extends: "extends",
-  implements: "implements",
-  ipc: "front → back",
-};
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls = "", text = ""): HTMLElementTagNameMap[K] {
   const e = document.createElement(tag);
@@ -114,6 +110,19 @@ export class ProjectMap {
   private saveTimer = 0;
   /** Claude's live moves on the board. */
   private watch: MapWatch;
+  /** Little Claudes acting out the work on the board. */
+  private crew: MapCrew;
+  /** Cards for files Claude created since the last UPDATE (not saved). */
+  private ghosts = new Map<string, MapFile>();
+  /** The file Claude is on now, and the files this turn touched (for LIVE). */
+  private liveNow: string | null = null;
+  private touched: ReadonlyMap<string, Kind> = new Map();
+  private folderButton: HTMLButtonElement;
+  private searchCount: HTMLElement;
+  private matchIndex = -1;
+  /** BLAST RADIUS is on: the selected file's reach is shown. */
+  private blastOn = false;
+  private blast: Map<string, number> | null = null;
 
   constructor(private host: MapHost) {
     this.el = el("div", "map");
@@ -135,9 +144,12 @@ export class ProjectMap {
     this.search.type = "search";
     this.search.placeholder = "FIND A FILE";
     this.search.spellcheck = false;
-    this.search.addEventListener("input", () => this.applyFocus());
+    this.search.addEventListener("input", () => {
+      this.matchIndex = -1;
+      this.applyFocus();
+    });
     this.search.addEventListener("keydown", (e) => {
-      if (e.key === "Enter") this.jumpToMatch();
+      if (e.key === "Enter") this.jumpToMatch(e.shiftKey ? -1 : 1);
       if (e.key === "Escape") {
         this.search.value = "";
         this.applyFocus();
@@ -145,6 +157,8 @@ export class ProjectMap {
       }
       e.stopPropagation();
     });
+    this.searchCount = el("span", "map-search-count");
+    this.folderButton = button("map-btn map-folder-btn", "ALL FOLDERS ▾", "Show one folder only (its links to the rest stay)", () => this.chooseFolder());
     this.updateButton = button("map-btn map-primary", "UPDATE", "Read the project again and mark what is new", () => void this.build());
     const tidy = button("map-btn", "TIDY", "Put everything back in its place", () => this.tidy());
     const modes = el("div", "map-modes");
@@ -153,7 +167,9 @@ export class ProjectMap {
     modes.append(this.boardButton, this.foldersButton);
     this.fullButton = button("map-btn map-full-btn", "", "Full screen (Esc to leave)", () => this.host.toggleFull());
     this.fullButton.innerHTML = '<svg viewBox="0 0 12 12"><path d="M1 4.5V1h3.5M7.5 1H11v3.5M11 7.5V11H7.5M4.5 11H1V7.5"/></svg><span>FULL</span>';
-    this.bar.append(mark, names, this.search, modes, this.updateButton, tidy, this.fullButton);
+    const find = el("div", "map-find");
+    find.append(this.search, this.searchCount);
+    this.bar.append(mark, names, find, this.folderButton, modes, this.updateButton, tidy, this.fullButton);
 
     // Zoom, bottom right.
     const zoom = el("div", "map-zoom");
@@ -182,7 +198,11 @@ export class ProjectMap {
     const hint = el("p", "map-hint", "Uses CodeGraph when it is installed (it indexes the project first), otherwise reads each file's imports. Nothing leaves this computer.");
     this.empty.append(art, head, text, go, hint);
 
+    this.crew = new MapCrew({ box: (path) => this.lay?.cards.get(path), board: () => this.isBoard });
     this.watch = new MapWatch({
+      crew: this.crew,
+      ghost: (path, near) => this.addGhost(path, near),
+      live: (current, touched) => this.setLive(current, touched),
       root: () => this.root,
       card: (path) => this.cardEls.get(path),
       neighbours: (path) => this.adj.get(path),
@@ -205,6 +225,7 @@ export class ProjectMap {
       return;
     }
     this.root = root;
+    this.ghosts.clear();
     this.watch.reset();
     this.links.clearLive();
     this.title.textContent = root.replace(/[\\/]+$/, "").split(/[\\/]/).pop() || root;
@@ -344,6 +365,10 @@ export class ProjectMap {
     this.lit = { sel: null, linked: new Set(), match: new Set(), q: "" };
     this.selected = null;
     this.hovered = null;
+    this.blastOn = false;
+    this.blast = null;
+    this.links.setBlast(null);
+    this.el.classList.remove("blasting", "filtered");
     this.info.hidden = true;
     this.legend.replaceChildren();
     this.meta.textContent = "";
@@ -408,6 +433,13 @@ export class ProjectMap {
       this.cardEls.set(path, card);
     }
 
+    // Files Claude created since: keep their cards until UPDATE reads them.
+    for (const g of [...this.ghosts.values()]) {
+      if (this.files.has(g.path)) this.ghosts.delete(g.path);
+      else this.placeGhost(g, null);
+    }
+    this.board.append(this.crew.el);
+
     // Links: every file link, or (dense projects) folder links plus the selection's.
     const dense = !board && edges.length > DENSE;
     this.el.classList.toggle("dense", dense);
@@ -419,9 +451,12 @@ export class ProjectMap {
       this.adj.get(e.to)!.add(e.from);
     }
     this.links.setData(edges, this.lay, { board, dense });
+    this.applyFilter();
     this.drawLegend();
     this.drawMeta();
     this.watch.reapply();
+    this.crew.reposition();
+    this.setLive(this.liveNow, this.touched);
     if (fit) requestAnimationFrame(() => this.fit(false));
   }
 
@@ -450,6 +485,7 @@ export class ProjectMap {
     };
     items.push(key("line", kinds.has("calls") ? "uses / calls" : "imports"));
     if (kinds.has("ipc")) items.push(key("line ipc", "front end → backend"));
+    items.push(...this.kindChips());
     if (saved.fresh.length) {
       const chip = button("map-chip fresh", `NEW ${saved.fresh.length}`, "Show the new files", () => this.cycle(saved.fresh));
       items.push(chip);
@@ -492,13 +528,16 @@ export class ProjectMap {
 
   private select(path: string | null): void {
     this.selected = path;
+    if (!path) this.blastOn = false;
     this.applyFocus();
+    this.applyBlast();
     this.drawInfo();
   }
 
   /** Light the selected (or hovered) file, its links and neighbours; dim the rest. */
   private applyFocus(): void {
-    const focus = this.selected ?? this.hovered;
+    // LIVE: with nothing picked, the file Claude is on lights up with its links.
+    const focus = this.selected ?? this.hovered ?? (this.el.classList.contains("live-mode") ? this.liveNow : null);
     const q = this.search.value.trim().toLowerCase();
     const linked = new Set<string>(focus ? [focus, ...(this.adj.get(focus) ?? [])] : []);
     const match = q === this.lit.q ? this.lit.match : new Set(q ? [...this.cardEls.keys()].filter((p) => p.toLowerCase().includes(q)) : []);
@@ -515,6 +554,8 @@ export class ProjectMap {
       card.classList.toggle("match", match.has(path));
     }
     this.lit = { sel: this.selected, linked, match, q };
+    this.searchCount.textContent = !q ? "" : this.matchIndex >= 0 && match.size ? `${Math.min(this.matchIndex + 1, match.size)}/${match.size}` : String(match.size);
+    this.searchCount.classList.toggle("none", !!q && !match.size);
     this.links.setFocus(focus, !!focus || !!q);
   }
 
@@ -548,20 +589,194 @@ export class ProjectMap {
       if (!items.length) box.append(el("div", "map-info-none", "nothing"));
       return box;
     };
-    parts.push(
-      list("USES", edges.filter((e) => e.from === path), (e) => e.to),
-      list("USED BY", edges.filter((e) => e.to === path), (e) => e.from),
-    );
+    const shown = edges.filter((e) => edgeShown(e, this.filter));
+    if (this.blast) parts.push(this.blastList(this.blast));
+    else
+      parts.push(
+        list("USES", shown.filter((e) => e.from === path), (e) => e.to),
+        list("USED BY", shown.filter((e) => e.to === path), (e) => e.from),
+      );
     const actions = el("div", "map-info-actions");
-    actions.append(
-      button("map-btn map-primary", "OPEN", "Show the file", () => this.host.openFile(this.absolute(path))),
-      button("map-btn", "ASK CLAUDE", "Put a question about this file in the prompt box", () =>
-        this.host.prompt(`Explain what ${path} does and how it connects to the rest of the project.`),
-      ),
+    const ask = button("map-btn", "ASK CLAUDE ▾", "Put a question about this file in Claude's prompt box (nothing is sent)", () =>
+      showMenuBelow(ask, this.askEntries(path)),
     );
+    const blast = button("map-btn map-blast-btn", "BLAST RADIUS", "Everything a change to this file could reach (B)", () => this.toggleBlast());
+    blast.setAttribute("aria-pressed", String(this.blastOn));
+    actions.append(button("map-btn map-primary", "OPEN", "Show the file", () => this.host.openFile(this.absolute(path))), ask, blast);
     parts.push(actions);
     this.info.replaceChildren(...parts);
     this.info.hidden = false;
+  }
+
+  /** The blast radius as rings of files, nearest first. */
+  private blastList(hops: Map<string, number>): HTMLElement {
+    const box = el("div", "map-info-list map-blast-list");
+    const all = rings(hops);
+    const total = all.reduce((n, r) => n + r.length, 0);
+    box.append(el("div", "map-info-title", total ? `A CHANGE CAN REACH · ${total} FILE${total === 1 ? "" : "S"}` : "A CHANGE CAN REACH · NOTHING"));
+    if (!total) box.append(el("div", "map-info-none", "No file uses this one, as far as the map can tell."));
+    all.forEach((ring, i) => {
+      const head = el("div", "map-blast-ring", `${i + 1} STEP${i ? "S" : ""} AWAY · ${ring.length}`);
+      head.dataset.hop = String(Math.min(i + 1, 3));
+      box.append(head);
+      for (const target of ring.slice(0, 40)) {
+        const row = button("map-info-row", "", target, () => this.centerOn(target));
+        row.append(el("span", "map-info-file", cardName(target)), el("span", "map-info-kind", groupOf(target) || "/"));
+        box.append(row);
+      }
+      if (ring.length > 40) box.append(el("div", "map-info-none", `+${ring.length - 40} more`));
+    });
+    return box;
+  }
+
+  private toggleBlast(on = !this.blastOn): void {
+    this.blastOn = on && !!this.selected;
+    this.applyBlast();
+    this.drawInfo();
+    // Bring the whole reach into view.
+    const boxes = [...(this.blast?.keys() ?? [])].map((p) => this.lay?.cards.get(p)).filter((b): b is Box => !!b);
+    if (boxes.length > 1) this.fitBoxes(boxes, true);
+  }
+
+  /** Mark every file the selected one's change can reach, by distance; dim the rest. */
+  private applyBlast(): void {
+    const hops = this.blastOn && this.selected && this.saved ? blastRadius(this.saved.scan.edges, this.selected, this.filter.hidden) : null;
+    const before = this.blast;
+    this.blast = hops;
+    for (const path of new Set([...(before?.keys() ?? []), ...(hops?.keys() ?? [])])) {
+      const card = this.cardEls.get(path);
+      if (!card) continue;
+      const hop = hops?.get(path);
+      card.classList.toggle("blast", hop !== undefined);
+      if (hop === undefined) delete card.dataset.hop;
+      else card.dataset.hop = String(Math.min(hop, 3));
+    }
+    this.el.classList.toggle("blasting", !!hops);
+    this.links.setBlast(hops);
+  }
+
+  private askEntries(path: string): MenuEntry[] {
+    return questions(path, this.saved?.scan.edges ?? [], this.filter.hidden).map((q) => ({
+      label: q.label,
+      title: "Put this question in the prompt box, ready to edit or send",
+      action: () => this.host.prompt(q.text),
+    }));
+  }
+
+  /** Right-click on a file. */
+  private fileMenu(path: string): MenuEntry[] {
+    const folder = groupOf(path);
+    return [
+      { label: "Open", hint: "double-click", action: () => this.host.openFile(this.absolute(path)) },
+      { label: this.blastOn ? "Hide the blast radius" : "Blast radius", hint: "B", action: () => this.toggleBlast() },
+      ...(folder && this.filter.folder !== folder ? [{ label: `Show only ${folder}`, action: () => this.showFolder(folder) }] : []),
+      { heading: "ASK CLAUDE" },
+      ...this.askEntries(path),
+    ];
+  }
+
+  // ---- filters -----------------------------------------------------------
+
+  private get filter(): MapFilter {
+    return this.saved?.filter ?? NO_FILTER;
+  }
+
+  private setFilter(filter: MapFilter): void {
+    if (!this.saved) return;
+    this.saved.filter = filter;
+    this.persist();
+    this.applyFilter();
+    this.drawLegend();
+    this.applyBlast();
+    this.drawInfo();
+  }
+
+  private showFolder(folder: string | null): void {
+    this.setFilter({ ...this.filter, folder });
+    this.fit(true);
+  }
+
+  /** Dim the files outside the folder filter; the link layer drops hidden links. */
+  private applyFilter(): void {
+    const { folder } = this.filter;
+    for (const [path, card] of this.cardEls) card.classList.toggle("out", !inFolder(path, folder));
+    for (const [group, frame] of this.frameEls) frame.classList.toggle("out", !!folder && group !== UNLINKED && !inFolder(group, folder));
+    this.el.classList.toggle("filtered", !!folder);
+    this.folderButton.textContent = folder ? `${folder.split("/").pop()} ▾` : "ALL FOLDERS ▾";
+    this.folderButton.title = folder ? `Showing ${folder} only (and its links to the rest). Click to change.` : "Show one folder only (its links to the rest stay)";
+    this.folderButton.setAttribute("aria-pressed", String(!!folder));
+    this.links.setFilter(this.filter);
+  }
+
+  private chooseFolder(): void {
+    if (!this.saved) return;
+    const current = this.filter.folder;
+    showMenuBelow(this.folderButton, [
+      { label: "All folders", checked: !current, action: () => this.showFolder(null) },
+      "-",
+      ...folderChoices(this.saved.scan.files).map(({ folder, count }) => ({
+        label: folder,
+        hint: String(count),
+        title: folder,
+        checked: current === folder,
+        action: () => this.showFolder(folder),
+      })),
+    ]);
+  }
+
+  /** Link kinds in the legend, each one a switch. */
+  private kindChips(): HTMLElement[] {
+    const counts = new Map<string, number>();
+    for (const e of this.saved?.scan.edges ?? []) counts.set(e.kind, (counts.get(e.kind) ?? 0) + 1);
+    if (counts.size < 2) return [];
+    const hidden = this.filter.hidden;
+    return [...counts]
+      .sort((a, b) => b[1] - a[1])
+      .map(([kind, n]) => {
+        const off = hidden.includes(kind);
+        const chip = button(`map-chip map-kind${kind === "ipc" ? " ipc" : ""}`, `${(KIND_LABEL[kind] ?? kind).toUpperCase()} ${n}`, off ? "Show these links" : "Hide these links", () =>
+          this.setFilter({ ...this.filter, hidden: off ? hidden.filter((k) => k !== kind) : [...hidden, kind] }),
+        );
+        chip.setAttribute("aria-pressed", String(!off));
+        return chip;
+      });
+  }
+
+  // ---- live ---------------------------------------------------------------
+
+  /** Mark the files this turn touched; with LIVE on, everything else dims. */
+  private setLive(current: string | null, touched: ReadonlyMap<string, Kind>): void {
+    this.liveNow = current;
+    this.touched = touched;
+    for (const [path, card] of this.cardEls) {
+      const kind = touched.get(path);
+      card.classList.toggle("touched", !!kind);
+      if (kind) card.dataset.touched = kind;
+      else delete card.dataset.touched;
+    }
+    this.el.classList.toggle("live-mode", this.watch.live && touched.size > 0);
+    if (!this.selected && !this.hovered) this.applyFocus();
+  }
+
+  /** Claude is creating a file the map doesn't have: give it a card now. */
+  private addGhost(path: string, near: string | null): boolean {
+    if (this.cardEls.has(path)) return true;
+    if (!this.lay || !this.saved) return false;
+    const file = ghostFile(path);
+    this.ghosts.set(path, file);
+    this.placeGhost(file, near);
+    this.board.append(this.crew.el);
+    return true;
+  }
+
+  private placeGhost(file: MapFile, near: string | null): void {
+    const box = ghostBox(this.lay!, file.path, near);
+    this.lay!.cards.set(file.path, box);
+    this.files.set(file.path, file);
+    const card = ghostCard(file);
+    this.place(card, box);
+    this.board.append(card);
+    this.cardEls.set(file.path, card);
   }
 
   private absolute(rel: string): string {
@@ -569,11 +784,16 @@ export class ProjectMap {
     return this.root.replace(/[\\/]+$/, "") + sep + rel.split("/").join(sep);
   }
 
-  private jumpToMatch(): void {
+  /** Enter in FIND: go to the next match (Shift+Enter: the one before), names starting with the text first. */
+  private jumpToMatch(dir: 1 | -1): void {
     const q = this.search.value.trim().toLowerCase();
     if (!q) return;
-    const hit = [...this.cardEls.keys()].find((p) => cardName(p).toLowerCase().startsWith(q)) ?? [...this.cardEls.keys()].find((p) => p.toLowerCase().includes(q));
-    if (!hit) return;
+    const all = [...this.cardEls.keys()].filter((p) => p.toLowerCase().includes(q));
+    if (!all.length) return;
+    const starts = (p: string) => cardName(p).toLowerCase().startsWith(q);
+    const ranked = [...all.filter(starts).sort(), ...all.filter((p) => !starts(p)).sort()];
+    this.matchIndex = this.matchIndex < 0 ? (dir > 0 ? 0 : ranked.length - 1) : (this.matchIndex + dir + ranked.length) % ranked.length;
+    const hit = ranked[this.matchIndex];
     this.select(hit);
     this.centerOn(hit);
   }
@@ -627,7 +847,16 @@ export class ProjectMap {
   /** Fit the whole map in view. */
   fit(animate: boolean): void {
     if (!this.lay) return;
-    const b = bounds([...this.lay.frames.values(), ...this.lay.cards.values()]);
+    const folder = this.filter.folder;
+    if (folder) {
+      const inside = [...this.lay.cards].filter(([p]) => inFolder(p, folder)).map(([, b]) => b);
+      if (inside.length) return this.fitBoxes(inside, animate);
+    }
+    this.fitBoxes([...this.lay.frames.values(), ...this.lay.cards.values()], animate);
+  }
+
+  private fitBoxes(boxes: Box[], animate: boolean): void {
+    const b = bounds(boxes);
     const r = this.stage.getBoundingClientRect();
     if (!r.width || !b.w) return;
     const k = Math.min(1.1, Math.max(MIN_K, Math.min((r.width - 80) / b.w, (r.height - 150) / b.h)));
@@ -785,6 +1014,14 @@ export class ProjectMap {
       stage.addEventListener("pointercancel", up);
     });
 
+    stage.addEventListener("contextmenu", (e) => {
+      const card = (e.target as HTMLElement).closest<HTMLElement>(".map-card");
+      if (!card) return;
+      const path = card.dataset.path!;
+      if (path !== this.selected) this.select(path);
+      showMenu(e, this.fileMenu(path));
+    });
+
     stage.addEventListener("dblclick", (e) => {
       const card = (e.target as HTMLElement).closest<HTMLElement>(".map-card");
       if (card) this.host.openFile(this.absolute(card.dataset.path!));
@@ -809,6 +1046,7 @@ export class ProjectMap {
         else this.host.toggleFull();
       }
       else if (e.key === "f" || e.key === "F") this.fit(true);
+      else if ((e.key === "b" || e.key === "B") && this.selected) this.toggleBlast();
       else if (e.key === "+" || e.key === "=") this.zoomBy(1.25);
       else if (e.key === "-") this.zoomBy(1 / 1.25);
       else if (e.key === "/") {
@@ -825,6 +1063,7 @@ export class ProjectMap {
     box.y = y;
     this.cardEls.get(path)!.style.transform = `translate(${x}px, ${y}px)`;
     this.links.invalidate();
+    this.crew.reposition();
   }
 
   private moveFrame(group: string, x: number, y: number): void {
@@ -835,11 +1074,13 @@ export class ProjectMap {
     this.place(this.frameEls.get(group)!, box);
     for (const [path, card] of lay.cards) {
       if (groupOf(path) !== group) continue;
-      const off = lay.offsets.get(path)!;
+      const off = lay.offsets.get(path);
+      if (!off) continue;
       card.x = x + off.x;
       card.y = y + off.y;
       this.cardEls.get(path)!.style.transform = `translate(${card.x}px, ${card.y}px)`;
     }
     this.links.invalidate();
+    this.crew.reposition();
   }
 }

@@ -1075,3 +1075,389 @@ body.map-full #stage > #hud {
     display: none;
   }
 }
+
+/* ---- FIND count, folder filter, link-kind switches ------------------------ */
+.map-find {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+.map-search-count {
+  position: absolute;
+  right: 22px;
+  color: var(--dim);
+  font-size: 9.5px;
+  letter-spacing: 0.06em;
+  pointer-events: none;
+  font-variant-numeric: tabular-nums;
+}
+.map-search-count.none {
+  color: var(--alert);
+}
+.map-folder-btn {
+  max-width: 160px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.map-folder-btn[aria-pressed="true"] {
+  color: var(--bg);
+  background: var(--fg);
+  border-color: var(--fg);
+}
+.map-folder-btn[aria-pressed="true"]:hover:not(:disabled) {
+  color: var(--bg);
+  background: var(--bright);
+}
+.map-card.out,
+.map-frame.out {
+  opacity: 0.1;
+}
+.map-card.out:hover {
+  opacity: 0.55;
+}
+.map-kind {
+  position: relative;
+  padding-left: 18px;
+}
+.map-kind::before {
+  content: "";
+  position: absolute;
+  left: 6px;
+  top: 50%;
+  width: 7px;
+  height: 7px;
+  margin-top: -4px;
+  border: 1px solid currentColor;
+  background: currentColor;
+  transition: background 120ms ease;
+}
+.map-kind.ipc {
+  color: var(--alert);
+}
+.map-kind[aria-pressed="false"] {
+  color: var(--dim);
+  text-decoration: line-through;
+  border-style: dashed;
+}
+.map-kind[aria-pressed="false"]::before {
+  background: transparent;
+}
+
+/* ---- BLAST RADIUS: what a change to the selected file can reach ----------- */
+.map.blasting .map-card:not(.blast) {
+  opacity: 0.08;
+}
+.map.blasting .map-card.blast {
+  opacity: 1;
+  animation: map-blast-in 420ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+.map-card.blast[data-hop="0"] {
+  border-color: var(--alert);
+  box-shadow: 0 0 0 2px var(--alert), 0 0 34px color-mix(in srgb, var(--alert) 45%, transparent);
+  z-index: 4;
+}
+.map-card.blast[data-hop="1"] {
+  border-color: var(--alert);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--alert) 60%, transparent), 0 0 18px color-mix(in srgb, var(--alert) 25%, transparent);
+  animation-delay: 60ms;
+}
+.map-card.blast[data-hop="2"] {
+  border-color: color-mix(in srgb, var(--alert) 55%, var(--fg));
+  animation-delay: 140ms;
+}
+.map-card.blast[data-hop="3"] {
+  border-color: rgba(var(--fg-rgb), 0.75);
+  animation-delay: 220ms;
+}
+@keyframes map-blast-in {
+  from {
+    opacity: 0.08;
+  }
+}
+.map-blast-btn[aria-pressed="true"] {
+  color: var(--bg);
+  background: var(--alert);
+  border-color: var(--alert);
+}
+.map-blast-btn[aria-pressed="true"]:hover:not(:disabled) {
+  color: var(--bg);
+  background: var(--alert);
+}
+.map-blast-ring {
+  margin: 8px 0 2px;
+  padding-left: 8px;
+  font-size: 9.5px;
+  letter-spacing: 0.12em;
+  color: var(--dim);
+  border-left: 2px solid rgba(var(--fg-rgb), 0.5);
+}
+.map-blast-ring[data-hop="1"] {
+  color: var(--alert);
+  border-left-color: var(--alert);
+}
+.map-blast-ring[data-hop="2"] {
+  border-left-color: color-mix(in srgb, var(--alert) 55%, var(--fg));
+}
+.map-info-actions {
+  flex-wrap: wrap;
+}
+@media (prefers-reduced-motion: reduce) {
+  .map.blasting .map-card.blast {
+    animation: none;
+  }
+}
+
+/* ---- LIVE: follow Claude, spotlight this turn's files --------------------- */
+.map-watch-follow {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  letter-spacing: 0.14em;
+}
+.map-live-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--dim);
+}
+.map-watch-follow[aria-pressed="true"] .map-live-dot {
+  background: #ff4d4d;
+  box-shadow: 0 0 6px #ff4d4d;
+  animation: map-live-rec 1.6s ease-in-out infinite;
+}
+.map-watch-follow.paused .map-live-dot {
+  background: var(--alert);
+  box-shadow: none;
+  animation: none;
+}
+.map-watch-follow.paused {
+  box-shadow: inset 0 -2px 0 var(--alert);
+}
+@keyframes map-live-rec {
+  50% {
+    opacity: 0.35;
+  }
+}
+/* everything this turn hasn't touched fades back */
+.map.live-mode .map-card:not(.touched):not(.sel):not(.match) {
+  opacity: 0.13;
+}
+.map.live-mode .map-card.touched {
+  opacity: 1;
+}
+.map.live-mode .map-frame:not(.unlinked) {
+  opacity: 0.5;
+}
+.map-card.touched[data-touched="read"]:not(.live) {
+  border-color: rgba(var(--fg-rgb), 0.8);
+}
+.map-card.touched[data-touched="edit"]:not(.live) {
+  border-color: var(--alert);
+  box-shadow: inset 3px 0 0 var(--alert);
+}
+.map-card.touched[data-touched="create"]:not(.live) {
+  border-color: var(--alert);
+  border-style: dashed;
+}
+
+/* a file Claude is creating, before UPDATE reads it */
+.map-card.ghost {
+  border-style: dashed;
+  background: color-mix(in srgb, var(--bg) 84%, var(--alert));
+  animation: map-ghost-in 600ms cubic-bezier(0.34, 1.56, 0.64, 1) both, map-fresh 2.4s ease-in-out 600ms infinite;
+}
+@keyframes map-ghost-in {
+  from {
+    opacity: 0;
+    scale: 0.4;
+    filter: blur(3px);
+  }
+}
+
+/* ---- the crew: little Claudes working on the board ------------------------ */
+.map-crew {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 6;
+  pointer-events: none;
+}
+.crew-claude {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 0;
+  height: 0;
+  transition: transform 300ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+.crew-claude.courier {
+  transition: none;
+  z-index: 2;
+}
+.crew-inner {
+  position: absolute;
+  left: -13px;
+  bottom: 0;
+  width: 26px;
+  height: 14px;
+  transform-origin: 50% 100%;
+  /* readable at any zoom: never smaller than about 30px on screen */
+  transform: scale(max(1.15, calc(1.2 / var(--k, 1))));
+}
+.crew-claude.flip .crew-inner {
+  transform: scale(max(1.15, calc(1.2 / var(--k, 1)))) scaleX(-1);
+}
+.crew-inner svg.mascot {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+/* sitting still on a card: no walking legs */
+.crew-claude.station .mascot-leg,
+.crew-claude.station .mascot-body {
+  animation: none;
+}
+.crew-claude.station .crew-inner {
+  animation: crew-hop-in 420ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+.crew-claude.station.job-read .mascot-body {
+  animation: crew-bob 1.1s ease-in-out infinite;
+}
+.crew-claude.station.job-edit .mascot-body {
+  animation: crew-type 0.22s steps(2, jump-none) infinite;
+}
+.crew-claude.station.job-create .mascot-body {
+  animation: crew-bob 0.6s ease-in-out infinite;
+}
+.crew-claude.leaving .crew-inner {
+  animation: crew-hop-out 380ms ease-in forwards;
+}
+@keyframes crew-hop-in {
+  from {
+    opacity: 0;
+    translate: 0 -14px;
+  }
+}
+@keyframes crew-hop-out {
+  to {
+    opacity: 0;
+    translate: 0 -12px;
+  }
+}
+@keyframes crew-bob {
+  50% {
+    transform: translateY(-0.6px);
+  }
+}
+@keyframes crew-type {
+  50% {
+    transform: translateY(0.5px);
+  }
+}
+
+/* what each one holds */
+.crew-prop {
+  position: absolute;
+  fill: var(--bg);
+  stroke: var(--fg);
+  stroke-width: 0.9;
+  overflow: visible;
+}
+.crew-prop .ink {
+  fill: none;
+}
+.prop-read {
+  right: -6px;
+  bottom: 2px;
+  width: 7px;
+  height: 9px;
+  animation: crew-page 1.1s ease-in-out infinite;
+}
+.prop-edit {
+  right: -7px;
+  bottom: 0;
+  width: 8px;
+  height: 8px;
+  stroke: var(--alert);
+  animation: crew-pencil 0.22s steps(2, jump-none) infinite;
+}
+.prop-create {
+  left: 4px;
+  bottom: 12px;
+  width: 14px;
+  height: 10px;
+  stroke: var(--alert);
+  animation: crew-carry 0.6s ease-in-out infinite;
+}
+.courier .prop-read {
+  right: -5px;
+  bottom: 4px;
+  animation: none;
+}
+.courier .prop-create {
+  animation: none;
+}
+@keyframes crew-page {
+  50% {
+    transform: rotate(-8deg);
+  }
+}
+@keyframes crew-pencil {
+  50% {
+    transform: translate(-1px, 1px);
+  }
+}
+@keyframes crew-carry {
+  50% {
+    transform: translateY(-1px);
+  }
+}
+.crew-spark {
+  position: absolute;
+  right: -4px;
+  bottom: 9px;
+  font: normal 7px/1 var(--font);
+  color: var(--alert);
+  opacity: 0;
+  animation: crew-spark 0.9s ease-out infinite;
+}
+.crew-spark.s2 {
+  right: 6px;
+  animation-delay: 0.45s;
+}
+@keyframes crew-spark {
+  0% {
+    opacity: 0;
+    transform: translateY(0) scale(0.6);
+  }
+  25% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-9px) scale(1);
+  }
+}
+.map.far .crew-spark {
+  display: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .crew-claude *,
+  .crew-claude .crew-inner,
+  .map-card.ghost,
+  .map-watch-follow .map-live-dot {
+    animation: none !important;
+  }
+}
+
+/* far out on the board, the live file's name stays readable on its lit block */
+.map.board.far .map-card.live .map-card-name {
+  color: var(--bg);
+  text-shadow: none;
+}
+.map-card.ghost .map-card-name {
+  color: var(--bright);
+}

@@ -532,14 +532,18 @@ function mapWalk(root: string, at: number): { at: number; hook: Omit<HookEvent, 
     ["Edit", "ui/src/pane.ts"],
     ["Read", "ui/src/backend.ts"],
     ["Edit", "ui/src/chat.ts"],
+    ["Write", "ui/src/chatcopy.ts"],
+    ["Edit", "ui/src/chat.ts"],
   ];
   const out: { at: number; hook: Omit<HookEvent, "session"> }[] = [{ at, hook: { event: "UserPromptSubmit" } }];
   steps.forEach(([tool, rel], i) => {
     const t = at + 300 + i * 800;
     const path = `${root}/${rel}`;
     const id = `walk${i}`;
-    out.push({ at: t, hook: { event: "PreToolUse", tool, detail: path, path, file: tool === "Edit" ? path : null, id } });
-    out.push({ at: t + 600, hook: { event: "PostToolUse", tool, path, file: tool === "Edit" ? path : null, id } });
+    const writes = tool !== "Read";
+    const fresh = tool === "Write";
+    out.push({ at: t, hook: { event: "PreToolUse", tool, detail: path, path, file: writes ? path : null, fresh, id } });
+    out.push({ at: t + 600, hook: { event: "PostToolUse", tool, path, file: writes ? path : null, fresh, id } });
   });
   const grep = at + 300 + steps.length * 800;
   out.push({ at: grep, hook: { event: "PreToolUse", tool: "Grep", detail: "handleHook", id: "walkg" } });

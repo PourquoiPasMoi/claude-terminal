@@ -6,6 +6,7 @@
 
 import type { MapEdge } from "./backend";
 import { type Box, groupOf, type Layout } from "./maplayout";
+import { edgeShown, type MapFilter, NO_FILTER } from "./mapfilter";
 import { LiveTrails } from "./maplive";
 
 export interface View {
@@ -75,6 +76,9 @@ export class LinkLayer {
   private far = false;
   private focus: string | null = null;
   private dim = false;
+  private filter: MapFilter = NO_FILTER;
+  /** Blast radius on screen: each reached file and its distance in steps. */
+  private blast: Map<string, number> | null = null;
   private size = { w: 0, h: 0, dpr: 1 };
   private baseFrame = 0;
   private hotFrame = 0;
@@ -126,15 +130,29 @@ export class LinkLayer {
     this.startHot();
   }
 
+  /** Folder and link-kind filters: hidden links are not drawn. */
+  setFilter(filter: MapFilter): void {
+    this.filter = filter;
+    this.invalidate();
+  }
+
+  /** Show a blast radius (null: none): its links flow outwards from the changed file. */
+  setBlast(hops: Map<string, number> | null): void {
+    const dimChanged = !!hops !== !!this.blast;
+    this.blast = hops;
+    if (dimChanged) this.invalidate();
+    this.startHot();
+  }
+
   /** Something moved: draw again on the next frame. */
   invalidate(): void {
     if (this.baseFrame) return;
     this.baseFrame = requestAnimationFrame(() => {
       this.baseFrame = 0;
       this.drawBase();
-      if (!this.focus) this.clear(this.hot);
+      if (!this.focus && !this.blast) this.clear(this.hot);
     });
-    if (this.focus) this.startHot();
+    if (this.focus || this.blast) this.startHot();
     if (this.trails.active) this.startLive();
   }
 
@@ -206,13 +224,15 @@ export class LinkLayer {
     return [-x / k - m, -y / k - m, (this.size.w - x) / k + m, (this.size.h - y) / k + m];
   }
 
-  private curves(focusOnly: boolean): { edge: MapEdge; c: Curve }[] {
+  private curves(only: "all" | "focus" | "blast"): { edge: MapEdge; c: Curve }[] {
     const lay = this.lay;
     if (!lay) return [];
     const [x0, y0, x1, y1] = this.visible();
     const out: { edge: MapEdge; c: Curve }[] = [];
     for (const edge of this.edges) {
-      if (focusOnly && edge.from !== this.focus && edge.to !== this.focus) continue;
+      if (only === "focus" && edge.from !== this.focus && edge.to !== this.focus) continue;
+      if (only === "blast" && !this.inBlast(edge)) continue;
+      if (!edgeShown(edge, this.filter)) continue;
       const a = lay.cards.get(edge.from);
       const b = lay.cards.get(edge.to);
       if (!a || !b) continue;
@@ -226,6 +246,13 @@ export class LinkLayer {
       out.push({ edge, c });
     }
     return out;
+  }
+
+  /** A link along which a change spreads: from a reached file to a file that uses it, one step further out. */
+  private inBlast(edge: MapEdge): boolean {
+    const to = this.blast?.get(edge.to);
+    const from = this.blast?.get(edge.from);
+    return to !== undefined && from === to + 1 && !this.filter.hidden.includes(edge.kind);
   }
 
   /** Stroke many curves in one go, with arrowheads when they are big enough to see. */
@@ -262,7 +289,7 @@ export class LinkLayer {
     const ctx = this.clear(this.base);
     const { fg, alert } = this.colours;
     const { board, dense } = this.opts;
-    ctx.globalAlpha = this.dim ? 0.12 : 1;
+    ctx.globalAlpha = this.blast ? 0.06 : this.dim ? 0.12 : 1;
     const folders = !board && (this.far || dense);
     if (folders && this.lay) {
       const byWidth = new Map<number, Curve[]>();
@@ -278,7 +305,7 @@ export class LinkLayer {
     } else {
       // Group by look so each group is one stroke call.
       const groups = new Map<string, Curve[]>();
-      for (const { edge, c } of this.curves(false)) {
+      for (const { edge, c } of this.curves("all")) {
         const key = `${edge.kind === "ipc" ? "ipc" : "n"}:${Math.round(weightWidth(edge.weight) * 2) / 2}`;
         if (!groups.has(key)) groups.set(key, []);
         groups.get(key)!.push(c);
@@ -300,7 +327,7 @@ export class LinkLayer {
     let last = performance.now();
     const step = (now: number) => {
       this.hotFrame = 0;
-      if (!this.focus) {
+      if (!this.focus && !this.blast) {
         this.clear(this.hot);
         return;
       }
@@ -308,10 +335,15 @@ export class LinkLayer {
       last = now;
       const ctx = this.clear(this.hot);
       const { fg, alert, bright } = this.colours;
+      if (this.blast) {
+        this.drawBlast(ctx);
+        if (!reduce) this.hotFrame = requestAnimationFrame(step);
+        return;
+      }
       const out: Curve[] = [];
       const inn: Curve[] = [];
       const ipc: Curve[] = [];
-      for (const { edge, c } of this.curves(true)) {
+      for (const { edge, c } of this.curves("focus")) {
         if (edge.kind === "ipc") ipc.push(c);
         else (edge.from === this.focus ? out : inn).push(c);
       }
@@ -323,5 +355,25 @@ export class LinkLayer {
       if (!reduce) this.hotFrame = requestAnimationFrame(step);
     };
     this.hotFrame = requestAnimationFrame(step);
+  }
+
+  /** Blast radius links, drawn from the changed file outwards: hot near it, cooler further away. */
+  private drawBlast(ctx: CanvasRenderingContext2D): void {
+    const { fg, alert } = this.colours;
+    const byHop = new Map<number, Curve[]>();
+    for (const { edge, c } of this.curves("blast")) {
+      const hop = Math.min(3, this.blast!.get(edge.from)!);
+      if (!byHop.has(hop)) byHop.set(hop, []);
+      // Reversed, so the dashes and arrows run the way a change spreads.
+      byHop.get(hop)!.push([c[6], c[7], c[4], c[5], c[2], c[3], c[0], c[1]]);
+    }
+    ctx.lineDashOffset = this.flow;
+    for (const [hop, list] of [...byHop].sort((a, b) => b[0] - a[0])) {
+      const colour = hop < 3 ? alert : rgba(fg, 0.85);
+      ctx.globalAlpha = hop === 2 ? 0.6 : 1;
+      this.stroke(ctx, list, hop === 1 ? 2 : 1.6, colour, [7, 5], colour);
+    }
+    ctx.globalAlpha = 1;
+    ctx.lineDashOffset = 0;
   }
 }
