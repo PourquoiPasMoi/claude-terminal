@@ -64,6 +64,14 @@ export function internetOn(): boolean {
   return pref("netInternet") !== "0";
 }
 
+/** Finished conversations are reviewed in the background and what matters goes into the memory. */
+export function learnOn(): boolean {
+  return pref("netLearn") === "1";
+}
+
+/** How often a finished conversation is looked for (one is reviewed at a time). */
+const LEARN_EVERY = 3 * 60_000;
+
 /** How often the files of synced projects are compared. */
 const FILES_EVERY = 8000;
 
@@ -107,6 +115,8 @@ export class Network {
   brainError = "";
   brainSynced: { at: number; pulled: number; pushed: number } | null = null;
   private applying = false;
+  /** The last background review of a finished conversation. */
+  learned: { at: number; project: string; said: string; changed: number; waiting: number; failed: boolean } | null = null;
   /** Projects whose files are kept the same on the connected computers. */
   synced: ProjectSync[] = [];
   private filesBusy = false;
@@ -133,11 +143,14 @@ export class Network {
     window.setInterval(() => void this.syncTools(), TOOLS_EVERY);
     window.setInterval(() => void this.syncBrain(), BRAIN_EVERY);
     window.setInterval(() => void this.syncFiles(), FILES_EVERY);
+    window.setInterval(() => void this.learn(), LEARN_EVERY);
+    void host.backend.learnConfigure(learnOn()).catch(() => {});
     host.backend.onFilesyncChanged(() => void this.loadSynced());
     void this.loadSynced();
     void this.configureBrain();
     watchPrefs((key) => {
       if (key === "netTools") void this.syncTools();
+      if (key === "netLearn") void this.host.backend.learnConfigure(learnOn()).then(() => this.onChange());
       if (key === "netBrain" || key === "netBrainDir") void this.configureBrain();
       if (key === "netSync") void this.apply(true);
       else if (key === "netName" || key === "netInternet") void this.apply(false);
@@ -184,6 +197,24 @@ export class Network {
     } catch (err) {
       this.running = false;
       this.startError = String(err);
+    }
+    this.onChange();
+  }
+
+  /**
+   * Review one finished conversation, if one is due: what is worth keeping
+   * goes into the shared memory, which then reaches the other computers.
+   */
+  async learn(): Promise<void> {
+    if (!learnOn() || !brainOn()) return;
+    try {
+      const r = await this.host.backend.learnRun();
+      if (r.reviewed) {
+        this.learned = { at: Date.now(), project: r.reviewed, said: r.said, changed: r.changed, waiting: r.waiting, failed: r.failed };
+        if (r.changed) void this.syncBrain();
+      }
+    } catch {
+      /* next time */
     }
     this.onChange();
   }

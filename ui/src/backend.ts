@@ -316,6 +316,19 @@ export interface ProjectSync {
   };
 }
 
+/** What one background review of a finished conversation did. */
+export interface LearnReport {
+  /** The project whose conversation was reviewed ("" when none was due). */
+  reviewed: string;
+  /** Notes added or changed. */
+  changed: number;
+  /** Conversations still waiting for a review. */
+  waiting: number;
+  /** What was saved, in one line, or what went wrong. */
+  said: string;
+  failed: boolean;
+}
+
 /** One installer run for a project that just arrived. */
 export interface SetupStep {
   label: string;
@@ -571,6 +584,10 @@ export interface Backend {
   /** Run them; what worked and what did not. */
   projectSetup(root: string): Promise<SetupStep[]>;
   onSetupProgress(listener: (p: SetupProgress) => void): void;
+  /** Turn learning from finished conversations on or off (on starts from now). */
+  learnConfigure(on: boolean): Promise<void>;
+  /** Review one finished conversation that is due, if there is one. */
+  learnRun(): Promise<LearnReport>;
   /** The projects kept in sync on this computer. */
   filesyncList(): Promise<ProjectSync[]>;
   /** Keep a project's files in sync with the connected computers, or stop. */

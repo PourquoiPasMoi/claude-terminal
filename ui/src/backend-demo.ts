@@ -495,6 +495,10 @@ export function createBackend(): Backend {
       ];
     },
     onSetupProgress() {},
+    async learnConfigure() {},
+    async learnRun() {
+      return { reviewed: "project", changed: 2, waiting: 0, said: "Saved the login fix and the token check decision to projects/project.md.", failed: false };
+    },
     async filesyncList() {
       return demoSynced;
     },

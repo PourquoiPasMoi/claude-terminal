@@ -4,7 +4,7 @@ import { EFFORTS, launchEffort, launchFocus, launchLatest, launchMode, launchMod
 import { loadSnippets, saveSnippets, type Snippet } from "./palette";
 import { FONT_MAX, FONT_MIN, FONTS, fontFamily, fontSize, notifyDone, notifyNeeds, notifySound, pref, setPref, watchPrefs, zoom } from "./prefs";
 import { clack, PROFILES, sampleReply, soundProfile, ui } from "./sound";
-import { internetOn, type Network } from "./network";
+import { internetOn, learnOn, type Network } from "./network";
 import { isWindows, mod } from "./platform";
 import { themes } from "./themes";
 
@@ -333,6 +333,19 @@ export class Settings {
     const brain = el<HTMLInputElement>("set-brain");
     brain.checked = pref("netBrain") === "1";
     brain.addEventListener("change", () => setPref("netBrain", brain.checked ? "1" : "0"));
+    const learn = el<HTMLInputElement>("set-learn");
+    learn.checked = learnOn();
+    learn.addEventListener("change", () => setPref("netLearn", learn.checked ? "1" : "0"));
+    const drawLearn = () => {
+      const last = net.learned;
+      el("set-learn-status").textContent = !learnOn()
+        ? ""
+        : pref("netBrain") !== "1"
+          ? "Learning needs the shared memory: turn it on above."
+          : last
+            ? `Last review ${new Date(last.at).toLocaleTimeString()}, ${last.project}: ${last.failed ? `it did not work (${last.said})` : last.said}${last.waiting ? ` ${last.waiting} more waiting.` : ""}`
+            : "Learning is on. A conversation is reviewed about ten minutes after it goes quiet.";
+    };
     el("set-brain-pick").addEventListener("click", async () => {
       const picked = await this.backend.pickFolder(net.brain?.dir ?? "");
       if (picked) setPref("netBrainDir", picked);
@@ -360,6 +373,7 @@ export class Settings {
     };
     let toolsShown = "";
     net.onChange = () => {
+      drawLearn();
       draw();
       drawBrain();
       const sig = JSON.stringify([net.isRunning, [...net.tools], [...net.toolErrors], [...net.installing], net.peers.map((p) => p.id + p.paired)]);

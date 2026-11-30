@@ -21,6 +21,7 @@ import type {
   HookEvent,
   Peer,
   PlanUsage,
+  LearnReport,
   ProjectSync,
   RemoteIndex,
   SetupProgress,
@@ -312,6 +313,12 @@ export function createBackend(): Backend {
     },
     projectSetup(root) {
       return invoke<SetupStep[]>("project_setup", { root });
+    },
+    learnConfigure(on) {
+      return invoke<void>("learn_configure", { on });
+    },
+    learnRun() {
+      return invoke<LearnReport>("learn_run");
     },
     filesyncList() {
       return invoke<ProjectSync[]>("filesync_list");

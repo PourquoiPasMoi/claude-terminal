@@ -11,6 +11,7 @@ mod hooks;
 mod netsync;
 mod projectmap;
 mod toolsync;
+mod learn;
 mod link;
 mod live;
 mod notify;
@@ -162,6 +163,8 @@ pub fn run() {
             netsync::link_invite_start,
             netsync::link_invite_stop,
             netsync::link_invite_join,
+            learn::learn_configure,
+            learn::learn_run,
             filesync::filesync_list,
             filesync::filesync_set,
             filesync::filesync_allow,
