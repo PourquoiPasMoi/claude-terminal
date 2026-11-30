@@ -66,7 +66,7 @@
 
         <div id="hud-divider" class="panel-divider" title="Drag to resize"></div>
         <aside id="hud">
-          <div class="hud-head"><span>OPERATOR</span><span id="hud-link">NO LINK</span></div>
+          <div class="hud-head"><span>OPERATOR</span><span class="hud-head-end"><span id="hud-link">NO LINK</span><button id="op-pop" type="button" class="op-pop" title="Float Claude over the app and free this space (click Claude for the details)" aria-label="Float Claude over the app"><svg viewBox="0 0 12 12"><path d="M5 2.5H2.5v7h7V7M7 2.5h2.5V5M9.5 2.5 5.5 6.5"/></svg></button></span></div>
           <div id="hud-top">
           <canvas id="entity" width="240" height="190" aria-hidden="true"></canvas>
           <div id="power" title="The model and thinking effort this terminal is using">
@@ -103,6 +103,19 @@
           <ol id="hud-list" class="log"></ol>
         </aside>
       </main>
+
+      <div id="op-float" hidden>
+        <section id="op-bubble" role="dialog" aria-label="Operator details">
+          <header class="op-bubble-head">
+            <span>OPERATOR</span>
+            <span id="op-link"></span>
+            <span class="spacer"></span>
+            <button id="op-tools" type="button" title="Show or hide the tools panel (files, plan, git, log)">TOOLS</button>
+            <button id="op-dock" type="button" title="Put Claude back in the right panel (or double-click Claude)">DOCK</button>
+          </header>
+        </section>
+        <button id="op-mascot" type="button" aria-label="Claude. Click for the details, drag to move, double-click to dock" aria-haspopup="dialog" aria-expanded="false"></button>
+      </div>
 
       <section id="settings" hidden>
         <div class="settings-panel" role="dialog" aria-modal="true" aria-label="Settings">

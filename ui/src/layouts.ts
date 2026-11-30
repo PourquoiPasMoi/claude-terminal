@@ -1,5 +1,6 @@
 import type { HudState } from "./hudlayout";
 import { showMenu } from "./menu";
+import type { OperatorState } from "./operator";
 import { prefJson, setPrefJson } from "./prefs";
 import { countPanes, type Layout } from "./workspace";
 
@@ -23,6 +24,8 @@ export interface PanelState {
   sideWidth: number | null;
   hudWidth: number | null;
   hudPanel: HudState;
+  /** Claude floating over the app, and where (older saves have none). */
+  operator?: OperatorState;
 }
 
 interface Saved {

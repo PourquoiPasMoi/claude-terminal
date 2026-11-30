@@ -58,10 +58,10 @@
 }
 
 /* ---- GIT tab ------------------------------------------------------------- */
-#hud-list.git {
+:is(#hud-list, .plan-page).git {
   padding: 4px 0;
 }
-#hud-list.git .empty.error {
+:is(#hud-list, .plan-page).git .empty.error {
   color: var(--alert);
 }
 .git-file {
@@ -102,17 +102,17 @@
 .git-path i.conflict {
   color: var(--alert);
 }
-#hud-list .git-path b {
+:is(#hud-list, .plan-page) .git-path b {
   flex: none;
   max-width: 60%;
   color: var(--fg);
 }
-#hud-list .git-path span {
+:is(#hud-list, .plan-page) .git-path span {
   min-width: 0;
   font-size: 10px;
   color: var(--dim);
 }
-#hud-list .git-path:hover b {
+:is(#hud-list, .plan-page) .git-path:hover b {
   color: var(--bright);
 }
 .git-discard {
@@ -841,7 +841,7 @@ button.dash-proj:hover {
 }
 
 /* ---- VISION tab: images Claude saw, as holograms ----------------------- */
-#hud-list.vision {
+:is(#hud-list, .plan-page).vision {
   padding: 4px 10px 10px;
 }
 .hud-tabs button.new::after {
@@ -951,12 +951,12 @@ button.dash-proj:hover {
   font-size: 10px;
   letter-spacing: 0.06em;
 }
-#hud-list .holo-cap b {
+:is(#hud-list, .plan-page) .holo-cap b {
   flex: none;
   color: var(--bright);
   letter-spacing: 0.12em;
 }
-#hud-list .holo-cap span {
+:is(#hud-list, .plan-page) .holo-cap span {
   grid-column: auto;
   min-width: 0;
   color: var(--dim);
@@ -1378,17 +1378,17 @@ input.switch.danger:checked::after {
 }
 
 /* ---- PLAN tab ------------------------------------------------------------ */
-#hud-list.plan {
+:is(#hud-list, .plan-page).plan {
   padding: 4px 0 8px;
 }
-#hud-list.plan .empty.error {
+:is(#hud-list, .plan-page).plan .empty.error {
   color: var(--alert);
 }
-#hud-list .plan-intro {
+:is(#hud-list, .plan-page) .plan-intro {
   font-style: normal;
   line-height: 1.5;
 }
-#hud-list .plan-group {
+:is(#hud-list, .plan-page) .plan-group {
   margin-top: 10px;
   padding: 6px 10px 2px;
   font-size: 9.5px;
@@ -1397,7 +1397,7 @@ input.switch.danger:checked::after {
   border-top: 1px dashed var(--line);
 }
 /* a plan: fold arrow, title, count, a thin progress line along its foot */
-#hud-list .plan-head {
+:is(#hud-list, .plan-page) .plan-head {
   position: relative;
   display: flex;
   align-items: center;
@@ -1408,15 +1408,15 @@ input.switch.danger:checked::after {
   border-left: 2px solid rgba(var(--fg-rgb), 0.35);
   cursor: default;
 }
-#hud-list .plan-head.target {
+:is(#hud-list, .plan-page) .plan-head.target {
   border-left-color: var(--bright);
   background: rgba(var(--fg-rgb), 0.1);
 }
-#hud-list .plan-head.finished {
+:is(#hud-list, .plan-page) .plan-head.finished {
   opacity: 0.6;
   border-left-color: var(--line);
 }
-#hud-list .plan-head.finished:hover {
+:is(#hud-list, .plan-page) .plan-head.finished:hover {
   opacity: 1;
 }
 .plan-fold {
@@ -1427,20 +1427,20 @@ input.switch.danger:checked::after {
 .plan-fold:hover {
   color: var(--bright);
 }
-#hud-list .plan-title {
+:is(#hud-list, .plan-page) .plan-title {
   flex: 1;
   min-width: 0;
   color: var(--bright);
   letter-spacing: 0.02em;
 }
-#hud-list .plan-count {
+:is(#hud-list, .plan-page) .plan-count {
   flex: none;
   font-style: normal;
   font-size: 10px;
   color: var(--dim);
   font-variant-numeric: tabular-nums;
 }
-#hud-list .plan-head.finished .plan-count {
+:is(#hud-list, .plan-page) .plan-head.finished .plan-count {
   color: var(--fg);
 }
 .plan-more {
@@ -1449,7 +1449,7 @@ input.switch.danger:checked::after {
   color: var(--dim);
   visibility: hidden;
 }
-#hud-list .plan-head:hover .plan-more,
+:is(#hud-list, .plan-page) .plan-head:hover .plan-more,
 .plan-more:focus-visible {
   visibility: visible;
 }
@@ -1475,13 +1475,13 @@ input.switch.danger:checked::after {
   transition: transform 400ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 /* a step: a square to tick, the text, its number */
-#hud-list .plan-step {
+:is(#hud-list, .plan-page) .plan-step {
   display: flex;
   align-items: flex-start;
   gap: 8px;
   padding: 3px 8px 3px 12px;
 }
-#hud-list .plan-step:hover {
+:is(#hud-list, .plan-page) .plan-step:hover {
   background: rgba(var(--fg-rgb), 0.07);
 }
 .plan-check {
@@ -1501,12 +1501,12 @@ input.switch.danger:checked::after {
   border-color: var(--bright);
   background: rgba(var(--fg-rgb), 0.18);
 }
-#hud-list .plan-step.done .plan-check {
+:is(#hud-list, .plan-page) .plan-step.done .plan-check {
   background: var(--fg);
   border-color: var(--fg);
 }
 /* in progress: a half-filled square that breathes */
-#hud-list .plan-step.doing .plan-check {
+:is(#hud-list, .plan-page) .plan-step.doing .plan-check {
   border-color: var(--alert);
   background: linear-gradient(90deg, var(--alert) 50%, transparent 50%);
   animation: plan-doing 1.6s ease-in-out infinite;
@@ -1523,19 +1523,19 @@ input.switch.danger:checked::after {
   flex-direction: column;
   gap: 1px;
 }
-#hud-list .plan-text {
+:is(#hud-list, .plan-page) .plan-text {
   grid-column: auto;
   white-space: normal;
   overflow: visible;
   line-height: 1.4;
   color: var(--fg);
 }
-#hud-list .plan-step.done .plan-text {
+:is(#hud-list, .plan-page) .plan-step.done .plan-text {
   color: var(--dim);
   text-decoration: line-through;
   text-decoration-color: rgba(var(--fg-rgb), 0.35);
 }
-#hud-list .plan-step.doing .plan-text {
+:is(#hud-list, .plan-page) .plan-step.doing .plan-text {
   color: var(--bright);
 }
 .plan-note {
@@ -1543,7 +1543,7 @@ input.switch.danger:checked::after {
   line-height: 1.35;
   color: var(--dim);
 }
-#hud-list .plan-id {
+:is(#hud-list, .plan-page) .plan-id {
   flex: none;
   margin-top: 2px;
   font-style: normal;
@@ -1553,12 +1553,12 @@ input.switch.danger:checked::after {
   opacity: 0.6;
   font-variant-numeric: tabular-nums;
 }
-#hud-list .plan-step.doing .plan-id {
+:is(#hud-list, .plan-page) .plan-step.doing .plan-id {
   color: var(--alert);
   opacity: 1;
 }
 /* a step Claude just changed lights up once */
-#hud-list .plan-step.flash {
+:is(#hud-list, .plan-page) .plan-step.flash {
   animation: plan-flash 1.4s ease-out;
 }
 @keyframes plan-flash {
@@ -1594,8 +1594,8 @@ input.switch.danger:checked::after {
   padding: 1px 4px;
 }
 @media (prefers-reduced-motion: reduce) {
-  #hud-list .plan-step.doing .plan-check,
-  #hud-list .plan-step.flash {
+  :is(#hud-list, .plan-page) .plan-step.doing .plan-check,
+  :is(#hud-list, .plan-page) .plan-step.flash {
     animation: none;
   }
 }
@@ -1620,4 +1620,43 @@ input.switch.danger:checked::after {
   font-style: normal;
   font-size: 9px;
   opacity: 0.75;
+}
+
+/* ---- PLAN view in a terminal pane (PLAN button in the header) ------------- */
+.plan-page {
+  display: none;
+}
+.pane.plan-on :is(.plan-page, #never) {
+  display: block;
+  flex: 1 1 0;
+  min-height: 60px;
+  padding: 14px max(16px, calc((100% - 820px) / 2)) 28px;
+  outline: none;
+  font-size: 13.5px;
+  animation: plan-page-in 220ms var(--ease-out, cubic-bezier(0.16, 1, 0.3, 1));
+}
+.pane.plan-on .term-box {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  pointer-events: none;
+  z-index: -1;
+}
+.pane.plan-on .chat,
+.pane.plan-on .attach,
+.pane.plan-on .work,
+.pane.plan-on .work-divider,
+.pane.plan-on .pane-work-btn {
+  display: none !important;
+}
+@keyframes plan-page-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pane.plan-on :is(.plan-page, #never) {
+    animation: none;
+  }
 }

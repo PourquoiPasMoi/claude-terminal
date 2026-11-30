@@ -687,13 +687,13 @@ body[data-activity="waiting"] #status {
 #cost > div + div {
   border-left: 1px solid var(--line);
 }
-#hud dt,
+:is(#hud, #op-bubble) dt,
 #ctx .label {
   color: var(--dim);
   font-size: 10px;
   letter-spacing: 0.12em;
 }
-#hud dd {
+:is(#hud, #op-bubble) dd {
   margin: 1px 0 0;
   font-size: 15px;
   color: var(--bright);
@@ -758,7 +758,7 @@ body[data-activity="waiting"] #status {
   color: var(--bg);
   background: var(--fg);
 }
-#hud-list {
+:is(#hud-list, .plan-page) {
   flex: 1;
   min-height: 0;
   margin: 0;
@@ -768,40 +768,40 @@ body[data-activity="waiting"] #status {
   scrollbar-width: thin;
   scrollbar-color: var(--dim) transparent;
 }
-#hud-list.log li {
+:is(#hud-list, .plan-page).log li {
   display: grid;
   grid-template-columns: auto 1fr;
   column-gap: 8px;
   padding: 2px 0;
   opacity: 0.62;
 }
-#hud-list.log li:first-child {
+:is(#hud-list, .plan-page).log li:first-child {
   opacity: 1;
 }
-#hud-list time {
+:is(#hud-list, .plan-page) time {
   color: var(--dim);
   font-variant-numeric: tabular-nums;
 }
-#hud-list b {
+:is(#hud-list, .plan-page) b {
   font-weight: normal;
   color: var(--bright);
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
-#hud-list span {
+:is(#hud-list, .plan-page) span {
   grid-column: 2;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
-#hud-list span:empty {
+:is(#hud-list, .plan-page) span:empty {
   display: none;
 }
-#hud-list.files {
+:is(#hud-list, .plan-page).files {
   padding: 4px 0;
 }
-#hud-list .file {
+:is(#hud-list, .plan-page) .file {
   display: grid;
   grid-template-columns: 34px 1fr;
   column-gap: 8px;
@@ -809,23 +809,23 @@ body[data-activity="waiting"] #status {
   padding: 4px 10px;
   text-align: left;
 }
-#hud-list .file:hover {
+:is(#hud-list, .plan-page) .file:hover {
   background: rgba(var(--fg-rgb), 0.1);
 }
-#hud-list .file i {
+:is(#hud-list, .plan-page) .file i {
   font-style: normal;
   font-size: 10px;
   line-height: 17px;
   letter-spacing: 0.06em;
   color: var(--dim);
 }
-#hud-list .file i.new {
+:is(#hud-list, .plan-page) .file i.new {
   color: var(--bright);
 }
-#hud-list .file span {
+:is(#hud-list, .plan-page) .file span {
   color: var(--dim);
 }
-#hud-list .empty {
+:is(#hud-list, .plan-page) .empty {
   padding: 8px 10px;
   color: var(--dim);
 }
@@ -1067,7 +1067,7 @@ body.side-on #side {
 }
 
 /* ---- file tree (operator panel, FILES tab) ----------------------------- */
-#hud-list .heading {
+:is(#hud-list, .plan-page) .heading {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1076,18 +1076,18 @@ body.side-on #side {
   letter-spacing: 0.12em;
   color: var(--dim);
 }
-#hud-list .heading span {
+:is(#hud-list, .plan-page) .heading span {
   grid-column: auto;
 }
-#hud-list .heading button {
+:is(#hud-list, .plan-page) .heading button {
   font-size: 10px;
   letter-spacing: 0.1em;
   color: var(--dim);
 }
-#hud-list .heading button:hover {
+:is(#hud-list, .plan-page) .heading button:hover {
   color: var(--bright);
 }
-#hud-list .node {
+:is(#hud-list, .plan-page) .node {
   display: flex;
   align-items: center;
   gap: 6px;
@@ -1097,30 +1097,30 @@ body.side-on #side {
   padding-right: 10px;
   text-align: left;
 }
-#hud-list .node:hover {
+:is(#hud-list, .plan-page) .node:hover {
   background: rgba(var(--fg-rgb), 0.1);
 }
-#hud-list .node i {
+:is(#hud-list, .plan-page) .node i {
   flex: none;
   width: 10px;
   font-style: normal;
   color: var(--dim);
 }
-#hud-list .node b {
+:is(#hud-list, .plan-page) .node b {
   min-width: 0;
   color: var(--fg);
 }
-#hud-list .node.dir b {
+:is(#hud-list, .plan-page) .node.dir b {
   color: var(--bright);
 }
-#hud-list .node em {
+:is(#hud-list, .plan-page) .node em {
   flex: none;
   margin-left: auto;
   font-style: normal;
   font-size: 10px;
   color: var(--dim);
 }
-#hud-list .node em.new {
+:is(#hud-list, .plan-page) .node em.new {
   color: var(--bright);
 }
 
@@ -1775,7 +1775,7 @@ body.dragging-x .term-box {
 .hud-tabs button {
   padding: 6px 8px;
 }
-#hud-list .ctx-stack {
+:is(#hud-list, .plan-page) .ctx-stack {
   display: flex;
   height: 8px;
   margin: 4px 0 8px;
@@ -1801,7 +1801,7 @@ body.dragging-x .term-box {
 .ctx-row i.free {
   box-shadow: inset 0 0 0 1px var(--dim);
 }
-#hud-list .ctx-row {
+:is(#hud-list, .plan-page) .ctx-row {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -1822,7 +1822,7 @@ body.dragging-x .term-box {
   font-variant-numeric: tabular-nums;
   white-space: pre;
 }
-#hud-list .ctx-item {
+:is(#hud-list, .plan-page) .ctx-item {
   display: flex;
   justify-content: space-between;
   gap: 8px;
@@ -1880,7 +1880,7 @@ body.hud-no-tabs #hud-top {
   height: auto !important;
 }
 body.hud-no-tabs #hud-split,
-body.hud-no-tabs #hud-list,
+body.hud-no-tabs :is(#hud-list, .plan-page),
 body.hud-no-tabs .hud-tabs button[role="tab"] {
   display: none;
 }
@@ -1928,4 +1928,260 @@ body.dragging-y .term-box {
 }
 .hud-tabs button[hidden] {
   display: none;
+}
+
+/* ---- floating Claude (operator part out of the panel) --------------------- */
+.hud-head-end {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.op-pop {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  margin: -2px -4px -2px 0;
+  color: var(--dim);
+  transition: color var(--duration-fast, 150ms), transform var(--duration-fast, 150ms);
+}
+.op-pop svg {
+  width: 12px;
+  height: 12px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.2;
+}
+.op-pop:hover,
+.op-pop:focus-visible {
+  color: var(--bright);
+  transform: translate(1px, -1px);
+}
+/* The panel without its operator part: only the tools; nothing left = no panel. */
+body.op-float .hud-head,
+body.op-float #hud-split {
+  display: none;
+}
+body.op-float.hud-no-tabs #hud,
+body.op-float.hud-no-tabs #hud-divider {
+  display: none !important;
+}
+
+#op-float {
+  --op-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 19;
+  width: 116px;
+  height: 92px;
+  will-change: transform;
+}
+#op-float[hidden] {
+  display: none;
+}
+#op-float.snapping {
+  transition: transform 380ms var(--op-spring);
+}
+#op-mascot {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  cursor: grab;
+  touch-action: none;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, rgba(var(--fg-rgb), 0.12), transparent 75%);
+}
+#op-mascot canvas {
+  display: block;
+  /* drawn at the panel's size, shown smaller */
+  width: 192px !important;
+  height: 152px !important;
+  margin: -32px 0 0 -38px;
+  pointer-events: none;
+  filter: drop-shadow(0 6px 10px rgba(0, 0, 0, 0.55));
+  transition: transform 220ms var(--op-spring);
+}
+#op-mascot:hover canvas {
+  transform: scale(1.06);
+}
+#op-mascot:focus-visible {
+  outline: 1px dashed var(--fg);
+  outline-offset: 2px;
+}
+#op-float.dragging #op-mascot {
+  cursor: grabbing;
+}
+#op-float.dragging #op-mascot canvas {
+  transform: scale(1.12) rotate(-4deg);
+}
+#op-float.open #op-mascot canvas {
+  transform: scale(1.04);
+}
+#op-float.arrive #op-mascot canvas {
+  animation: op-arrive 520ms var(--op-spring);
+}
+@keyframes op-arrive {
+  from {
+    opacity: 0;
+    transform: scale(0.3) translateY(18px);
+  }
+}
+/* Claude needs you: a pulsing dot; a plan limit nearly used up: a warning ring. */
+#op-mascot::after {
+  content: "";
+  position: absolute;
+  top: 10px;
+  right: 14px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--alert);
+  box-shadow: 0 0 8px var(--alert);
+  opacity: 0;
+  transform: scale(0.4);
+  transition: opacity 200ms, transform 200ms var(--op-spring);
+}
+body[data-activity="waiting"] #op-mascot::after {
+  opacity: 1;
+  transform: scale(1);
+  animation: op-ping 1.4s ease-in-out infinite;
+}
+@keyframes op-ping {
+  50% {
+    transform: scale(1.35);
+    opacity: 0.6;
+  }
+}
+body.limits-high #op-mascot {
+  background: radial-gradient(closest-side, color-mix(in srgb, var(--alert) 24%, transparent), transparent 78%);
+}
+
+/* the speech bubble */
+#op-bubble {
+  --tail-y: 46px;
+  position: absolute;
+  top: 0;
+  right: calc(100% + 10px);
+  width: 300px;
+  max-height: calc(100vh - var(--bar, 40px) - 30px);
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+  border: 1px solid var(--fg);
+  box-shadow: 0 0 22px color-mix(in srgb, var(--fg) 18%, transparent), 0 18px 40px rgba(0, 0, 0, 0.6);
+  transform-origin: calc(100% + 10px) var(--tail-y);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transform: translateX(14px) scale(0.35);
+  transition:
+    transform 200ms ease-in,
+    opacity 160ms ease-in,
+    visibility 0s linear 200ms;
+}
+#op-float.on-left #op-bubble {
+  right: auto;
+  left: calc(100% + 10px);
+  transform-origin: -10px var(--tail-y);
+  transform: translateX(-14px) scale(0.35);
+}
+#op-float.open #op-bubble {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transform: none;
+  transition:
+    transform 380ms var(--op-spring),
+    opacity 160ms ease-out,
+    visibility 0s;
+}
+/* the tail, pointing at Claude */
+#op-bubble::before {
+  content: "";
+  position: absolute;
+  top: calc(var(--tail-y) - 7px);
+  right: -8px;
+  width: 13px;
+  height: 13px;
+  background: var(--bg);
+  border: 1px solid var(--fg);
+  border-left: 0;
+  border-bottom: 0;
+  transform: rotate(45deg);
+}
+#op-float.on-left #op-bubble::before {
+  right: auto;
+  left: -8px;
+  transform: rotate(-135deg);
+}
+.op-bubble-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 6px 6px 10px;
+  color: var(--dim);
+  letter-spacing: 0.14em;
+  border-bottom: 1px solid var(--line);
+}
+.op-bubble-head .spacer {
+  flex: 1;
+}
+#op-link {
+  font-size: 10px;
+}
+#op-link.on {
+  color: var(--fg);
+}
+.op-bubble-head button {
+  padding: 2px 7px;
+  font-size: 10px;
+  letter-spacing: 0.12em;
+  color: var(--fg);
+  border: 1px solid var(--line);
+  transition: background var(--duration-fast, 150ms), color var(--duration-fast, 150ms), border-color var(--duration-fast, 150ms);
+}
+.op-bubble-head button:hover,
+.op-bubble-head button:focus-visible {
+  color: var(--bg);
+  background: var(--fg);
+  border-color: var(--fg);
+}
+#op-bubble #hud-top {
+  flex: 1 1 auto;
+  height: auto !important;
+  min-height: 0;
+  padding-top: 6px;
+}
+/* rows arrive one after another */
+#op-float.open #hud-top > * {
+  animation: op-row-in 360ms var(--op-spring) both;
+}
+#op-float.open #hud-top > :nth-child(2) { animation-delay: 40ms; }
+#op-float.open #hud-top > :nth-child(3) { animation-delay: 70ms; }
+#op-float.open #hud-top > :nth-child(4) { animation-delay: 100ms; }
+#op-float.open #hud-top > :nth-child(5) { animation-delay: 130ms; }
+#op-float.open #hud-top > :nth-child(6) { animation-delay: 160ms; }
+#op-float.open #hud-top > :nth-child(7) { animation-delay: 190ms; }
+@keyframes op-row-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #op-float.snapping,
+  #op-bubble,
+  #op-float.open #op-bubble,
+  #op-mascot canvas {
+    transition: none;
+  }
+  #op-float.open #hud-top > *,
+  #op-float.arrive #op-mascot canvas,
+  body[data-activity="waiting"] #op-mascot::after {
+    animation: none;
+  }
 }

@@ -10,6 +10,7 @@ import type { Theme } from "./theme";
 import { WorkPanel } from "./work";
 import { ProjectMap } from "./map";
 import { enterMapFull, exitMapFull, isMapFull } from "./mapfull";
+import { PlanView } from "./plan";
 
 export interface PaneHost {
   backend: Backend;
@@ -61,6 +62,7 @@ const ICONS = {
   down: '<svg viewBox="0 0 14 12"><path d="M1.5 1.5h11v9h-11zM1.5 6h11"/><path class="fill" d="M2.5 7h9v2.5h-9z"/></svg><span>SPLIT DOWN</span>',
   close: '<svg viewBox="0 0 14 12"><path d="M4 2.5l6 7M10 2.5l-6 7"/></svg><span>CLOSE</span>',
   map: '<svg viewBox="0 0 14 12"><path d="M1 1.5h4v3H1zM9 1.5h4v3H9zM5 7.5h4v3H5zM5 3h4M3 4.5l3 3M11 4.5l-3 3"/></svg><span>MAP</span>',
+  plan: '<svg viewBox="0 0 14 12"><path d="M1.5 1.5h2v2h-2zM1.5 5h2v2h-2zM1.5 8.5h2v2h-2zM5.5 2.5h7M5.5 6h7M5.5 9.5h5"/></svg><span>PLAN</span>',
 };
 
 // Escape sequences and control characters, removed before counting text.
@@ -120,6 +122,9 @@ export class Pane {
   private mapButton!: HTMLButtonElement;
   /** The project map, made the first time MAP is pressed. */
   private map: ProjectMap | null = null;
+  private planButton!: HTMLButtonElement;
+  /** This project's plans at full height, made the first time PLAN is pressed. */
+  private plan: { view: PlanView; el: HTMLOListElement } | null = null;
   private body!: HTMLElement;
   private chatTimer = 0;
   private remoteButton!: HTMLButtonElement;
@@ -192,9 +197,11 @@ export class Pane {
     this.chatButton = button(ICONS.chat, "Chat view (Ctrl+Shift+T switches)", () => this.setChat(true));
     this.termButton = button(ICONS.terminal, "The real terminal (Ctrl+Shift+T switches)", () => this.setChat(false));
     this.mapButton = button(ICONS.map, "Project map: how the files connect", () => this.showMap());
+    this.planButton = button(ICONS.plan, "This project's plans: what is done and what is left", () => this.showPlan());
     this.chatButton.classList.add("pane-mode-btn");
     this.termButton.classList.add("pane-mode-btn");
     this.mapButton.classList.add("pane-mode-btn");
+    this.planButton.classList.add("pane-mode-btn");
     this.remoteButton = button(ICONS.remote, "Remote Control", () => this.toggleRemote());
     this.remoteButton.classList.add("pane-remote-btn");
     this.drawRemote();
@@ -349,8 +356,9 @@ export class Pane {
     if (isMapFull(this.el)) this.leaveMapFull();
     this.autoTerminal = false;
     this.answeredTicks = 0;
-    this.el.classList.remove("map-on");
+    this.el.classList.remove("map-on", "plan-on");
     this.mapButton.setAttribute("aria-pressed", "false");
+    this.planButton.setAttribute("aria-pressed", "false");
     this.el.classList.toggle("chat-on", on);
     this.chatButton.setAttribute("aria-pressed", String(on));
     this.termButton.setAttribute("aria-pressed", String(!on));
@@ -393,12 +401,56 @@ export class Pane {
       this.body.insertBefore(this.map.el, this.tray);
     }
     this.autoTerminal = false;
+    this.el.classList.remove("plan-on");
     this.el.classList.add("map-on");
     this.chatButton.setAttribute("aria-pressed", "false");
     this.termButton.setAttribute("aria-pressed", "false");
+    this.planButton.setAttribute("aria-pressed", "false");
     this.mapButton.setAttribute("aria-pressed", "true");
     void this.map.open(this.cwd);
     requestAnimationFrame(() => this.map?.focus());
+  }
+
+  /** Show this project's plans at full height (Claude keeps running behind them). */
+  showPlan(): void {
+    if (isMapFull(this.el)) this.leaveMapFull();
+    if (!this.plan) {
+      const list = document.createElement("ol");
+      list.className = "plan plan-page";
+      list.tabIndex = -1;
+      const view = new PlanView({
+        backend: this.host.backend,
+        insert: (text) => {
+          this.setChat(true);
+          this.chat.insertText(text);
+        },
+        redraw: () => this.drawPlan(),
+      });
+      this.plan = { view, el: list };
+      this.body.insertBefore(list, this.tray);
+      this.host.backend.onPlanChanged((root) => {
+        if (!this.disposed) this.plan?.view.changed(root);
+      });
+    }
+    this.autoTerminal = false;
+    this.el.classList.remove("map-on");
+    this.el.classList.add("plan-on");
+    this.chatButton.setAttribute("aria-pressed", "false");
+    this.termButton.setAttribute("aria-pressed", "false");
+    this.mapButton.setAttribute("aria-pressed", "false");
+    this.planButton.setAttribute("aria-pressed", "true");
+    this.plan.view.refresh(this.cwd);
+    this.drawPlan();
+  }
+
+  private drawPlan(): void {
+    const plan = this.plan;
+    if (!plan || !this.el.classList.contains("plan-on")) return;
+    const scroll = plan.el.scrollTop;
+    const focus = plan.view.focused();
+    plan.el.replaceChildren(...plan.view.render(this.cwd));
+    plan.el.scrollTop = scroll;
+    plan.view.restoreFocus(focus.which, focus.start, focus.end);
   }
 
   /** Leave the map's full screen (if on), then run `then`. */
@@ -461,6 +513,7 @@ export class Pane {
 
   focus(): void {
     if (this.el.classList.contains("map-on")) this.map?.focus();
+    else if (this.el.classList.contains("plan-on")) this.plan?.el.focus();
     else if (this.el.classList.contains("chat-on")) this.chat.focus();
     else this.view.term.focus();
   }
@@ -898,6 +951,7 @@ Thinking effort: ${effort}
     this.model.setCwd(picked);
     this.showCwd();
     if (this.el.classList.contains("map-on")) void this.map?.open(picked);
+    if (this.el.classList.contains("plan-on")) this.showPlan();
     this.host.cwdChanged(this);
     await this.stop();
     void this.start();

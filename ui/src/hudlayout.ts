@@ -33,6 +33,9 @@ export class HudLayout {
   private split = el("hud-split");
   private tabs = el("hud-tabs");
 
+  /** Set by main: float Claude over the app (the operator part leaves the panel). */
+  floatOperator: (() => void) | null = null;
+
   constructor(private onResize: () => void) {
     this.applyTop(pref("hudTop") ? Number(pref("hudTop")) : null);
     this.applyTabs();
@@ -92,6 +95,25 @@ export class HudLayout {
     this.split.addEventListener("pointercancel", up);
   }
 
+  /** Every tab is turned off: the tools part of the panel is hidden. */
+  toolsHidden(): boolean {
+    const hidden = this.hidden();
+    return TABS.every(([id]) => hidden.includes(id));
+  }
+
+  /** Hide the tools part (every tab), or bring back the tabs shown before. */
+  setToolsHidden(hide: boolean): void {
+    if (hide) {
+      setPrefJson("hudTabsBefore", this.hidden());
+      setPrefJson("hudTabsHidden", TABS.map(([id]) => id));
+    } else {
+      const before = prefJson<string[]>("hudTabsBefore", []);
+      setPrefJson("hudTabsHidden", TABS.every(([id]) => before.includes(id)) ? [] : before);
+    }
+    this.applyTabs();
+    this.onResize();
+  }
+
   private applyTabs(): void {
     const hidden = this.hidden();
     for (const [id] of TABS) this.tabButton(id).hidden = hidden.includes(id);
@@ -120,6 +142,10 @@ export class HudLayout {
         },
       })),
       "-",
+      { label: "Hide the tools part", action: () => this.setToolsHidden(true) },
+      ...(this.floatOperator && !document.body.classList.contains("op-float")
+        ? [{ label: "Float Claude over the app", action: () => this.floatOperator?.() }]
+        : []),
       {
         label: "Show all tabs",
         action: () => {

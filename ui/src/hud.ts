@@ -489,6 +489,8 @@ export class Hud {
       return row;
     });
     this.limitsEl.replaceChildren(head, ...rows);
+    // The floating Claude shows a warning ring when a limit is nearly used up.
+    document.body.classList.toggle("limits-high", plan.limits.some((l) => l.warn || l.used >= 80));
     this.limitsEl.title = plan.note
       ? plan.note
       : "Read from Anthropic about once a minute while Claude works, every two minutes otherwise.";

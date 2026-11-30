@@ -10,6 +10,7 @@ import { Layouts } from "./layouts";
 import { inUse, launchLatest, power } from "./launch";
 import { showMenu } from "./menu";
 import { HudLayout } from "./hudlayout";
+import { OperatorDock } from "./operator";
 import { Network, type RemoteProject } from "./network";
 import type { SessionInfo } from "./backend";
 import { Notifier } from "./notify";
@@ -89,7 +90,9 @@ async function main(): Promise<void> {
   window.addEventListener("pointermove", (event) => {
     const box = figure.getBoundingClientRect();
     if (!box.width) return;
-    character.setPointer(event.clientX - box.left, event.clientY - box.top);
+    // The figure can be shown smaller than it is drawn (floating): scale to canvas pixels.
+    const scale = (parseFloat(figure.style.width) || figure.width) / box.width;
+    character.setPointer((event.clientX - box.left) * scale, (event.clientY - box.top) * scale);
   });
   document.documentElement.addEventListener("pointerleave", () => character.setPointer(null));
   window.addEventListener("blur", () => character.setPointer(null));
@@ -148,6 +151,15 @@ async function main(): Promise<void> {
   const hudLayout = new HudLayout(() => {
     for (const pane of workspace.panes) pane.fit();
   });
+  // Claude can float over the app instead (drag it anywhere, click it for the details).
+  const operator = new OperatorDock({
+    resized: () => {
+      for (const pane of workspace.panes) pane.fit();
+    },
+    toolsHidden: () => hudLayout.toolsHidden(),
+    setToolsHidden: (hidden) => hudLayout.setToolsHidden(hidden),
+  });
+  hudLayout.floatOperator = () => operator.setFloat(true);
   const notifier = new Notifier(backend);
   const dashboard = new Dashboard({
     backend,
@@ -366,6 +378,7 @@ async function main(): Promise<void> {
       sideWidth: Number(load("sideWidth")) || null,
       hudWidth: Number(load("hudWidth")) || null,
       hudPanel: hudLayout.snapshot(),
+      operator: operator.snapshot(),
     }),
     setPanels: (state) => {
       const show = (button: string, key: string, className: string, on: boolean) => {
@@ -383,6 +396,7 @@ async function main(): Promise<void> {
         save(key, width ? String(width) : "");
       }
       if (state.hudPanel) hudLayout.apply(state.hudPanel);
+      if (state.operator) operator.apply(state.operator);
       for (const pane of workspace.panes) pane.fit();
     },
   });
