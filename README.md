@@ -26,6 +26,8 @@ Built with Tauri 2, Rust and TypeScript. The Windows installer is about 3 MB.
 - Drop files on a terminal to paste their paths. Paste an image to hand it to Claude.
 - A VISION tab shows every image Claude looks at (screenshots, image files, images you paste) as a hologram.
 - Remote Control per terminal: a REMOTE button lets you follow and answer that session from the Claude app on your phone.
+- Your computers, connected. Claude Terminal on a Windows PC and a Mac find each other on the same network; press CONNECT on one, check that both show the same six digits, and confirm. A computer somewhere else joins with a one-time invite code. From then on the conversations of the projects they share stay in step every few seconds, on the same network or across the internet, and each computer's other projects are listed on the others.
+- Copy a whole project from another computer with GET. Only the files that matter travel, packed into one compressed stream: packages, build output and whatever the project's .gitignore leaves out stay behind. When the project arrives, its own installers (npm, pnpm, yarn, bun, pip, uv, poetry, cargo, go and more) rebuild the packages for this computer.
 - Tray icon with a menu, an option to start with Windows (and hidden in the tray), and close-to-tray.
 - Built-in updates: Settings checks GitHub for a new version and installs it over the current one.
 
@@ -69,6 +71,8 @@ On a Mac, the shortcuts below use Cmd instead of Ctrl.
 When the app starts `claude`, it passes an extra settings file that adds hooks for that session only. The hooks report each event (prompt sent, tool started, reply finished) to a small local HTTP server inside the app, which drives the operator panel. Your own Claude settings are not changed.
 
 Conversation lists, search, context size, costs and the dashboard come from the session files Claude Code keeps in `%USERPROFILE%\.claude\projects` (`~/.claude/projects` on a Mac). The GIT tab runs your own `git`. The only thing the app asks the internet for is your plan limits, which it reads from Anthropic with the login Claude Code already has, and update checks on GitHub.
+
+Connected computers talk over QUIC with TLS 1.3. Each computer has its own key, made on first use and kept on that computer; the public half is its identity, so a connection is encrypted from one computer to the other and always reaches the computer it was meant for. A computer only answers the ones you connected to it, and DISCONNECT in Settings ends that. On the same network they talk directly. Across the internet they find each other through the public discovery and relay servers of the [iroh](https://www.iroh.computer) project and then connect directly when the routers allow it; when they don't, a relay passes the packets on, still encrypted and unreadable to it. There is no account and nothing is stored on a server. "Reach them over the internet too" in Settings turns the internet part off.
 
 ## Building from source
 

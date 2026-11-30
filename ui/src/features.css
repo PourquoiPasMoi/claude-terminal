@@ -1165,15 +1165,81 @@ input.switch.danger:checked::after {
 }
 .net-row .net-state {
   flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   font-size: 10px;
   letter-spacing: 0.12em;
+  color: var(--dim);
+}
+/* A dot says how the computer stands: reachable, away, or only nearby. */
+.net-row .net-state::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+}
+.net-row.on .net-state {
   color: var(--fg);
 }
-.net-row.other .net-state {
+.net-row.on .net-state::before {
+  background: var(--fg);
+  box-shadow: 0 0 8px var(--fg);
+}
+.net-row.away b,
+.net-row.old b {
+  color: var(--dim);
+}
+.net-row.old .net-state {
   color: var(--alert);
 }
-.net-row.other b {
-  color: var(--dim);
+.net-row.near .set-btn {
+  color: var(--bright);
+  border-color: var(--fg);
+}
+.set-block h3.net-sub {
+  margin-top: 20px;
+}
+#set-net-near + .set-actions,
+#set-net-peers + .set-actions {
+  margin-top: 12px;
+}
+.net-sub[hidden],
+#set-net-firewall[hidden] {
+  display: none;
+}
+.set-actions button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+/* The code two computers show while they are being connected. */
+.net-code {
+  display: block;
+  margin: 14px 0;
+  padding: 14px 10px;
+  font-size: 28px;
+  letter-spacing: 0.22em;
+  text-align: center;
+  color: var(--bright);
+  border: 1px dashed var(--line);
+  text-shadow: 0 0 14px rgba(var(--fg-rgb), 0.55);
+  font-variant-numeric: tabular-nums;
+  user-select: all;
+}
+.net-code-input {
+  width: 100%;
+  margin: 4px 0 2px;
+  padding: 10px;
+  font-size: 20px;
+  letter-spacing: 0.18em;
+  text-align: center;
+  text-transform: uppercase;
+}
+.net-dialog .confirm-actions button:disabled {
+  opacity: 0.4;
+  cursor: default;
 }
 
 /* Claude's tools (MCP servers, skills, plugins) from the other computers. */

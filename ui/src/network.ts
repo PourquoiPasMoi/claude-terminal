@@ -1,15 +1,17 @@
 import type { Backend, BrainInfo, Peer, RemoteIndex, SessionInfo, SyncReport, ToolItem, ToolReport } from "./backend";
+import { Dialog } from "./dialog";
+import { LinkFlows } from "./link";
 import { isMac } from "./platform";
-import { pref, setPref, watchPrefs } from "./prefs";
+import { pref, watchPrefs } from "./prefs";
 import { Transfers } from "./transfer";
 
 /**
- * Network sync: Claude Terminal copies on the same network find each other
- * (sync on, same sync code). Conversations of projects both computers have
- * stay in step on their own. Projects only the other computer has show in
- * the sessions panel like any project, marked with that computer's name;
- * their folder (files and conversations) is copied over only when you ask,
- * one project at a time.
+ * Your computers, connected: Claude Terminal on each of them finds the
+ * others (on the same network by itself, anywhere else with an invite code)
+ * and, once you connected them, keeps the conversations of the projects
+ * they share in step. Projects only another computer has show in the
+ * sessions panel like any project, marked with that computer's name; their
+ * folder is copied over only when you ask, one project at a time.
  */
 export interface NetworkHost {
   backend: Backend;
@@ -41,13 +43,6 @@ export function matchKey(path: string): string {
 }
 const sep = (p: string) => (p.includes("\\") ? "\\" : "/");
 
-/** A sync code people can read out and type: 4-4 letters and digits. */
-export function newCode(): string {
-  const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-  const pick = () => chars[crypto.getRandomValues(new Uint32Array(1))[0] % chars.length];
-  return `${Array.from({ length: 4 }, pick).join("")}-${Array.from({ length: 4 }, pick).join("")}`;
-}
-
 export function syncOn(): boolean {
   return pref("netSync") === "1";
 }
@@ -60,6 +55,11 @@ export function toolsOn(): boolean {
 /** One Claude across the computers: shared memory and the cross-computer tools. */
 export function brainOn(): boolean {
   return pref("netBrain") === "1";
+}
+
+/** Reach the other computers when they are not on the same network too. */
+export function internetOn(): boolean {
+  return pref("netInternet") !== "0";
 }
 
 /** How often the shared memory is synced. */
@@ -92,6 +92,11 @@ export class Network {
   brain: BrainInfo | null = null;
   brainError = "";
   brainSynced: { at: number; pulled: number; pushed: number } | null = null;
+  private applying = false;
+  /** Why connecting could not be turned on, if it could not. */
+  startError = "";
+  /** The dialogs for connecting two computers. */
+  readonly flows: LinkFlows;
   /** Listener for the Settings page. */
   onChange: () => void = () => {};
 
@@ -103,6 +108,7 @@ export class Network {
       pull: () => this.pull(),
       startWith: (cwd, prompt) => host.startWith(cwd, prompt),
     });
+    this.flows = new LinkFlows(host.backend, () => void this.refreshPeers());
     window.setInterval(() => void this.refreshPeers(), 3000);
     // Live: every few seconds, both ways.
     window.setInterval(() => void this.pull(), 3000);
@@ -114,7 +120,7 @@ export class Network {
       if (key === "netTools") void this.syncTools();
       if (key === "netBrain" || key === "netBrainDir") void this.configureBrain();
       if (key === "netSync") void this.apply(true);
-      else if (key === "netName" || key === "netCode") void this.apply(false);
+      else if (key === "netName" || key === "netInternet") void this.apply(false);
     });
     void this.apply(true);
   }
@@ -124,43 +130,71 @@ export class Network {
   }
 
   /**
-   * Match the settings. Turning sync on or off starts or stops it; a new
-   * name or code is passed to the running sync without restarting it (a
-   * restart could leave this computer unable to hear the others).
+   * Match the settings: on or off, this computer's name, and whether the
+   * internet may be used. A new name is passed on without a restart.
    */
   async apply(toggle: boolean): Promise<void> {
+    this.applying = true;
+    try {
+      await this.applyNow(toggle);
+    } finally {
+      this.applying = false;
+    }
+  }
+
+  private async applyNow(toggle: boolean): Promise<void> {
     const { backend } = this.host;
     if (!syncOn()) {
       if (this.running) await backend.netsyncStop().catch(() => {});
       this.running = false;
+      this.startError = "";
       this.peers = [];
       this.indexes.clear();
       this.host.synced();
       this.onChange();
       return;
     }
-    if (!pref("netCode")) setPref("netCode", newCode());
     const name = pref("netName") || (await backend.hostname().catch(() => "This computer"));
     try {
       if (toggle && !this.running) await backend.netsyncStop().catch(() => {});
-      await backend.netsyncStart(name, pref("netCode"));
+      await backend.netsyncStart(name, internetOn());
       this.running = true;
+      this.startError = "";
+      void this.refreshPeers();
     } catch (err) {
       this.running = false;
-      console.error("network sync", err);
+      this.startError = String(err);
     }
     this.onChange();
   }
 
+  /** Disconnect a computer for good (after asking). */
+  forget(peer: Peer): void {
+    const dialog = new Dialog(`DISCONNECT ${peer.name.toUpperCase()}`);
+    dialog.text(`${peer.name} will no longer be able to reach this computer, and this one will stop syncing with it. What was already copied stays where it is. To connect it again later, press CONNECT or use an invite code.`);
+    dialog.button("DISCONNECT", "primary", () => {
+      dialog.close();
+      void this.host.backend
+        .linkForget(peer.id)
+        .catch(() => {})
+        .then(() => this.refreshPeers());
+    });
+    dialog.button("CANCEL", "", () => dialog.close());
+  }
+
   private async refreshPeers(): Promise<void> {
-    if (!this.running) return;
+    if (!this.running) {
+      // Turned on but not running (a start that failed or overlapped): try again.
+      if (syncOn() && !this.applying) void this.apply(false);
+      return;
+    }
     try {
       const peers = await this.host.backend.netsyncPeers();
-      const key = (list: Peer[]) => list.map((p) => `${p.id}${p.paired}`).join();
+      const key = (list: Peer[]) => list.map((p) => `${p.id}${p.paired}${p.known}`).join();
       const changed = key(peers) !== key(this.peers);
       this.peers = peers;
       if (changed) {
-        // Forget computers that left or no longer share the code.
+        // Drop what was known about computers that left or were disconnected.
         for (const id of [...this.indexes.keys()]) if (!peers.some((p) => p.id === id && p.paired)) this.indexes.delete(id);
         for (const id of [...this.tools.keys()]) if (!peers.some((p) => p.id === id && p.paired)) this.tools.delete(id);
         void this.loadIndexes();
@@ -343,8 +377,8 @@ export class Network {
     gitBox.title = fresh
       ? "A complete copy, history included"
       : "Usually better left off for a project you have on both: keep its history in step with git push and pull";
-    const prepare = dlg.check(`Then let Claude make it work on this ${isMac ? "Mac" : "PC"}`, true, () => {});
-    prepare.title = "Starts Claude in the project to install its dependencies and fix anything set up only for the other system";
+    const prepare = dlg.check(`Install its packages on this ${isMac ? "Mac" : "PC"} when it arrives`, true, () => {});
+    prepare.title = "Runs the project's own installers here (npm, pnpm, yarn, bun, pip, uv, cargo, go and the like), from its lock files";
     dlg.text("It copies in the background: you can keep working, pause it, or close the app and it carries on later from where it was.");
     const go = dlg.button("COPY", "primary");
     if (fresh) {
@@ -362,7 +396,7 @@ export class Network {
       go.disabled = true;
       try {
         const t = await this.host.backend.netsyncTree(project.peer.id, project.cwd, git);
-        info.textContent = `${project.peer.name} has ${t.files.toLocaleString()} file(s), ${size(t.bytes)}, in ${project.cwd}. Packages and build output (node_modules, target, dist...) are left out and rebuilt here.`;
+        info.textContent = `${t.files.toLocaleString()} file(s), ${size(t.bytes)}, will travel from ${project.peer.name} (${project.cwd}), packed and encrypted. Packages, build output and what the project's .gitignore leaves out (node_modules, target, dist...) stay there and are rebuilt here.`;
         go.disabled = false;
       } catch (err) {
         info.textContent = String(err);
@@ -391,65 +425,5 @@ export class Network {
     const parts = first.split(/[\\/]/);
     parts.pop();
     return parts.join(sep(first)) || first;
-  }
-}
-
-/** A small themed dialog (no browser pop-ups). */
-class Dialog {
-  private shade: HTMLElement;
-  private box: HTMLElement;
-  private row: HTMLElement;
-  private body: HTMLElement;
-
-  constructor(title: string) {
-    this.shade = document.createElement("div");
-    this.shade.className = "confirm-shade";
-    this.box = document.createElement("div");
-    this.box.className = "confirm-box net-dialog";
-    const t = document.createElement("b");
-    t.textContent = title;
-    this.body = document.createElement("div");
-    this.row = document.createElement("div");
-    this.row.className = "confirm-actions";
-    this.box.append(t, this.body, this.row);
-    this.shade.append(this.box);
-    this.shade.addEventListener("keydown", (e) => {
-      if (e.key === "Escape" && !this.box.classList.contains("locked")) this.close();
-    });
-    document.body.append(this.shade);
-  }
-
-  text(content: string): HTMLElement {
-    const p = document.createElement("p");
-    p.textContent = content;
-    this.body.append(p);
-    return p;
-  }
-
-  check(label: string, on: boolean, change: (v: boolean) => void): HTMLInputElement {
-    const l = document.createElement("label");
-    l.className = "set-check";
-    const box = document.createElement("input");
-    box.type = "checkbox";
-    box.checked = on;
-    box.addEventListener("change", () => change(box.checked));
-    l.append(box, ` ${label}`);
-    this.body.append(l);
-    return box;
-  }
-
-  button(label: string, kind: string, click?: () => void): HTMLButtonElement {
-    const b = document.createElement("button");
-    b.type = "button";
-    if (kind) b.className = kind;
-    b.textContent = label;
-    if (click) b.addEventListener("click", click);
-    this.row.append(b);
-    if (kind === "primary") queueMicrotask(() => b.focus());
-    return b;
-  }
-
-  close(): void {
-    this.shade.remove();
   }
 }

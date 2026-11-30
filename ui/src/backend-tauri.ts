@@ -22,6 +22,8 @@ import type {
   Peer,
   PlanUsage,
   RemoteIndex,
+  SetupProgress,
+  SetupStep,
   StorageInfo,
   SyncReport,
   ToolReport,
@@ -239,17 +241,14 @@ export function createBackend(): Backend {
     hostname() {
       return invoke<string>("netsync_hostname");
     },
-    netsyncStart(name, code) {
-      return invoke<number>("netsync_start", { name, code });
+    netsyncStart(name, internet) {
+      return invoke<string>("netsync_start", { name, internet });
     },
     netsyncStop() {
       return invoke<void>("netsync_stop");
     },
     netsyncPeers() {
       return invoke<Peer[]>("netsync_peers");
-    },
-    netsyncPull(folders) {
-      return invoke<SyncReport>("netsync_pull", { folders });
     },
     netsyncSync(folders) {
       return invoke<SyncReport>("netsync_sync", { folders });
@@ -279,6 +278,42 @@ export function createBackend(): Backend {
         stopped = true;
         stop();
       };
+    },
+    linkPair(id) {
+      return invoke<void>("link_pair", { id });
+    },
+    linkPairAnswer(id, yes) {
+      return invoke<void>("link_pair_answer", { id, yes });
+    },
+    linkForget(id) {
+      return invoke<void>("link_forget", { id });
+    },
+    linkInviteStart() {
+      return invoke<string>("link_invite_start");
+    },
+    linkInviteStop() {
+      return invoke<void>("link_invite_stop");
+    },
+    linkInviteJoin(code) {
+      return invoke<string>("link_invite_join", { code });
+    },
+    onLink(listener) {
+      type Pair = { id: string; name: string; os: string; code: string; incoming: boolean; nearby?: boolean };
+      type Done = { id: string; ok: boolean; name?: string; reason?: string };
+      type Invite = { state: "used" | "expired"; name?: string };
+      listen<Pair>("link-pair", (e) => listener({ type: "pair", ...e.payload })).catch(report("listen link"));
+      listen<Done>("link-pair-done", (e) => listener({ type: "pair-done", ...e.payload })).catch(report("listen link"));
+      listen<Invite>("link-invite", (e) => listener({ type: "invite", ...e.payload })).catch(report("listen link"));
+      listen("link-changed", () => listener({ type: "changed" })).catch(report("listen link"));
+    },
+    projectSetupPlan(root) {
+      return invoke<string[]>("project_setup_plan", { root });
+    },
+    projectSetup(root) {
+      return invoke<SetupStep[]>("project_setup", { root });
+    },
+    onSetupProgress(listener) {
+      listen<SetupProgress>("setup-progress", (e) => listener(e.payload)).catch(report("listen setup"));
     },
     netsyncRemoteIndex(id) {
       return invoke<RemoteIndex>("netsync_remote_index", { id });

@@ -1,5 +1,14 @@
-import type { Backend, HookEvent, MapScan, PlanDoc, PlanOp, SpawnOptions, ToolReport } from "./backend";
+import type { Backend, HookEvent, LinkEvent, MapScan, Peer, PlanDoc, PlanOp, SpawnOptions, ToolReport } from "./backend";
 import { demoMap } from "./mapdemo";
+
+let demoPeers: Peer[] = [
+  { id: "mac", name: "MacBook Air", os: "macOS", version: "0.43.0", paired: true, known: true, nearby: true, route: "lan", outdated: false },
+  { id: "pc3", name: "Home PC", os: "Windows", version: "0.43.0", paired: false, known: true, nearby: false, route: "", outdated: false },
+  { id: "pc2", name: "Office PC", os: "Windows", version: "0.43.0", paired: false, known: false, nearby: true, route: "", outdated: false },
+  { id: "old", name: "Old laptop", os: "Windows", version: "0.42.0", paired: false, known: false, nearby: true, route: "", outdated: true },
+];
+let linkListener: (event: LinkEvent) => void = () => {};
+let demoPairDone: () => void = () => {};
 
 const demoTools: ToolReport = {
   computer: "MacBook Air",
@@ -434,18 +443,55 @@ export function createBackend(): Backend {
       return "Demo PC";
     },
     async netsyncStart() {
-      return 47900;
+      return "demo";
     },
     async netsyncStop() {},
     async netsyncPeers() {
+      return demoPeers;
+    },
+    async linkPair(id: string) {
+      const peer = demoPeers.find((p) => p.id === id);
+      if (!peer) return;
+      linkListener({ type: "pair", id, name: peer.name, os: peer.os, code: "482 915", incoming: false });
+      await new Promise<void>((done) => (demoPairDone = done));
+    },
+    async linkPairAnswer(id: string, yes: boolean) {
+      const peer = demoPeers.find((p) => p.id === id);
+      window.setTimeout(() => {
+        if (yes && peer) demoPeers = demoPeers.map((p) => (p.id === id ? { ...p, known: true, paired: true, route: "lan" as const } : p));
+        linkListener({ type: "pair-done", id, ok: yes, name: peer?.name, reason: yes ? undefined : "Cancelled. Nothing was connected." });
+        linkListener({ type: "changed" });
+        demoPairDone();
+      }, yes ? 1200 : 0);
+    },
+    async linkForget(id: string) {
+      demoPeers = demoPeers.map((p) => (p.id === id ? { ...p, known: false, paired: false, route: "" as const } : p)).filter((p) => p.nearby);
+      linkListener({ type: "changed" });
+    },
+    async linkInviteStart() {
+      return "K7QF-2M9X-PD4T";
+    },
+    async linkInviteStop() {},
+    async linkInviteJoin(code: string) {
+      await new Promise((done) => window.setTimeout(done, 900));
+      if (code.replace(/[^a-z0-9]/gi, "").length !== 12) throw "That is not an invite code: it has 12 letters and digits.";
+      demoPeers = [...demoPeers, { id: "far", name: "Studio iMac", os: "macOS", version: "0.43.0", paired: true, known: true, nearby: false, route: "direct", outdated: false }];
+      linkListener({ type: "changed" });
+      return "Studio iMac";
+    },
+    onLink(listener: (event: LinkEvent) => void) {
+      linkListener = listener;
+    },
+    async projectSetupPlan() {
+      return ["npm ci", "cargo fetch (in src-tauri)"];
+    },
+    async projectSetup() {
       return [
-        { id: "mac", name: "MacBook Air", os: "macOS", version: "0.22.0", addr: "192.168.1.20", port: 51000, paired: true, seen: 1, reaches: true },
-        { id: "pc2", name: "Office PC", os: "Windows", version: "0.21.6", addr: "192.168.1.31", port: 52000, paired: false, seen: 2, reaches: false },
+        { label: "npm ci", ok: true, note: "" },
+        { label: "cargo fetch (in src-tauri)", ok: true, note: "" },
       ];
     },
-    async netsyncPull() {
-      return { computers: 1, files: 2, bytes: 48_000, errors: [] };
-    },
+    onSetupProgress() {},
     async netsyncRemoteIndex() {
       const now = Date.now();
       return {

@@ -23,7 +23,9 @@ use serde::Serialize;
 use serde_json::{json, Map, Value};
 use tauri::{AppHandle, Manager, State};
 
-use crate::netsync::{enc, get, os_name, peer_and_code, safe, NetSync};
+use crate::link::Link;
+use crate::netsync::{enc, get, os_name, peer_and_link, safe, NetSync};
+use std::sync::Arc;
 #[cfg(not(windows))]
 use crate::pty::adopt_shell_path;
 use crate::pty::resolve_program;
@@ -580,14 +582,13 @@ fn compare(app: &AppHandle, remote: &Value) -> Vec<ToolItem> {
     items
 }
 
-async fn remote_tools(state: &State<'_, NetSync>, id: &str) -> Result<(Value, crate::netsync::Peer, String), String> {
-    let (peer, code) = peer_and_code(state, id)?;
-    let client = reqwest::Client::new();
-    let res = get(&client, &peer, &code, "/tools")
+async fn remote_tools(state: &State<'_, NetSync>, id: &str) -> Result<(Value, crate::netsync::Peer, Arc<Link>), String> {
+    let (peer, link) = peer_and_link(state, id)?;
+    let res = get(&link, &peer, "/tools")
         .await
         .map_err(|e| if e.contains("404") { format!("{} runs an older Claude Terminal: update it first.", peer.name()) } else { e })?;
-    let v = res.json::<Value>().await.map_err(|e| e.to_string())?;
-    Ok((v, peer, code))
+    let v = res.json::<Value>().await?;
+    Ok((v, peer, link))
 }
 
 /// What another computer has that this one has or lacks.
@@ -726,7 +727,7 @@ fn install_plugin(plugin: &Value) -> Result<(), String> {
     }
 }
 
-async fn install_skill(peer: &crate::netsync::Peer, code: &str, skill: &Value) -> Result<(), String> {
+async fn install_skill(peer: &crate::netsync::Peer, link: &Arc<Link>, skill: &Value) -> Result<(), String> {
     let name = skill["name"].as_str().unwrap_or("");
     let root = skills_root().ok_or("no Claude folder")?;
     let target = root.join(name);
@@ -735,7 +736,6 @@ async fn install_skill(peer: &crate::netsync::Peer, code: &str, skill: &Value) -
     }
     let tmp = root.join(format!(".{name}.ct-download"));
     let _ = fs::remove_dir_all(&tmp);
-    let client = reqwest::Client::new();
     let result: Result<(), String> = async {
         for file in skill["files"].as_array().into_iter().flatten() {
             let Some(rel) = file["path"].as_str() else { continue };
@@ -743,7 +743,7 @@ async fn install_skill(peer: &crate::netsync::Peer, code: &str, skill: &Value) -
                 continue;
             }
             let path = format!("/skill?name={}&path={}", enc(name), enc(rel));
-            let bytes = get(&client, peer, code, &path).await?.bytes().await.map_err(|e| e.to_string())?;
+            let bytes = get(link, peer, &path).await?.bytes().await?;
             let dest = tmp.join(rel);
             if let Some(dir) = dest.parent() {
                 fs::create_dir_all(dir).map_err(|e| e.to_string())?;
@@ -764,7 +764,7 @@ async fn install_skill(peer: &crate::netsync::Peer, code: &str, skill: &Value) -
 /// mark each in the ledger, and return the new comparison.
 #[tauri::command]
 pub async fn toolsync_install(app: AppHandle, state: State<'_, NetSync>, id: String, keys: Vec<String>) -> Result<ToolReport, String> {
-    let (remote, peer, code) = remote_tools(&state, &id).await?;
+    let (remote, peer, link) = remote_tools(&state, &id).await?;
     let from_os = remote["os"].as_str().unwrap_or("other").to_string();
     let find = |list: &str, field: &str, value: &str| -> Option<Value> {
         remote[list].as_array()?.iter().find(|v| v[field].as_str() == Some(value)).cloned()
@@ -781,7 +781,7 @@ pub async fn toolsync_install(app: AppHandle, state: State<'_, NetSync>, id: Str
                 None => Err("not on the other computer any more".into()),
             },
             "skill" => match find("skills", "name", name) {
-                Some(skill) => install_skill(&peer, &code, &skill).await,
+                Some(skill) => install_skill(&peer, &link, &skill).await,
                 None => Err("not on the other computer any more".into()),
             },
             "plugin" => match find("plugins", "id", name) {

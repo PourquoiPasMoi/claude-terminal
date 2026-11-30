@@ -1,11 +1,11 @@
-import type { Backend, CommandInfo, ToolItem, ToolReport, UpdateInfo } from "./backend";
+import type { Backend, CommandInfo, Peer, ToolItem, ToolReport, UpdateInfo } from "./backend";
 import { GROUPS, MODEL_SWITCHES, type BuiltIn } from "./commands";
 import { EFFORTS, launchEffort, launchFocus, launchLatest, launchMode, launchModel, MODELS, MODES, setLaunch } from "./launch";
 import { loadSnippets, saveSnippets, type Snippet } from "./palette";
 import { FONT_MAX, FONT_MIN, FONTS, fontFamily, fontSize, notifyDone, notifyNeeds, notifySound, pref, setPref, watchPrefs, zoom } from "./prefs";
 import { clack, PROFILES, sampleReply, soundProfile, ui } from "./sound";
-import { type Network, newCode } from "./network";
-import { mod } from "./platform";
+import { internetOn, type Network } from "./network";
+import { isWindows, mod } from "./platform";
 import { themes } from "./themes";
 
 export interface SettingsHost {
@@ -275,72 +275,51 @@ export class Settings {
   attachNetwork(net: Network): void {
     const on = el<HTMLInputElement>("set-net");
     const name = el<HTMLInputElement>("set-net-name");
-    const code = el<HTMLInputElement>("set-net-code");
+    const internet = el<HTMLInputElement>("set-net-internet");
     on.checked = pref("netSync") === "1";
     on.addEventListener("change", () => setPref("netSync", on.checked ? "1" : "0"));
+    internet.checked = internetOn();
+    internet.addEventListener("change", () => setPref("netInternet", internet.checked ? "1" : "0"));
     void this.backend.hostname().then((h) => {
       name.placeholder = h;
       name.value = pref("netName");
     });
     name.addEventListener("change", () => setPref("netName", name.value.trim()));
-    code.value = pref("netCode");
-    code.addEventListener("change", () => {
-      const v = code.value.trim().toUpperCase();
-      if (v.length >= 6) setPref("netCode", v);
-      else code.value = pref("netCode");
-    });
-    el("set-net-copy").addEventListener("click", () => void navigator.clipboard.writeText(code.value).catch(() => {}));
-    el("set-net-new").addEventListener("click", () => {
-      code.value = newCode();
-      setPref("netCode", code.value);
-    });
     el("set-net-sync").addEventListener("click", () => void net.pull());
+    el("set-net-invite").addEventListener("click", () => void net.flows.invite());
+    el("set-net-join").addEventListener("click", () => net.flows.join());
+    el("set-net-firewall").addEventListener("click", () => void this.backend.netsyncAllowFirewall());
+    el("set-net-firewall").hidden = !isWindows;
     const draw = () => {
-      if (!code.value && pref("netCode")) code.value = pref("netCode");
       el("set-net-status").textContent = net.isRunning
-        ? "On. This computer is visible to the others on the network."
+        ? internetOn()
+          ? "On. Your connected computers are reached on this network and over the internet."
+          : "On. Your connected computers are reached while they are on this network."
         : on.checked
-          ? "Could not start. Another program may be using the network port, or the firewall blocked it."
+          ? `Could not start. ${net.startError || "Another program may be using the network port."}`
           : "Off.";
+      for (const id of ["set-net-invite", "set-net-join", "set-net-sync"]) el<HTMLButtonElement>(id).disabled = !net.isRunning;
+      el<HTMLButtonElement>("set-net-invite").disabled = !net.isRunning || !internetOn();
+      el<HTMLButtonElement>("set-net-join").disabled = !net.isRunning || !internetOn();
+      const known = net.peers.filter((p) => p.known);
+      const near = net.peers.filter((p) => !p.known);
       const peers = el("set-net-peers");
-      peers.replaceChildren(
-        ...net.peers.map((p) => {
-          const row = document.createElement("div");
-          row.className = `set-row net-row${p.paired ? "" : " other"}`;
-          const text = document.createElement("div");
-          text.className = "set-text";
-          const b = document.createElement("b");
-          b.textContent = p.name;
-          const sub = document.createElement("p");
-          sub.textContent = `${p.os} · ${p.addr} · Claude Terminal ${p.version}`;
-          text.append(b, sub);
-          const state = document.createElement("span");
-          state.className = "net-state";
-          state.textContent = p.paired ? "SYNCING" : "DIFFERENT CODE";
-          row.append(text, state);
-          // Synced both ways only if it can reach this computer too (or this one pushes to it).
-          if (p.paired && !p.reaches && p.seen < 10 && /Win/.test(navigator.platform)) {
-            sub.textContent += " · it can't connect to this PC (firewall); this PC still sends it everything";
-            const fix = document.createElement("button");
-            fix.type = "button";
-            fix.className = "set-btn";
-            fix.textContent = "ALLOW IN FIREWALL";
-            fix.title = "Let your other computers connect to Claude Terminal on this PC (Windows asks for permission)";
-            fix.addEventListener("click", () => void this.backend.netsyncAllowFirewall());
-            row.append(fix);
-          }
-          return row;
-        }),
-      );
-      if (!net.peers.length) {
+      peers.replaceChildren(...known.map((p) => this.peerRow(net, p)));
+      if (!known.length) {
         const p = document.createElement("p");
         p.className = "set-hint";
-        p.textContent = net.isRunning ? "None found yet. Turn sync on on the other computer too, with the same code." : "Turn sync on to look for them.";
+        p.textContent = !net.isRunning
+          ? "Turn it on to see and connect your computers."
+          : near.length
+            ? "None yet. Press CONNECT on a computer below, or use an invite code for one that is somewhere else."
+            : "None yet. Open Claude Terminal on your other computer and turn this on there too: on the same network it shows up here by itself. For a computer somewhere else, press INVITE A COMPUTER.";
         peers.append(p);
       }
+      el("set-net-near-head").hidden = !near.length;
+      el("set-net-near").replaceChildren(...near.map((p) => this.peerRow(net, p)));
       const last = net.lastReport;
       el("set-net-report").textContent = last
-        ? `Last sync ${new Date(last.at).toLocaleTimeString()}: ${last.report.files} conversation file(s) updated from ${last.report.computers} computer(s)` +
+        ? `Last sync ${new Date(last.at).toLocaleTimeString()}: ${last.report.files} conversation file(s) updated with ${last.report.computers} computer(s)` +
           (last.report.errors.length ? `. Problem: ${last.report.errors[0]}` : ".")
         : "";
     };
@@ -376,7 +355,7 @@ export class Settings {
               (synced.pulled || synced.pushed ? `: ${synced.pulled} note(s) received, ${synced.pushed} sent.` : ", nothing new.")
             : net.isRunning
               ? "On. The memory syncs every 30 seconds with the computers that have it on too."
-              : "On for this computer. Turn network sync on to reach the other computers.";
+              : "On for this computer. Turn on \"Connect my computers\" to reach the others.";
     };
     let toolsShown = "";
     net.onChange = () => {
@@ -392,6 +371,38 @@ export class Settings {
   }
 
   /** The CLAUDE'S TOOLS list: per computer, what differs from this one. */
+  /** One computer in the NETWORK tab: who it is, how it is reached, and what can be done. */
+  private peerRow(net: Network, p: Peer): HTMLElement {
+    const row = document.createElement("div");
+    const kind = p.paired ? "on" : p.known ? "away" : p.outdated ? "old" : "near";
+    row.className = `set-row net-row ${kind}`;
+    const text = document.createElement("div");
+    text.className = "set-text";
+    const b = document.createElement("b");
+    b.textContent = p.name || "Computer";
+    const sub = document.createElement("p");
+    const ROUTE = { lan: "on this network", direct: "over the internet, directly", relay: "over the internet, through a relay (slower)", "": "" };
+    const where = p.paired ? ROUTE[p.route] : p.known ? "not reachable right now" : p.outdated ? "needs the newest Claude Terminal to connect" : "not connected to this computer";
+    sub.textContent = [p.os, p.version && `Claude Terminal ${p.version}`, where].filter(Boolean).join(" · ");
+    text.append(b, sub);
+    const state = document.createElement("span");
+    state.className = "net-state";
+    state.textContent = p.paired ? "CONNECTED" : p.known ? "AWAY" : p.outdated ? "UPDATE IT" : "NEARBY";
+    row.append(text, state);
+    const button = (label: string, title: string, click: () => void) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "set-btn";
+      btn.textContent = label;
+      btn.title = title;
+      btn.addEventListener("click", click);
+      row.append(btn);
+    };
+    if (p.known) button("DISCONNECT", "Stop syncing with this computer and no longer let it reach this one", () => net.forget(p));
+    else if (!p.outdated) button("CONNECT", "Both computers show a code; confirm it on both", () => net.flows.connect(p));
+    return row;
+  }
+
   private drawTools(net: Network): void {
     const list = el("set-net-tools-list");
     const hint = (text: string) => {
@@ -402,7 +413,7 @@ export class Settings {
     };
     const paired = net.peers.filter((p) => p.paired);
     if (!net.isRunning || !paired.length) {
-      list.replaceChildren(hint(net.isRunning ? "No computer with the same sync code yet." : "Turn network sync on first."));
+      list.replaceChildren(hint(net.isRunning ? "No connected computer is reachable right now." : "Turn on \"Connect my computers\" first."));
       return;
     }
     const button = (label: string, title: string, click: () => void) => {

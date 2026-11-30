@@ -268,20 +268,45 @@ export interface VisionChunk {
   offset: number;
 }
 
-/** Another Claude Terminal found on the local network. */
+/** One of your other computers, or a Claude Terminal heard on this network. */
 export interface Peer {
+  /** Its identity on the secure link (stays the same across restarts). */
   id: string;
   name: string;
   os: string;
   version: string;
-  addr: string;
-  port: number;
-  /** Same sync code: it syncs with this computer. */
+  /** Connected to this computer and reachable right now: it syncs. */
   paired: boolean;
-  /** Seconds since it was last heard from. */
-  seen: number;
-  /** It reached this computer lately (the firewall lets it in). */
-  reaches: boolean;
+  /** You connected it to this computer (it may be away). */
+  known: boolean;
+  /** Heard on this network a moment ago. */
+  nearby: boolean;
+  /** How it is reached: same network, straight across the internet, or through a relay. */
+  route: "lan" | "direct" | "relay" | "";
+  /** It runs an older Claude Terminal that cannot connect securely. */
+  outdated: boolean;
+}
+
+/** What happens while two computers are being connected. */
+export type LinkEvent =
+  | { type: "pair"; id: string; name: string; os: string; code: string; incoming: boolean; nearby?: boolean }
+  | { type: "pair-done"; id: string; ok: boolean; name?: string; reason?: string }
+  | { type: "invite"; state: "used" | "expired"; name?: string }
+  | { type: "changed" };
+
+/** One installer run for a project that just arrived. */
+export interface SetupStep {
+  label: string;
+  ok: boolean;
+  /** What went wrong, in one line. */
+  note: string;
+}
+
+export interface SetupProgress {
+  root: string;
+  step: number;
+  of: number;
+  label: string;
 }
 
 /** What another computer has, project by project. */
@@ -485,12 +510,10 @@ export interface Backend {
   appVersion(): Promise<string>;
   /** This computer's name. */
   hostname(): Promise<string>;
-  /** Turn network sync on (or update its name and code); returns the server port. */
-  netsyncStart(name: string, code: string): Promise<number>;
+  /** Turn connecting on (or pass a new name). `internet`: also when not on the same network. */
+  netsyncStart(name: string, internet: boolean): Promise<string>;
   netsyncStop(): Promise<void>;
   netsyncPeers(): Promise<Peer[]>;
-  /** One sync round with every paired computer (also for these listed project folders). */
-  netsyncPull(folders: string[]): Promise<SyncReport>;
   /** Live sync round, both ways (pull what grew there, push what grew here). */
   netsyncSync(folders: string[]): Promise<SyncReport>;
   /** Windows: allow the sync server through the firewall (asks for admin rights). */
@@ -509,6 +532,23 @@ export interface Backend {
   /** Progress of a project copy; returns a function that stops listening. */
   onNetProgress(listener: (p: CopyProgress) => void): () => void;
   netsyncRemoteIndex(id: string): Promise<RemoteIndex>;
+  /** Ask a computer on this network to connect; both then show the same digits. */
+  linkPair(id: string): Promise<void>;
+  /** Your answer to the digits shown for a connection request. */
+  linkPairAnswer(id: string, yes: boolean): Promise<void>;
+  /** Disconnect a computer for good. */
+  linkForget(id: string): Promise<void>;
+  /** Make a one-time invite code for a computer that is somewhere else. */
+  linkInviteStart(): Promise<string>;
+  linkInviteStop(): Promise<void>;
+  /** Connect to the computer showing this invite code; its name. */
+  linkInviteJoin(code: string): Promise<string>;
+  onLink(listener: (event: LinkEvent) => void): void;
+  /** The installers a project needs on this computer, as commands. */
+  projectSetupPlan(root: string): Promise<string[]>;
+  /** Run them; what worked and what did not. */
+  projectSetup(root: string): Promise<SetupStep[]>;
+  onSetupProgress(listener: (p: SetupProgress) => void): void;
   /** Copy a conversation from another computer into a temp file; returns its path. */
   netsyncFetch(id: string, dir: string, session: string): Promise<string>;
   /** Shared memory and cross-computer tools: on or off, and the memory folder ("" = default). */

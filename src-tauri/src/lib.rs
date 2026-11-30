@@ -1,5 +1,6 @@
 mod account;
 mod brain;
+mod bundle;
 mod chat;
 mod claude_settings;
 mod commands;
@@ -9,11 +10,13 @@ mod hooks;
 mod netsync;
 mod projectmap;
 mod toolsync;
+mod link;
 mod live;
 mod notify;
 mod plans;
 mod pty;
 mod sessions;
+mod setup;
 mod storage;
 mod tray;
 mod updater;
@@ -144,12 +147,19 @@ pub fn run() {
             netsync::netsync_start,
             netsync::netsync_stop,
             netsync::netsync_peers,
-            netsync::netsync_pull,
             netsync::netsync_remote_index,
             netsync::netsync_fetch,
             netsync::netsync_tree,
-            netsync::netsync_get_project,
-            netsync::netsync_stop_copy,
+            bundle::netsync_get_project,
+            bundle::netsync_stop_copy,
+            netsync::link_pair,
+            netsync::link_pair_answer,
+            netsync::link_forget,
+            netsync::link_invite_start,
+            netsync::link_invite_stop,
+            netsync::link_invite_join,
+            setup::project_setup_plan,
+            setup::project_setup,
             netsync::netsync_sync,
             netsync::netsync_allow_firewall,
             brain::brain_configure,

@@ -306,34 +306,36 @@
 
               <!-- NETWORK -->
               <section class="set-pane" data-tab="network">
-                <h2>NETWORK SYNC</h2>
+                <h2>YOUR COMPUTERS</h2>
                 <div class="set-block">
-                  <p class="set-hint first">Claude Terminal on your other computers (Windows or Mac, on the same network) finds this one and keeps the conversations of the projects you have on both in step, every few seconds. Their sessions, live ones first, show in a NETWORK section of the sessions panel. Every computer needs sync turned on and the same sync code.</p>
-                  <div class="set-row" data-k="network sync lan local wifi computers share sessions live">
-                    <div class="set-text"><b>Sync over the local network</b><p>Only computers with the same sync code can see each other's conversations.</p></div>
+                  <p class="set-hint first">Connect Claude Terminal on your computers (Windows or Mac) and the conversations of the projects they share stay in step every few seconds, wherever the computers are. Whole projects travel on request, without their packages and build output, which are rebuilt where they arrive. Everything between two computers is encrypted from one to the other, and a computer only answers the ones you connected to it.</p>
+                  <div class="set-row" data-k="network sync connect computers share sessions live lan wifi internet">
+                    <div class="set-text"><b>Connect my computers</b><p>This computer shows up on the others on the same network, and reaches the ones you connected.</p></div>
                     <div class="set-ctl"><input id="set-net" type="checkbox" class="switch" /></div>
                   </div>
                   <div class="set-row" data-k="computer name network">
                     <div class="set-text"><b>This computer's name</b><p>How the other computers list this one.</p></div>
                     <div class="set-ctl"><input id="set-net-name" type="text" class="set-input" spellcheck="false" /></div>
                   </div>
-                  <div class="set-row" data-k="sync code pairing password network">
-                    <div class="set-text"><b>Sync code</b><p>Type the same code on every computer. Keep it to yourself: anyone on your network with it can read your conversations.</p></div>
-                    <div class="set-ctl"><input id="set-net-code" type="text" class="set-input code" spellcheck="false" /><button id="set-net-copy" type="button" class="set-btn">COPY</button><button id="set-net-new" type="button" class="set-btn">NEW</button></div>
+                  <div class="set-row" data-k="internet remote away relay outside network vpn">
+                    <div class="set-text"><b>Reach them over the internet too</b><p>For computers that are not on the same network. They connect straight to each other when the routers allow it, and through a relay that only sees encrypted data when they don't. Off: only on the same network.</p></div>
+                    <div class="set-ctl"><input id="set-net-internet" type="checkbox" class="switch" /></div>
                   </div>
-                  <p id="set-net-status" class="set-hint"></p>
+                  <p id="set-net-status" class="set-hint" role="status"></p>
                 </div>
                 <div class="set-block">
-                  <h3>COMPUTERS ON THIS NETWORK</h3>
+                  <h3>CONNECTED COMPUTERS</h3>
                   <div id="set-net-peers"></div>
-                  <div class="set-actions"><button id="set-net-sync" type="button">SYNC NOW</button></div>
+                  <h3 id="set-net-near-head" class="net-sub">ON THIS NETWORK</h3>
+                  <div id="set-net-near"></div>
+                  <div class="set-actions"><button id="set-net-invite" type="button" title="Show a one-time code to type on a computer that is somewhere else">INVITE A COMPUTER</button><button id="set-net-join" type="button" title="Type the code another computer is showing">ENTER A CODE</button><button id="set-net-sync" type="button">SYNC NOW</button><button id="set-net-firewall" type="button" title="Let your other computers connect to Claude Terminal on this PC (Windows asks for permission)">ALLOW IN WINDOWS FIREWALL</button></div>
                   <p id="set-net-report" class="set-hint"></p>
                 </div>
                 <div class="set-block">
                   <h3>ONE CLAUDE ON ALL YOUR COMPUTERS</h3>
                   <p class="set-hint first">Claude in this app can look at the projects and past conversations of your other computers, so "remember the animation we made on the X website" works wherever X was built. It also keeps a shared memory, a folder of short notes with an INDEX, in step between the computers: Claude reads it before related work and adds a note when it makes something worth reusing. Applies to terminals started after you turn it on.</p>
                   <div class="set-row" data-k="brain memory shared remember unified claude computers projects mcp">
-                    <div class="set-text"><b>Share Claude's memory and projects between computers</b><p>Turn it on on every computer. Network sync must be on too for the other computers.</p></div>
+                    <div class="set-text"><b>Share Claude's memory and projects between computers</b><p>Turn it on on every computer. They must be connected above to share it.</p></div>
                     <div class="set-ctl"><input id="set-brain" type="checkbox" class="switch" /></div>
                   </div>
                   <div class="set-row" data-k="brain memory folder notes index">

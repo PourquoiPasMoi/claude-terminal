@@ -380,7 +380,7 @@ export class Sidebar {
       const folded = this.open.has(key); // "open" here means folded away
       const head = document.createElement("li");
       head.className = "remote-head";
-      const b = button("remote-head-btn", `${peer.name} (${peer.os}, ${peer.addr})`);
+      const b = button("remote-head-btn", `${peer.name} (${peer.os})`);
       b.textContent = `${folded ? "▸" : "▾"} ON ${peer.name.toUpperCase()}`;
       const count = document.createElement("small");
       count.textContent = String(list.length);

@@ -10,13 +10,14 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, UNIX_EPOCH};
 
 use serde::Serialize;
 use serde_json::{json, Value};
 use tauri::{AppHandle, Manager, State};
 
+use crate::link::Link;
 use crate::netsync::{enc, get, known_projects, paired, safe, same_path, tree, Peer};
 
 /// Notes larger than this are not synced or read whole.
@@ -165,11 +166,11 @@ pub async fn brain_sync(app: AppHandle) -> Result<BrainSyncReport, String> {
         return Ok(BrainSyncReport::default());
     }
     let dir = dir(&app);
-    let (_, peers, code) = paired(&app);
-    let client = reqwest::Client::builder().timeout(Duration::from_secs(30)).build().map_err(|e| e.to_string())?;
+    let (_, peers, link) = paired(&app);
+    let Some(link) = link else { return Ok(BrainSyncReport::default()) };
     let mut report = BrainSyncReport::default();
     for peer in peers {
-        let theirs: Vec<Value> = match get(&client, &peer, &code, "/brain/list").await {
+        let theirs: Vec<Value> = match get(&link, &peer, "/brain/list").await {
             Ok(res) => res.json().await.unwrap_or_default(),
             Err(e) => {
                 // An older version, or memory sharing off over there.
@@ -187,7 +188,7 @@ pub async fn brain_sync(app: AppHandle) -> Result<BrainSyncReport, String> {
             if mine_at(rel).map(|m| modified <= m + 2000).unwrap_or(false) {
                 continue;
             }
-            match get(&client, &peer, &code, &format!("/brain/file?path={}", enc(rel))).await {
+            match get(&link, &peer, &format!("/brain/file?path={}", enc(rel))).await {
                 Ok(res) => match res.bytes().await {
                     Ok(bytes) => match store_note(&dir, rel, &bytes, modified) {
                         Ok(()) => report.pulled += 1,
@@ -204,20 +205,14 @@ pub async fn brain_sync(app: AppHandle) -> Result<BrainSyncReport, String> {
                 continue;
             }
             let Ok(bytes) = fs::read(dir.join(rel)) else { continue };
-            let url = format!("http://{}/brain/put?path={}&modified={modified}", peer_addr(&peer), enc(rel));
-            match client.post(url).header("X-Sync-Code", &code).body(bytes).send().await {
-                Ok(res) if res.status().is_success() => report.pushed += 1,
-                Ok(_) => {}
-                Err(e) => report.errors.push(e.to_string()),
+            let path = format!("/brain/put?path={}&modified={modified}", enc(rel));
+            match link.request(peer.id(), &path, &bytes).await {
+                Ok(_) => report.pushed += 1,
+                Err(e) => report.errors.push(e),
             }
         }
     }
     Ok(report)
-}
-
-fn peer_addr(peer: &Peer) -> String {
-    let v = serde_json::to_value(peer).unwrap_or(Value::Null);
-    format!("{}:{}", v["addr"].as_str().unwrap_or(""), v["port"].as_u64().unwrap_or(0))
 }
 
 // ---- projects: searching and reading (local, and served to the others) ------------------
@@ -389,8 +384,8 @@ fn arg<'a>(args: &'a Value, key: &str) -> &'a str {
 }
 
 /// The paired computer with this name, or None for this computer.
-fn which(app: &AppHandle, computer: &str) -> Result<Option<(Peer, String)>, String> {
-    let (me, peers, code) = paired(app);
+fn which(app: &AppHandle, computer: &str) -> Result<Option<(Peer, Arc<Link>)>, String> {
+    let (me, peers, link) = paired(app);
     let c = computer.trim().to_lowercase();
     if c.is_empty() || c == "this" || c == "local" || c == me.to_lowercase() {
         return Ok(None);
@@ -398,25 +393,21 @@ fn which(app: &AppHandle, computer: &str) -> Result<Option<(Peer, String)>, Stri
     peers
         .into_iter()
         .find(|p| p.name().to_lowercase() == c)
-        .map(|p| Some((p, code)))
-        .ok_or_else(|| format!("No computer called \"{computer}\" is online with the same sync code. Use list_projects to see the names."))
+        .zip(link)
+        .map(Some)
+        .ok_or_else(|| format!("No computer called \"{computer}\" is connected and online. Use list_projects to see the names."))
 }
 
-fn remote(peer: &Peer, code: &str, path: &str) -> Result<reqwest::Response, String> {
-    tauri::async_runtime::block_on(async {
-        let client = reqwest::Client::builder().timeout(Duration::from_secs(60)).build().map_err(|e| e.to_string())?;
-        get(&client, peer, code, path).await.map_err(|e| if e.contains("404") { format!("{} needs a newer Claude Terminal for this.", peer.name()) } else { e })
-    })
+fn remote(peer: &Peer, link: &Arc<Link>, path: &str) -> Result<crate::link::Answer, String> {
+    tauri::async_runtime::block_on(get(link, peer, path)).map_err(|e| if e.contains("404") { format!("{} needs a newer Claude Terminal for this.", peer.name()) } else { e })
 }
 
-fn remote_json(peer: &Peer, code: &str, path: &str) -> Result<Value, String> {
-    let res = remote(peer, code, path)?;
-    tauri::async_runtime::block_on(res.json::<Value>()).map_err(|e| e.to_string())
+fn remote_json(peer: &Peer, link: &Arc<Link>, path: &str) -> Result<Value, String> {
+    tauri::async_runtime::block_on(remote(peer, link, path)?.json::<Value>())
 }
 
-fn remote_text(peer: &Peer, code: &str, path: &str) -> Result<String, String> {
-    let res = remote(peer, code, path)?;
-    tauri::async_runtime::block_on(res.text()).map_err(|e| e.to_string())
+fn remote_text(peer: &Peer, link: &Arc<Link>, path: &str) -> Result<String, String> {
+    tauri::async_runtime::block_on(remote(peer, link, path)?.text())
 }
 
 /// Projects this computer has: path and folder name.
@@ -463,12 +454,13 @@ fn call(app: &AppHandle, name: &str, args: &Value) -> Result<String, String> {
             Ok(format!("Saved {}. It reaches the other computers within a minute.", arg(args, "path")))
         }
         "list_projects" => {
-            let (me, peers, code) = paired(app);
+            let (me, peers, link) = paired(app);
             let filter = arg(args, "name").to_lowercase();
             let keep = |p: &Value| filter.is_empty() || p.as_str().map(|s| s.to_lowercase().replace(['-', '_'], " ").contains(&filter.replace(['-', '_'], " "))).unwrap_or(false);
             let mut out = vec![json!({ "computer": me, "thisComputer": true, "projects": project_list().as_array().cloned().unwrap_or_default().into_iter().filter(keep).collect::<Vec<_>>() })];
             for peer in peers {
-                let projects = match remote_json(&peer, &code, "/projects") {
+                let Some(link) = &link else { break };
+                let projects = match remote_json(&peer, link, "/projects") {
                     Ok(list) => json!(list.as_array().cloned().unwrap_or_default().into_iter().filter(keep).collect::<Vec<_>>()),
                     Err(e) => json!({ "error": e }),
                 };
@@ -484,7 +476,7 @@ fn call(app: &AppHandle, name: &str, args: &Value) -> Result<String, String> {
                 }
                 Ok(pretty(grep_project(project, arg(args, "query"))))
             }
-            Some((peer, code)) => remote_json(&peer, &code, &format!("/grep?project={}&q={}", enc(arg(args, "project")), enc(arg(args, "query")))).map(pretty),
+            Some((peer, link)) => remote_json(&peer, &link, &format!("/grep?project={}&q={}", enc(arg(args, "project")), enc(arg(args, "query")))).map(pretty),
         },
         "list_project_files" => match which(app, arg(args, "computer"))? {
             None => {
@@ -494,8 +486,8 @@ fn call(app: &AppHandle, name: &str, args: &Value) -> Result<String, String> {
                 }
                 Ok(list_project(project, arg(args, "under")).join("\n"))
             }
-            Some((peer, code)) => {
-                let v = remote_json(&peer, &code, &format!("/tree?project={}&git=0", enc(arg(args, "project"))))?;
+            Some((peer, link)) => {
+                let v = remote_json(&peer, &link, &format!("/tree?project={}&git=0", enc(arg(args, "project"))))?;
                 let under = arg(args, "under").trim_matches(['/', '\\']).to_lowercase();
                 let list: Vec<String> = v["files"]
                     .as_array()
@@ -518,26 +510,27 @@ fn call(app: &AppHandle, name: &str, args: &Value) -> Result<String, String> {
                     }
                     read_project(project, arg(args, "path"), offset)
                 }
-                Some((peer, code)) => remote_text(
+                Some((peer, link)) => remote_text(
                     &peer,
-                    &code,
+                    &link,
                     &format!("/read?project={}&path={}&offset={offset}", enc(arg(args, "project")), enc(arg(args, "path"))),
                 ),
             }
         }
         "search_conversations" => {
-            let (me, peers, code) = paired(app);
+            let (me, peers, link) = paired(app);
             let query = arg(args, "query");
             let mut out = vec![json!({ "computer": me, "hits": search_talks(app, query) })];
             for peer in peers {
-                let hits = remote_json(&peer, &code, &format!("/talks?q={}", enc(query))).unwrap_or_else(|e| json!({ "error": e }));
+                let Some(link) = &link else { break };
+                let hits = remote_json(&peer, link, &format!("/talks?q={}", enc(query))).unwrap_or_else(|e| json!({ "error": e }));
                 out.push(json!({ "computer": peer.name(), "hits": hits }));
             }
             Ok(pretty(Value::Array(out)))
         }
         "read_conversation" => match which(app, arg(args, "computer"))? {
             None => read_talk(arg(args, "session")),
-            Some((peer, code)) => remote_text(&peer, &code, &format!("/talk?path={}", enc(arg(args, "session")))),
+            Some((peer, link)) => remote_text(&peer, &link, &format!("/talk?path={}", enc(arg(args, "session")))),
         },
         _ => Err(format!("Unknown tool {name}")),
     }

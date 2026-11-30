@@ -3,6 +3,6 @@
 <plist version="1.0">
 <dict>
   <key>NSLocalNetworkUsageDescription</key>
-  <string>Claude Terminal finds your other computers running Claude Terminal on this network to sync conversations, when network sync is turned on.</string>
+  <string>Claude Terminal finds your other computers running Claude Terminal on this network to keep your conversations in step, when "Connect my computers" is turned on.</string>
 </dict>
 </plist>

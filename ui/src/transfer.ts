@@ -1,4 +1,4 @@
-import type { Backend, Peer } from "./backend";
+import type { Backend, Peer, SetupStep } from "./backend";
 import { isMac } from "./platform";
 import { prefJson, setPrefJson } from "./prefs";
 
@@ -18,7 +18,7 @@ export interface CopyJob {
   git: boolean;
   /** A new project: added to the sessions panel when done. */
   fresh: boolean;
-  /** When done, start Claude to make it work on this system. */
+  /** When done, install the project's packages on this system. */
   prepare: boolean;
   paused?: boolean;
 }
@@ -52,7 +52,9 @@ export class Transfers {
   private line = "";
   private ratio = 0;
   /** The last finished copy, shown until closed. */
-  private finished: { job: CopyJob; text: string; failed: boolean } | null = null;
+  private finished: { job: CopyJob; text: string; problems: string[] } | null = null;
+  /** The project whose packages are being installed, and the step it is on. */
+  private setting: { job: CopyJob; line: string; ratio: number } | null = null;
   private box: HTMLElement | null = null;
   /** After a failed try, when to try again (the other computer may be gone for a moment). */
   private retryAt = 0;
@@ -65,6 +67,11 @@ export class Transfers {
       this.line =
         `${p.done.toLocaleString()} of ${p.total.toLocaleString()} files · ` +
         `${p.copied.toLocaleString()} copied (${size(p.bytes)}), ${p.skipped.toLocaleString()} already here`;
+      this.draw();
+    });
+    this.host.backend.onSetupProgress((p) => {
+      if (!this.setting || p.root !== this.setting.job.target) return;
+      this.setting = { ...this.setting, line: `${p.label} · step ${p.step} of ${p.of}`, ratio: (p.step - 1) / p.of };
       this.draw();
     });
     window.setInterval(() => this.kick(), 3000);
@@ -135,12 +142,9 @@ export class Transfers {
         if (job.fresh) this.host.addProject(job.target);
         void this.host.pull();
         const problems = r.errors.length ? ` ${r.errors.length} could not be copied, for example ${r.errors[0]}` : "";
-        this.finished = {
-          job,
-          failed: false,
-          text: `${r.copied.toLocaleString()} file(s) copied (${size(r.bytes)}), ${r.skipped.toLocaleString()} already here.${problems}`,
-        };
-        if (job.prepare) this.prepare(job);
+        const text = `${r.copied.toLocaleString()} file(s) copied (${size(r.bytes)}), ${r.skipped.toLocaleString()} already here.${problems}`;
+        this.finished = { job, text, problems: [] };
+        if (job.prepare) void this.setup(job, text);
       }
     } catch (err) {
       // The other computer left, or did not answer: tried again in a while.
@@ -155,13 +159,41 @@ export class Transfers {
     }
   }
 
-  private prepare(job: CopyJob): void {
+  /**
+   * Install the project's packages here, from its own lock files. They were
+   * left behind on purpose: thousands of files, often built for the other
+   * system.
+   */
+  private async setup(job: CopyJob, copied: string): Promise<void> {
+    let steps: SetupStep[] = [];
+    try {
+      const plan = await this.host.backend.projectSetupPlan(job.target);
+      if (!plan.length) return;
+      this.finished = null;
+      this.setting = { job, line: plan[0], ratio: 0 };
+      this.draw();
+      steps = await this.host.backend.projectSetup(job.target);
+    } catch (err) {
+      steps = [{ label: "Installing the packages", ok: false, note: String(err) }];
+    }
+    this.setting = null;
+    const done = steps.filter((s) => s.ok).map((s) => s.label);
+    const problems = steps.filter((s) => !s.ok).map((s) => `${s.label}: ${s.note}`);
+    const installed = done.length ? ` Installed here: ${done.join(", ")}.` : "";
+    const failed = problems.length ? ` Could not run ${problems.join("; ")}.` : "";
+    this.finished = { job, text: `${copied}${installed}${failed}`, problems };
+    this.draw();
+  }
+
+  /** Claude finishes what the installers could not, or adapts the project to this system. */
+  private prepare(job: CopyJob, problems: string[]): void {
     const from = job.peerOs || "another computer";
+    const failed = problems.length ? ` These install steps failed here: ${problems.join("; ")}.` : "";
     this.host.startWith(
       job.target,
-      `This project was just copied over the network from my other computer (${job.peerName}, ${from}). ` +
-        `Make it work on this one (${isMac ? "macOS" : "Windows"}): install its dependencies and fix anything that only works on ${from} ` +
-        `(paths, scripts, config). Do not change what the project does, and tell me what you changed.`,
+      `This project was just copied over from my other computer (${job.peerName}, ${from}), without its packages and build output. ` +
+        `Make it work on this one (${isMac ? "macOS" : "Windows"}): install what is missing and fix anything that only works on ${from} ` +
+        `(paths, scripts, config).${failed} Do not change what the project does, and tell me what you changed.`,
     );
   }
 
@@ -179,7 +211,7 @@ export class Transfers {
   // ---- the corner panel ---------------------------------------------------------
 
   private draw(): void {
-    if (!this.jobs.length && !this.finished) {
+    if (!this.jobs.length && !this.finished && !this.setting) {
       this.box?.remove();
       this.box = null;
       return;
@@ -191,19 +223,25 @@ export class Transfers {
       document.body.append(this.box);
     }
     const rows: HTMLElement[] = [];
+    if (this.setting) {
+      const s = this.setting;
+      rows.push(this.row(`SETTING UP ${nameOf(s.job.target).toUpperCase()}`, s.line, s.ratio, "", []));
+    }
     if (this.finished) {
       const f = this.finished;
-      rows.push(
-        this.row(`${nameOf(f.job.target).toUpperCase()} IS HERE`, f.text, 1, "done", [
-          [
-            "CLOSE",
-            () => {
-              this.finished = null;
-              this.draw();
-            },
-          ],
-        ]),
-      );
+      const close = () => {
+        this.finished = null;
+        this.draw();
+      };
+      const ask: [string, () => void] = [
+        f.problems.length ? "LET CLAUDE FINISH" : "ASK CLAUDE TO CHECK IT",
+        () => {
+          this.prepare(f.job, f.problems);
+          close();
+        },
+      ];
+      const title = f.problems.length ? `${nameOf(f.job.target).toUpperCase()} IS HERE, NOT QUITE READY` : `${nameOf(f.job.target).toUpperCase()} IS HERE`;
+      rows.push(this.row(title, f.text, 1, f.problems.length ? "paused" : "done", [ask, ["CLOSE", close]]));
     }
     // The running copy first, then the others in order.
     const jobs = [...this.jobs].sort((a, b) => Number(b === this.running) - Number(a === this.running));
@@ -231,11 +269,11 @@ export class Transfers {
             ? this.line
             : this.running
               ? "Next, once the copy above is done."
-              : `Waiting for ${job.peerName} to be on the network (sync on, same code).`;
+              : `Waiting for ${job.peerName} to be reachable. It starts by itself.`;
         rows.push(this.row(`WAITING ${nameOf(job.target).toUpperCase()}`, why, null, "waiting", [cancel]));
       }
     }
-    this.box.classList.toggle("done", !this.jobs.length);
+    this.box.classList.toggle("done", !this.jobs.length && !this.setting);
     this.box.replaceChildren(...rows);
   }
 
