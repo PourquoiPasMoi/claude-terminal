@@ -94,7 +94,7 @@ npm run tauri build    # build the installer
 node scripts/release.mjs notes/v0.3.0.md
 ```
 
-The script works from the Windows PC and from the Mac. It checks that the version matches in `package.json`, `src-tauri/Cargo.toml` and `src-tauri/tauri.conf.json`, opens a draft release, and starts the builds: on Windows the installer is built locally and macOS on GitHub; on a Mac both are built on GitHub. macOS is built for Apple Silicon and Intel on two machines at once and joined into one universal app. The GitHub builds put their files straight on the draft, so the releasing computer only downloads the two update files, signs them with the updater key at `~/.tauri/claude-terminal.key` (which never goes to GitHub), adds the `latest.json` the updater reads, and publishes. `--windows-only` skips macOS; `--win-run=<id>` and `--mac-run=<id>` reuse a finished build; running it again after a failure carries on with the same draft.
+The script works from the Windows PC and from the Mac. It checks that the version matches in `package.json`, `src-tauri/Cargo.toml` and `src-tauri/tauri.conf.json`, opens a draft release, and starts the builds: on Windows the installer is built locally and macOS on GitHub; on a Mac both are built on GitHub. The GitHub builds put their files straight on the draft, so the releasing computer only downloads the two update files, signs them with the updater key at `~/.tauri/claude-terminal.key` (which never goes to GitHub), adds the `latest.json` the updater reads, and publishes. `--windows-only` skips macOS; `--win-run=<id>` and `--mac-run=<id>` reuse a finished build; running it again after a failure carries on with the same draft.
 
 ## License
 
