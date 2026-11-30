@@ -17,6 +17,7 @@ export interface HudState {
 
 const TABS: [string, string][] = [
   ["files", "Files"],
+  ["plan", "Plan"],
   ["git", "Git"],
   ["log", "Log"],
   ["ctx", "Context"],

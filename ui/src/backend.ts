@@ -1,3 +1,36 @@
+/** One step of a plan in the PLAN tab. */
+export interface PlanStep {
+  id: string;
+  text: string;
+  status: "todo" | "doing" | "done";
+  note?: string;
+  /** When it was marked done (ms), 0 if not. */
+  done: number;
+  /** Who added it: "claude" or "you". */
+  by: string;
+}
+
+/** A plan in the PLAN tab: a title and its steps. */
+export interface Plan {
+  id: string;
+  title: string;
+  created: number;
+  items: PlanStep[];
+}
+
+export interface PlanDoc {
+  next: number;
+  plans: Plan[];
+}
+
+/** One change to a project's plans. */
+export type PlanOp =
+  | { op: "add_plan"; title: string; steps: string[] }
+  | { op: "add_steps"; plan: string; steps: string[] }
+  | { op: "set_status"; id: string; status: PlanStep["status"]; note?: string }
+  | { op: "edit"; id: string; text: string }
+  | { op: "remove"; id: string };
+
 /** One activity event reported by Claude Code through its hooks. */
 export interface HookEvent {
   session: number;
@@ -430,6 +463,13 @@ export interface Backend {
   /** The saved map of a project (JSON), null when it was never built. */
   mapLoad(root: string): Promise<string | null>;
   mapSave(root: string, data: string): Promise<void>;
+  /** The plans of a project (PLAN tab). */
+  planLoad(root: string): Promise<PlanDoc>;
+  planChange(root: string, op: PlanOp): Promise<PlanDoc>;
+  /** Whether Claude uses the PLAN tab, and whether it asks before adding a plan. */
+  planConfigure(enabled: boolean, ask: boolean): Promise<void>;
+  /** Claude (or another window) changed a project's plans; `root` is the folder key. */
+  onPlanChanged(listener: (root: string, by: string) => void): void;
   gitStatus(cwd: string): Promise<GitStatus>;
   gitDiff(root: string, path: string, untracked: boolean): Promise<string>;
   gitCommit(root: string, message: string, paths: string[]): Promise<string>;

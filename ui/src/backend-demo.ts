@@ -1,4 +1,4 @@
-import type { Backend, HookEvent, MapScan, SpawnOptions, ToolReport } from "./backend";
+import type { Backend, HookEvent, MapScan, PlanDoc, PlanOp, SpawnOptions, ToolReport } from "./backend";
 import { demoMap } from "./mapdemo";
 
 const demoTools: ToolReport = {
@@ -357,6 +357,15 @@ export function createBackend(): Backend {
       localStorage.setItem("demoMapBuilt", "1");
       return demoMap(extra) as MapScan;
     },
+    async planLoad() {
+      return demoPlans;
+    },
+    async planChange(_root, op) {
+      demoPlans = demoPlanOp(demoPlans, op);
+      return demoPlans;
+    },
+    async planConfigure() {},
+    onPlanChanged() {},
     async mapLoad(r) {
       return localStorage.getItem(`demoMap:${r}`);
     },
@@ -540,5 +549,59 @@ function mapWalk(root: string, at: number): { at: number; hook: Omit<HookEvent, 
   });
   out.push({ at: grep + 800, hook: { event: "Stop" } });
   return out;
+}
+
+const hourAgo = (h: number) => Date.now() - h * 3600_000;
+let demoPlans: PlanDoc = {
+  next: 2,
+  plans: [
+    {
+      id: "P1",
+      title: "Fix the failing login test",
+      created: hourAgo(3),
+      items: [
+        { id: "P1.1", text: "Find why the session check fails at the expiry moment", status: "done", note: "off by one: <= instead of <", done: hourAgo(1), by: "claude" },
+        { id: "P1.2", text: "Fix validateSession in src/auth/session.ts", status: "done", done: hourAgo(0.6), by: "claude" },
+        { id: "P1.3", text: "Run the login tests", status: "doing", done: 0, by: "claude" },
+        { id: "P1.4", text: "Write a note about token expiry in docs", status: "todo", done: 0, by: "claude" },
+      ],
+    },
+    {
+      id: "P2",
+      title: "Rate limiting for the API",
+      created: hourAgo(26),
+      items: [
+        { id: "P2.1", text: "Pick a limit per user and per IP", status: "todo", done: 0, by: "you" },
+        { id: "P2.2", text: "Add the middleware", status: "todo", done: 0, by: "claude" },
+      ],
+    },
+  ],
+};
+
+/** The demo's own copy of the plan changes (the real ones live in plans.rs). */
+function demoPlanOp(doc: PlanDoc, op: PlanOp): PlanDoc {
+  const plans = doc.plans.map((p) => ({ ...p, items: p.items.map((s) => ({ ...s })) }));
+  const steps = (planId: string, texts: string[], start: number) =>
+    texts.filter((t) => t.trim()).map((text, i) => ({ id: `${planId}.${start + i + 1}`, text: text.trim(), status: "todo" as const, done: 0, by: "you" }));
+  switch (op.op) {
+    case "add_plan": {
+      const id = `P${doc.next + 1}`;
+      return { next: doc.next + 1, plans: [...plans, { id, title: op.title, created: Date.now(), items: steps(id, op.steps, 0) }] };
+    }
+    case "add_steps":
+      return { ...doc, plans: plans.map((p) => (p.id === op.plan ? { ...p, items: [...p.items, ...steps(p.id, op.steps, p.items.length)] } : p)) };
+    case "set_status":
+      return {
+        ...doc,
+        plans: plans.map((p) => ({
+          ...p,
+          items: p.items.map((s) => (s.id === op.id || p.id === op.id ? { ...s, status: op.status, done: op.status === "done" ? Date.now() : 0 } : s)),
+        })),
+      };
+    case "edit":
+      return { ...doc, plans: plans.map((p) => (p.id === op.id ? { ...p, title: op.text } : { ...p, items: p.items.map((s) => (s.id === op.id ? { ...s, text: op.text } : s)) })) };
+    case "remove":
+      return { ...doc, plans: plans.filter((p) => p.id !== op.id).map((p) => ({ ...p, items: p.items.filter((s) => s.id !== op.id) })) };
+  }
 }
 

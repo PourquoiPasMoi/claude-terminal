@@ -1376,3 +1376,248 @@ input.switch.danger:checked::after {
     transition: none;
   }
 }
+
+/* ---- PLAN tab ------------------------------------------------------------ */
+#hud-list.plan {
+  padding: 4px 0 8px;
+}
+#hud-list.plan .empty.error {
+  color: var(--alert);
+}
+#hud-list .plan-intro {
+  font-style: normal;
+  line-height: 1.5;
+}
+#hud-list .plan-group {
+  margin-top: 10px;
+  padding: 6px 10px 2px;
+  font-size: 9.5px;
+  letter-spacing: 0.14em;
+  color: var(--dim);
+  border-top: 1px dashed var(--line);
+}
+/* a plan: fold arrow, title, count, a thin progress line along its foot */
+#hud-list .plan-head {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+  padding: 5px 6px 7px 4px;
+  background: rgba(var(--fg-rgb), 0.06);
+  border-left: 2px solid rgba(var(--fg-rgb), 0.35);
+  cursor: default;
+}
+#hud-list .plan-head.target {
+  border-left-color: var(--bright);
+  background: rgba(var(--fg-rgb), 0.1);
+}
+#hud-list .plan-head.finished {
+  opacity: 0.6;
+  border-left-color: var(--line);
+}
+#hud-list .plan-head.finished:hover {
+  opacity: 1;
+}
+.plan-fold {
+  flex: none;
+  width: 14px;
+  color: var(--dim);
+}
+.plan-fold:hover {
+  color: var(--bright);
+}
+#hud-list .plan-title {
+  flex: 1;
+  min-width: 0;
+  color: var(--bright);
+  letter-spacing: 0.02em;
+}
+#hud-list .plan-count {
+  flex: none;
+  font-style: normal;
+  font-size: 10px;
+  color: var(--dim);
+  font-variant-numeric: tabular-nums;
+}
+#hud-list .plan-head.finished .plan-count {
+  color: var(--fg);
+}
+.plan-more {
+  flex: none;
+  padding: 0 4px;
+  color: var(--dim);
+  visibility: hidden;
+}
+#hud-list .plan-head:hover .plan-more,
+.plan-more:focus-visible {
+  visibility: visible;
+}
+.plan-more:hover {
+  color: var(--bright);
+}
+.plan-bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2px;
+  background: rgba(var(--fg-rgb), 0.12);
+}
+.plan-bar::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: var(--fg);
+  box-shadow: 0 0 6px rgba(var(--fg-rgb), 0.6);
+  transform: scaleX(var(--p, 0));
+  transform-origin: left;
+  transition: transform 400ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+/* a step: a square to tick, the text, its number */
+#hud-list .plan-step {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 3px 8px 3px 12px;
+}
+#hud-list .plan-step:hover {
+  background: rgba(var(--fg-rgb), 0.07);
+}
+.plan-check {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 13px;
+  height: 13px;
+  margin-top: 2px;
+  font-size: 10px;
+  line-height: 1;
+  color: var(--bg);
+  border: 1px solid rgba(var(--fg-rgb), 0.55);
+  transition: background 140ms ease, border-color 140ms ease;
+}
+.plan-check:hover {
+  border-color: var(--bright);
+  background: rgba(var(--fg-rgb), 0.18);
+}
+#hud-list .plan-step.done .plan-check {
+  background: var(--fg);
+  border-color: var(--fg);
+}
+/* in progress: a half-filled square that breathes */
+#hud-list .plan-step.doing .plan-check {
+  border-color: var(--alert);
+  background: linear-gradient(90deg, var(--alert) 50%, transparent 50%);
+  animation: plan-doing 1.6s ease-in-out infinite;
+}
+@keyframes plan-doing {
+  50% {
+    box-shadow: 0 0 8px color-mix(in srgb, var(--alert) 70%, transparent);
+  }
+}
+.plan-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+#hud-list .plan-text {
+  grid-column: auto;
+  white-space: normal;
+  overflow: visible;
+  line-height: 1.4;
+  color: var(--fg);
+}
+#hud-list .plan-step.done .plan-text {
+  color: var(--dim);
+  text-decoration: line-through;
+  text-decoration-color: rgba(var(--fg-rgb), 0.35);
+}
+#hud-list .plan-step.doing .plan-text {
+  color: var(--bright);
+}
+.plan-note {
+  font-size: 10px;
+  line-height: 1.35;
+  color: var(--dim);
+}
+#hud-list .plan-id {
+  flex: none;
+  margin-top: 2px;
+  font-style: normal;
+  font-size: 9px;
+  letter-spacing: 0.08em;
+  color: var(--dim);
+  opacity: 0.6;
+  font-variant-numeric: tabular-nums;
+}
+#hud-list .plan-step.doing .plan-id {
+  color: var(--alert);
+  opacity: 1;
+}
+/* a step Claude just changed lights up once */
+#hud-list .plan-step.flash {
+  animation: plan-flash 1.4s ease-out;
+}
+@keyframes plan-flash {
+  0% {
+    background: rgba(var(--fg-rgb), 0.35);
+    box-shadow: inset 2px 0 0 var(--bright);
+  }
+}
+.plan-add {
+  display: flex;
+  padding: 10px 10px 2px;
+}
+.plan-input {
+  flex: 1;
+  min-width: 0;
+  padding: 4px 6px;
+  font: inherit;
+  color: var(--bright);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  outline: none;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.plan-input::placeholder {
+  color: var(--dim);
+}
+.plan-input:focus {
+  border-color: var(--fg);
+}
+.plan-edit {
+  width: 100%;
+  padding: 1px 4px;
+}
+@media (prefers-reduced-motion: reduce) {
+  #hud-list .plan-step.doing .plan-check,
+  #hud-list .plan-step.flash {
+    animation: none;
+  }
+}
+/* six tabs now: on a narrow panel they wrap onto a second row instead of being cut */
+#hud-tabs {
+  flex-wrap: wrap;
+}
+#hud-tabs button {
+  flex: 1 1 auto;
+  padding: 6px 8px;
+  white-space: nowrap;
+  text-align: center;
+  letter-spacing: 0.1em;
+  border-top: 1px solid var(--line);
+  margin-top: -1px;
+}
+#hud-tabs button.tab-more {
+  flex: none;
+}
+.tab-count {
+  margin-left: 4px;
+  font-style: normal;
+  font-size: 9px;
+  opacity: 0.75;
+}

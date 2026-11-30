@@ -1,5 +1,6 @@
 import type { Backend, CommandInfo, ContextInfo, DirEntry, PlanUsage } from "./backend";
 import { GitView } from "./git";
+import { PlanView } from "./plan";
 import { nativePath } from "./platform";
 import { VisionView } from "./vision";
 import { inUse } from "./launch";
@@ -37,8 +38,8 @@ function resetText(iso: string): string {
   return at.toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" });
 }
 
-type Tab = "files" | "git" | "log" | "ctx" | "vision";
-const TABS: Tab[] = ["files", "git", "log", "ctx", "vision"];
+type Tab = "files" | "plan" | "git" | "log" | "ctx" | "vision";
+const TABS: Tab[] = ["files", "plan", "git", "log", "ctx", "vision"];
 
 /** What the operator panel can ask the rest of the app to do. */
 export interface HudActions {
@@ -96,6 +97,8 @@ export class Hud {
   private tabCtx = el("tab-ctx");
   private tabGit = el("tab-git");
   private tabVision = el("tab-vision");
+  private tabPlan = el("tab-plan");
+  private planView: PlanView;
   private vision: VisionView;
   private limitsEl = el("limits");
   private powerModel = el("power-model");
@@ -125,6 +128,19 @@ export class Hud {
         if (this.tab === "git") this.renderList();
       },
     });
+    this.planView = new PlanView({
+      backend,
+      insert: (text) => actions.insert(text),
+      redraw: () => {
+        if (this.tab === "plan") this.renderList();
+        this.markPlanCount();
+      },
+    });
+    backend.onPlanChanged((root, by) => {
+      // Claude changed this project's plans while another tab is shown: mark the tab.
+      if (this.planView.changed(root) && by === "claude" && this.tab !== "plan") this.tabPlan.classList.add("new");
+    });
+    this.tabPlan.addEventListener("click", () => this.setTab("plan"));
     this.tabLog.addEventListener("click", () => this.setTab("log"));
     this.tabFiles.addEventListener("click", () => this.setTab("files"));
     this.tabGit.addEventListener("click", () => this.setTab("git"));
@@ -188,6 +204,8 @@ export class Hud {
     for (const part of ["activity", "status", "stats", "log", "files", "usage"] as Change[]) {
       this.render(part);
     }
+    // Load this project's plans (for the tab's count, and the tab itself).
+    this.planView.refresh(model.cwd);
   }
 
   /** A model changed; redraw if it is the one on screen. */
@@ -212,7 +230,22 @@ export class Hud {
     this.tabGit.setAttribute("aria-selected", String(this.tab === "git"));
     this.tabCtx.setAttribute("aria-selected", String(this.tab === "ctx"));
     this.tabVision.setAttribute("aria-selected", String(this.tab === "vision"));
+    this.tabPlan.setAttribute("aria-selected", String(this.tab === "plan"));
     if (this.tab === "vision") this.tabVision.classList.remove("new");
+    if (this.tab === "plan") this.tabPlan.classList.remove("new");
+  }
+
+  /** The PLAN tab shows how many steps are still open. */
+  private markPlanCount(): void {
+    const open = this.planView.open;
+    this.tabPlan.textContent = "PLAN";
+    if (open) {
+      const count = document.createElement("i");
+      count.className = "tab-count";
+      count.textContent = String(open);
+      this.tabPlan.append(count);
+    }
+    this.tabPlan.title = open ? `This project's plans: ${open} step${open === 1 ? "" : "s"} left` : "This project's plans: what is done and what is left";
   }
 
   private setTab(tab: Tab): void {
@@ -231,6 +264,7 @@ export class Hud {
     }
     this.renderList();
     if (tab === "files") this.reloadTree(0);
+    if (tab === "plan" && this.model) this.planView.refresh(this.model.cwd);
   }
 
   private render(what: Change): void {
@@ -317,7 +351,9 @@ export class Hud {
     if (!model) return;
     const items: HTMLElement[] = [];
 
-    if (this.tab === "ctx") {
+    if (this.tab === "plan") {
+      items.push(...this.planView.render(model.cwd));
+    } else if (this.tab === "ctx") {
       items.push(...this.renderContext(model));
     } else if (this.tab === "git") {
       items.push(...this.git.render(model.cwd));
@@ -345,10 +381,12 @@ export class Hud {
     const box = this.git.messageBox;
     const typing = document.activeElement === box;
     const [start, end] = [box.selectionStart, box.selectionEnd];
+    const planFocus = this.planView.focused();
     this.listEl.className = this.tab;
     this.listEl.replaceChildren(...items);
     this.listEl.scrollTop = scroll;
     this.git.restoreFocus(typing, start, end);
+    this.planView.restoreFocus(planFocus.which, planFocus.start, planFocus.end);
   }
 
   private heading(text: string, refresh = false): HTMLElement {

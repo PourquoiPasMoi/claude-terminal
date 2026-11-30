@@ -4,6 +4,8 @@ import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import type {
   Backend,
+  PlanDoc,
+  PlanOp,
   BrainInfo,
   ChatChunk,
   CommandInfo,
@@ -170,6 +172,18 @@ export function createBackend(): Backend {
     },
     mapSave(root, data) {
       return invoke<void>("map_save", { root, data });
+    },
+    planLoad(root) {
+      return invoke<PlanDoc>("plan_load", { root });
+    },
+    planChange(root, op: PlanOp) {
+      return invoke<PlanDoc>("plan_change", { root, op });
+    },
+    planConfigure(enabled, ask) {
+      return invoke<void>("plan_configure", { enabled, ask });
+    },
+    onPlanChanged(listener) {
+      listen<{ root: string; by: string }>("plan-changed", (e) => listener(e.payload.root, e.payload.by)).catch(report("listen plans"));
     },
     gitStatus(cwd) {
       return invoke<GitStatus>("git_status", { cwd });

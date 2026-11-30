@@ -93,6 +93,7 @@
           <div id="hud-split" class="hud-split" role="separator" aria-orientation="horizontal" title="Drag to make the operator part taller or shorter. Double-click: back to its natural height."></div>
           <div id="hud-tabs" class="hud-tabs" role="tablist">
             <button id="tab-files" type="button" role="tab" aria-selected="true">FILES</button>
+            <button id="tab-plan" type="button" role="tab" aria-selected="false" title="This project's plans: what is done and what is left">PLAN</button>
             <button id="tab-git" type="button" role="tab" aria-selected="false">GIT</button>
             <button id="tab-log" type="button" role="tab" aria-selected="false" title="Activity log">LOG</button>
             <button id="tab-ctx" type="button" role="tab" aria-selected="false" title="What fills the context window">CONTEXT</button>
@@ -138,6 +139,17 @@
                   <div class="set-row" data-k="startup resume last session continue restore">
                     <div class="set-text"><b>Reopen the latest conversation</b><p>Instead of an empty session, resume the most recent conversation in the last project folder.</p></div>
                     <div class="set-ctl"><input id="set-latest" type="checkbox" class="switch" /></div>
+                  </div>
+                </div>
+                <div class="set-block">
+                  <h3>PLANS</h3>
+                  <div class="set-row" data-k="plan tab tasks todo list steps done progress track claude">
+                    <div class="set-text"><b>Claude keeps the PLAN tab up to date</b><p>When Claude makes a plan it can add it to the project's PLAN tab, then mark each step done as it finishes it. Applies to conversations started after the change.</p></div>
+                    <div class="set-ctl"><input id="set-plan" type="checkbox" class="switch" /></div>
+                  </div>
+                  <div class="set-row" data-k="plan ask confirm before adding tab">
+                    <div class="set-text"><b>Ask me before adding a plan</b><p>Claude asks in one line whether to add a new plan. Turn off to have every plan added right away.</p></div>
+                    <div class="set-ctl"><input id="set-plan-ask" type="checkbox" class="switch" /></div>
                   </div>
                 </div>
                 <div class="set-block">

@@ -16,6 +16,8 @@ Built with Tauri 2, Rust and TypeScript. The Windows installer is about 3 MB.
 - Save a layout (the open terminals, their folders, conversations and split sizes) and reopen it later with one click.
 - The operator panel on the right shows what Claude is doing right now, uptime, prompt and tool counts, how full the context window is, your plan limits (the 5-hour and weekly ones, kept up to date while you work) and an estimated cost for the session and the whole project.
 - Its tabs: FILES is the project as a tree, with a right-click menu to attach a file or folder to your prompt, copy its path, open it, show it in Explorer or open a terminal there. GIT shows the branch and changed files, opens each diff, and commits the files you tick. ACTIVITY is a log of the session. CONTEXT shows what fills the context window: memory files, skills and MCP servers.
+- A PLAN tab per project. When Claude makes a plan it asks whether to add it there (or adds it right away, if you prefer), then ticks each step off as it finishes it, so you can see what is done and what is left. You can add, edit and tick steps yourself, and ask Claude to do any step from its right-click menu.
+- The MAP shows Claude working live: the file it reads or edits glows, and a comet runs along the links each time it moves to another file.
 - Focus view (on by default) keeps code out of the terminal. Writes, edits and commands show in a WORK panel under each terminal instead, as full diffs and output.
 - When the app is in the background, Windows notifications tell you that Claude needs your permission or an answer, or has finished, and the taskbar button flashes.
 - Saved prompts: keep the prompts you type often and send them from a list that also has every slash command.

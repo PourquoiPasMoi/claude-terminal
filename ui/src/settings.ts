@@ -99,6 +99,18 @@ export class Settings {
       box.addEventListener("change", () => setPref(key, box.checked ? "1" : "0"));
     };
     check("set-dash-start", "dashStart", () => pref("dashStart") !== "0");
+    // The PLAN tab: tell the app's MCP server how Claude should use it.
+    check("set-plan", "planOn", () => pref("planOn") !== "0");
+    check("set-plan-ask", "planAsk", () => pref("planAsk") !== "0");
+    const planBox = el<HTMLInputElement>("set-plan");
+    const planAsk = el<HTMLInputElement>("set-plan-ask");
+    const applyPlan = () => {
+      planAsk.disabled = !planBox.checked;
+      backend.planConfigure(planBox.checked, planAsk.checked).catch(() => {});
+    };
+    planBox.addEventListener("change", applyPlan);
+    planAsk.addEventListener("change", applyPlan);
+    applyPlan();
     check("set-close-tray", "closeToTray", () => pref("closeToTray") !== "0");
     this.setupStorage();
     check("set-remote", "remoteDefault", () => pref("remoteDefault") === "1");

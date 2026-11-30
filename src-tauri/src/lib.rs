@@ -11,6 +11,7 @@ mod projectmap;
 mod toolsync;
 mod live;
 mod notify;
+mod plans;
 mod pty;
 mod sessions;
 mod storage;
@@ -59,6 +60,7 @@ pub fn run() {
         .manage(sessions::SearchCache::default())
         .manage(netsync::NetSync::default())
         .manage(brain::Brain::default())
+        .manage(plans::PlanMode::default())
         .manage(updater::Pending::default())
         .setup(|app| {
             let server = hooks::start(app.handle().clone())?;
@@ -151,6 +153,9 @@ pub fn run() {
             netsync::netsync_sync,
             netsync::netsync_allow_firewall,
             brain::brain_configure,
+            plans::plan_load,
+            plans::plan_change,
+            plans::plan_configure,
             brain::brain_sync,
             toolsync::toolsync_check,
             toolsync::toolsync_install,
