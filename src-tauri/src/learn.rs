@@ -84,6 +84,18 @@ fn save(file: &Path, ledger: &Ledger) {
     }
 }
 
+/// `since` while past conversations are being caught up on.
+const PAST: u64 = 1;
+
+/// A path of this kind of system ("C:\\..." on Windows, "/..." elsewhere).
+fn native(cwd: &str) -> bool {
+    if cfg!(windows) {
+        cwd.as_bytes().get(1) == Some(&b':')
+    } else {
+        cwd.starts_with('/')
+    }
+}
+
 struct Talk {
     id: String,
     file: PathBuf,
@@ -127,7 +139,10 @@ fn waiting(ledger: &Ledger, own: &[PathBuf]) -> Vec<Talk> {
             }
             // Held on this computer (its folder is here), and not in the app's own folders.
             let Some(cwd) = cwd_of(&file) else { continue };
-            let here = Path::new(&cwd).is_dir() && !own.iter().any(|o| Path::new(&cwd).starts_with(o) || same_path(&cwd, &o.to_string_lossy()));
+            // While catching up on the past, a project whose folder is gone
+            // still counts when its path is one of this system's.
+            let was_here = ledger.since <= PAST && native(&cwd);
+            let here = (Path::new(&cwd).is_dir() || was_here) && !own.iter().any(|o| Path::new(&cwd).starts_with(o) || same_path(&cwd, &o.to_string_lossy()));
             if here {
                 out.push(Talk { id, file, cwd, size: meta.len(), modified });
             }
@@ -223,6 +238,38 @@ pub fn learn_configure(app: AppHandle, on: bool) {
     }
 }
 
+fn own_folders(memory: &Path) -> [PathBuf; 3] {
+    let home = std::env::var("USERPROFILE").or_else(|_| std::env::var("HOME")).map(PathBuf::from).unwrap_or_default();
+    [memory.to_path_buf(), home.join(".claude-terminal"), home.join(".claude")]
+}
+
+/// How many conversations of this computer were never reviewed (what
+/// LEARN FROM THE PAST would go through), and in how many projects.
+#[tauri::command]
+pub fn learn_past_count(app: AppHandle) -> (usize, usize) {
+    let Some(file) = ledger_file(&app) else { return (0, 0) };
+    let ledger = Ledger { since: PAST, ..load(&file) };
+    let talks = waiting(&ledger, &own_folders(&crate::brain::dir(&app)));
+    let projects: std::collections::HashSet<&str> = talks.iter().map(|t| t.cwd.as_str()).collect();
+    (talks.len(), projects.len())
+}
+
+/// Start (or stop) going through the conversations from before learning
+/// was turned on, oldest first. Stopping keeps what was already reviewed.
+#[tauri::command]
+pub fn learn_past(app: AppHandle, on: bool) {
+    let Some(file) = ledger_file(&app) else { return };
+    let mut ledger = load(&file);
+    ledger.since = if on { PAST } else { now_ms() };
+    save(&file, &ledger);
+}
+
+/// Whether past conversations are being caught up on.
+#[tauri::command]
+pub fn learn_past_on(app: AppHandle) -> bool {
+    ledger_file(&app).map(|f| load(&f).since == PAST).unwrap_or(false)
+}
+
 /// Review one conversation that is due, if there is one.
 #[tauri::command]
 pub async fn learn_run(app: AppHandle) -> Result<LearnReport, String> {
@@ -247,9 +294,7 @@ pub async fn learn_run(app: AppHandle) -> Result<LearnReport, String> {
         if ledger.since == 0 {
             return LearnReport::default();
         }
-        let home = std::env::var("USERPROFILE").or_else(|_| std::env::var("HOME")).map(PathBuf::from).unwrap_or_default();
-        let own = [memory.clone(), home.join(".claude-terminal"), home.join(".claude")];
-        let mut due = waiting(&ledger, &own);
+        let mut due = waiting(&ledger, &own_folders(&memory));
         if due.is_empty() {
             return LearnReport::default();
         }
@@ -274,6 +319,10 @@ pub async fn learn_run(app: AppHandle) -> Result<LearnReport, String> {
         // Old entries would only make the file grow.
         if ledger.done.len() > 5000 {
             ledger.done.clear();
+            ledger.since = now_ms();
+        }
+        // The past is caught up on: from here on, only what is new.
+        if ledger.since == PAST && due.is_empty() {
             ledger.since = now_ms();
         }
         save(&file, &ledger);
@@ -309,6 +358,11 @@ mod tests {
         assert!(!due(50_000, now - quiet, now, &ledger, "b"));
         ledger.failed.insert("b".into(), now - RETRY_AFTER_MS);
         assert!(due(50_000, now - quiet, now, &ledger, "b"));
+        // Catching up on the past takes the old ones too.
+        let past = Ledger { since: PAST, ..Default::default() };
+        assert!(due(50_000, 5, now, &past, "old"));
+        assert_eq!(native("/Users/me/x"), !cfg!(windows));
+        assert_eq!(native("C:\\Users\\me"), cfg!(windows));
     }
 
     /// A real review, into a copy of a memory folder (uses the Claude plan):

@@ -115,6 +115,9 @@ export class Network {
   brainError = "";
   brainSynced: { at: number; pulled: number; pushed: number } | null = null;
   private applying = false;
+  private learning = false;
+  /** Past conversations are being caught up on. */
+  past = false;
   /** The last background review of a finished conversation. */
   learned: { at: number; project: string; said: string; changed: number; waiting: number; failed: boolean } | null = null;
   /** Projects whose files are kept the same on the connected computers. */
@@ -144,7 +147,15 @@ export class Network {
     window.setInterval(() => void this.syncBrain(), BRAIN_EVERY);
     window.setInterval(() => void this.syncFiles(), FILES_EVERY);
     window.setInterval(() => void this.learn(), LEARN_EVERY);
-    void host.backend.learnConfigure(learnOn()).catch(() => {});
+    void host.backend
+      .learnConfigure(learnOn())
+      .then(() => host.backend.learnPastOn())
+      .then((on) => {
+        this.past = on;
+        this.onChange();
+        if (on) void this.learn();
+      })
+      .catch(() => {});
     host.backend.onFilesyncChanged(() => void this.loadSynced());
     void this.loadSynced();
     void this.configureBrain();
@@ -206,17 +217,57 @@ export class Network {
    * goes into the shared memory, which then reaches the other computers.
    */
   async learn(): Promise<void> {
-    if (!learnOn() || !brainOn()) return;
+    if (!learnOn() || !brainOn() || this.learning) return;
+    this.learning = true;
+    let more = false;
     try {
       const r = await this.host.backend.learnRun();
       if (r.reviewed) {
         this.learned = { at: Date.now(), project: r.reviewed, said: r.said, changed: r.changed, waiting: r.waiting, failed: r.failed };
         if (r.changed) void this.syncBrain();
+        more = r.waiting > 0 && !r.failed;
       }
+      this.past = await this.host.backend.learnPastOn();
     } catch {
       /* next time */
     }
+    this.learning = false;
     this.onChange();
+    // A backlog is gone through one after the other, with a short breath in between.
+    if (more) window.setTimeout(() => void this.learn(), 15_000);
+  }
+
+  /** Go through the conversations from before learning was turned on (after saying what it costs), or stop. */
+  async learnPast(): Promise<void> {
+    const { backend } = this.host;
+    if (this.past) {
+      await backend.learnPast(false).catch(() => {});
+      this.past = false;
+      this.onChange();
+      return;
+    }
+    const [talks, projects] = await backend.learnPastCount().catch(() => [0, 0] as [number, number]);
+    const dialog = new Dialog("LEARN FROM PAST CONVERSATIONS");
+    if (!talks) {
+      dialog.text("There is no earlier conversation on this computer left to learn from.");
+      dialog.button("CLOSE", "primary", () => dialog.close());
+      return;
+    }
+    dialog.text(
+      `${talks} earlier conversation(s) in ${projects} project(s) on this computer have never been reviewed. They are read one after the other, oldest first, in the background, and what is worth remembering goes into the memory.`,
+    );
+    dialog.text(
+      `Each one is a short run of Claude (Sonnet), usually under a minute, so all of them take about ${Math.max(1, Math.round((talks * 1.2) / 60))} hour(s) and use a noticeable part of your plan's Sonnet allowance. You can stop at any time and keep what was learned. Conversations held on your other computer are learned from there: press this on it too.`,
+    );
+    dialog.button("START", "primary", () => {
+      dialog.close();
+      void backend.learnPast(true).then(() => {
+        this.past = true;
+        this.onChange();
+        void this.learn();
+      });
+    });
+    dialog.button("CANCEL", "", () => dialog.close());
   }
 
   // ---- projects whose files are kept in sync ---------------------------------------

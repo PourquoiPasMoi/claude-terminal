@@ -336,15 +336,21 @@ export class Settings {
     const learn = el<HTMLInputElement>("set-learn");
     learn.checked = learnOn();
     learn.addEventListener("change", () => setPref("netLearn", learn.checked ? "1" : "0"));
+    const past = el<HTMLButtonElement>("set-learn-past");
+    past.addEventListener("click", () => void net.learnPast());
     const drawLearn = () => {
       const last = net.learned;
+      past.disabled = !learnOn() || pref("netBrain") !== "1";
+      past.textContent = net.past ? "STOP LEARNING FROM THE PAST" : "LEARN FROM PAST CONVERSATIONS";
       el("set-learn-status").textContent = !learnOn()
         ? ""
         : pref("netBrain") !== "1"
           ? "Learning needs the shared memory: turn it on above."
           : last
             ? `Last review ${new Date(last.at).toLocaleTimeString()}, ${last.project}: ${last.failed ? `it did not work (${last.said})` : last.said}${last.waiting ? ` ${last.waiting} more waiting.` : ""}`
-            : "Learning is on. A conversation is reviewed about ten minutes after it goes quiet.";
+            : net.past
+              ? "Going through your earlier conversations, oldest first."
+              : "Learning is on. A conversation is reviewed about ten minutes after it goes quiet.";
     };
     el("set-brain-pick").addEventListener("click", async () => {
       const picked = await this.backend.pickFolder(net.brain?.dir ?? "");

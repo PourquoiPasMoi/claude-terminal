@@ -10,6 +10,7 @@ let demoPeers: Peer[] = [
 let demoSynced: ProjectSync[] = [
   { path: "C:/Users/me/project", key: "project", status: { at: Date.now(), with: ["MacBook Air"], pulled: 3, pushed: 12, removed: 0, conflicts: ["src/auth.ts"], note: "", held: false } },
 ];
+let demoPast = false;
 let linkListener: (event: LinkEvent) => void = () => {};
 let demoPairDone: () => void = () => {};
 
@@ -496,6 +497,15 @@ export function createBackend(): Backend {
     },
     onSetupProgress() {},
     async learnConfigure() {},
+    async learnPastCount(): Promise<[number, number]> {
+      return [60, 21];
+    },
+    async learnPast(on: boolean) {
+      demoPast = on;
+    },
+    async learnPastOn() {
+      return demoPast;
+    },
     async learnRun() {
       return { reviewed: "project", changed: 2, waiting: 0, said: "Saved the login fix and the token check decision to projects/project.md.", failed: false };
     },

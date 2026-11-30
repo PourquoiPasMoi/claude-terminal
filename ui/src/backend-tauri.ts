@@ -317,6 +317,15 @@ export function createBackend(): Backend {
     learnConfigure(on) {
       return invoke<void>("learn_configure", { on });
     },
+    learnPastCount() {
+      return invoke<[number, number]>("learn_past_count");
+    },
+    learnPast(on) {
+      return invoke<void>("learn_past", { on });
+    },
+    learnPastOn() {
+      return invoke<boolean>("learn_past_on");
+    },
     learnRun() {
       return invoke<LearnReport>("learn_run");
     },

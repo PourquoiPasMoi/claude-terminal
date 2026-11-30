@@ -586,6 +586,11 @@ export interface Backend {
   onSetupProgress(listener: (p: SetupProgress) => void): void;
   /** Turn learning from finished conversations on or off (on starts from now). */
   learnConfigure(on: boolean): Promise<void>;
+  /** Conversations never reviewed on this computer, and the projects they are in. */
+  learnPastCount(): Promise<[number, number]>;
+  /** Start or stop going through the conversations from before learning was on. */
+  learnPast(on: boolean): Promise<void>;
+  learnPastOn(): Promise<boolean>;
   /** Review one finished conversation that is due, if there is one. */
   learnRun(): Promise<LearnReport>;
   /** The projects kept in sync on this computer. */
