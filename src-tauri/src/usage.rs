@@ -7,6 +7,7 @@
 
 use std::collections::HashMap;
 use std::fs;
+use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::SystemTime;
@@ -102,7 +103,18 @@ pub(crate) fn raw_field<'a>(line: &'a str, key: &str) -> Option<&'a str> {
 const IDLE_GAP: i64 = 5 * 60_000;
 
 #[derive(Default)]
-pub struct UsageCache(Mutex<HashMap<PathBuf, FileScan>>);
+pub struct UsageCache(Mutex<Scans>);
+
+/// The last scan of each conversation file, plus (for files touched lately)
+/// where it stopped reading, so a growing file is only read from its new end.
+#[derive(Default)]
+struct Scans {
+    done: HashMap<PathBuf, FileScan>,
+    resume: HashMap<PathBuf, ScanState>,
+}
+
+/// Conversations untouched for this long drop their resume point (memory).
+const RESUME_FOR: std::time::Duration = std::time::Duration::from_secs(3 * 3600);
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -154,96 +166,110 @@ fn num(value: &Value, key: &str) -> u64 {
     value.get(key).and_then(Value::as_u64).unwrap_or(0)
 }
 
-fn scan_file(path: &Path) -> Option<FileScan> {
-    let meta = fs::metadata(path).ok()?;
-    let text = fs::read_to_string(path).ok()?;
+/// What one assistant message cost, kept small (a conversation can hold tens of thousands).
+struct Msg {
+    model: String,
+    hour: String,
+    input: u64,
+    output: u64,
+    read: u64,
+    write_all: u64,
+    write_5m: u64,
+    write_1h: u64,
+}
 
-    // A reply is written several times while it streams; keep the last copy
-    // of each message id so nothing is counted twice.
-    let mut order: Vec<String> = Vec::new();
-    let mut messages: HashMap<String, (String, Value, String)> = HashMap::new();
-    let mut context = 0u64;
-    let mut context_model = String::new();
-    let mut effort = String::new();
-    let mut cwd = String::new();
-    let mut entrypoint = String::new();
-    let (mut first, mut last, mut active) = (0i64, 0i64, 0i64);
+/// Where a scan of a conversation file stands: lets the next scan read only
+/// what was appended instead of the whole (growing) file again.
+#[derive(Default)]
+struct ScanState {
+    /// Bytes already read (always the end of a complete line).
+    offset: u64,
+    /// A reply is written several times while it streams; keep the last copy
+    /// of each message id so nothing is counted twice.
+    order: Vec<String>,
+    messages: HashMap<String, Msg>,
+    context: u64,
+    context_model: String,
+    effort: String,
+    cwd: String,
+    entrypoint: String,
+    first: i64,
+    last: i64,
+    active: i64,
+}
 
-    for line in text.lines() {
+impl ScanState {
+    fn feed(&mut self, line: &str) {
         if let Some(t) = raw_field(line, "timestamp").and_then(iso_ms) {
-            if first == 0 {
-                first = t;
+            if self.first == 0 {
+                self.first = t;
             }
-            if last > 0 && t > last && t - last <= IDLE_GAP {
-                active += t - last;
+            if self.last > 0 && t > self.last && t - self.last <= IDLE_GAP {
+                self.active += t - self.last;
             }
-            last = last.max(t);
+            self.last = self.last.max(t);
         }
-        if cwd.is_empty() {
+        if self.cwd.is_empty() {
             if let Some(dir) = raw_field(line, "cwd") {
-                cwd = dir.replace("\\\\", "\\");
+                self.cwd = dir.replace("\\\\", "\\");
             }
         }
-        if entrypoint.is_empty() {
+        if self.entrypoint.is_empty() {
             if let Some(e) = raw_field(line, "entrypoint") {
-                entrypoint = e.to_string();
+                self.entrypoint = e.to_string();
             }
         }
         let has_usage = line.contains("\"usage\"");
         let has_effort = line.contains("\"effort\":\"");
         if !has_usage && !has_effort {
-            continue;
+            return;
         }
         let Ok(entry) = serde_json::from_str::<Value>(line) else {
-            continue;
+            return;
         };
         if has_effort && !entry.get("isSidechain").and_then(Value::as_bool).unwrap_or(false) {
             if let Some(level) = entry.get("effort").and_then(Value::as_str) {
-                effort = level.to_string();
+                self.effort = level.to_string();
             }
         }
         if !has_usage {
-            continue;
+            return;
         }
-        if cwd.is_empty() {
+        if self.cwd.is_empty() {
             if let Some(dir) = entry.get("cwd").and_then(Value::as_str) {
-                cwd = dir.to_string();
+                self.cwd = dir.to_string();
             }
         }
         if entry.get("type").and_then(Value::as_str) != Some("assistant") {
-            continue;
+            return;
         }
         let Some(message) = entry.get("message") else {
-            continue;
+            return;
         };
         let Some(usage) = message.get("usage") else {
-            continue;
+            return;
         };
-        let model = message
-            .get("model")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_string();
+        let model = message.get("model").and_then(Value::as_str).unwrap_or("").to_string();
         if model.is_empty() || model.starts_with('<') {
-            continue; // synthetic entries (errors, interruptions)
+            return; // synthetic entries (errors, interruptions)
         }
 
         let side = entry.get("isSidechain").and_then(Value::as_bool).unwrap_or(false);
         if !side {
-            context = num(usage, "input_tokens")
+            self.context = num(usage, "input_tokens")
                 + num(usage, "cache_read_input_tokens")
                 + num(usage, "cache_creation_input_tokens")
                 + num(usage, "output_tokens");
-            context_model = model.clone();
+            self.context_model = model.clone();
         }
 
         let id = message
             .get("id")
             .and_then(Value::as_str)
             .map(str::to_string)
-            .unwrap_or_else(|| format!("line-{}", order.len()));
-        if !messages.contains_key(&id) {
-            order.push(id.clone());
+            .unwrap_or_else(|| format!("line-{}", self.order.len()));
+        if !self.messages.contains_key(&id) {
+            self.order.push(id.clone());
         }
         let hour: String = entry
             .get("timestamp")
@@ -252,16 +278,6 @@ fn scan_file(path: &Path) -> Option<FileScan> {
             .chars()
             .take(13)
             .collect();
-        messages.insert(id, (model, usage.clone(), hour));
-    }
-
-    let mut totals = Totals::default();
-    let mut hours: HashMap<(String, String), (f64, u64)> = HashMap::new();
-    for id in &order {
-        let (model, usage, hour) = &messages[id];
-        let input = num(usage, "input_tokens");
-        let output = num(usage, "output_tokens");
-        let read = num(usage, "cache_read_input_tokens");
         let write_all = num(usage, "cache_creation_input_tokens");
         let (write_5m, write_1h) = match usage.get("cache_creation") {
             Some(detail) => (
@@ -270,49 +286,86 @@ fn scan_file(path: &Path) -> Option<FileScan> {
             ),
             None => (write_all, 0),
         };
+        self.messages.insert(
+            id,
+            Msg {
+                model,
+                hour,
+                input: num(usage, "input_tokens"),
+                output: num(usage, "output_tokens"),
+                read: num(usage, "cache_read_input_tokens"),
+                write_all,
+                write_5m,
+                write_1h,
+            },
+        );
+    }
 
-        totals.input += input;
-        totals.output += output;
-        totals.cache_read += read;
-        totals.cache_write += write_all;
-        let cost = match price(model) {
-            Some((p_in, p_out, p_read)) => {
-                (input as f64 * p_in
-                    + output as f64 * p_out
-                    + read as f64 * p_read
-                    + write_5m as f64 * p_in * 1.25
-                    + write_1h as f64 * p_in * 2.0)
-                    / 1_000_000.0
+    fn summary(&self, len: u64, modified: Option<SystemTime>) -> FileScan {
+        let mut totals = Totals::default();
+        let mut hours: HashMap<(String, String), (f64, u64)> = HashMap::new();
+        for id in &self.order {
+            let m = &self.messages[id];
+            totals.input += m.input;
+            totals.output += m.output;
+            totals.cache_read += m.read;
+            totals.cache_write += m.write_all;
+            let cost = match price(&m.model) {
+                Some((p_in, p_out, p_read)) => {
+                    (m.input as f64 * p_in
+                        + m.output as f64 * p_out
+                        + m.read as f64 * p_read
+                        + m.write_5m as f64 * p_in * 1.25
+                        + m.write_1h as f64 * p_in * 2.0)
+                        / 1_000_000.0
+                }
+                None => {
+                    totals.unpriced += 1;
+                    0.0
+                }
+            };
+            totals.cost += cost;
+            if m.hour.len() == 13 {
+                let slot = hours.entry((m.hour.clone(), m.model.clone())).or_default();
+                slot.0 += cost;
+                slot.1 += m.output;
             }
-            None => {
-                totals.unpriced += 1;
-                0.0
-            }
-        };
-        totals.cost += cost;
-        if hour.len() == 13 {
-            let slot = hours.entry((hour.clone(), model.clone())).or_default();
-            slot.0 += cost;
-            slot.1 += output;
+        }
+        let mut hours: Vec<(String, String, f64, u64)> = hours.into_iter().map(|((h, m), (c, t))| (h, m, c, t)).collect();
+        hours.sort_by(|a, b| a.0.cmp(&b.0));
+        FileScan {
+            len,
+            modified,
+            totals,
+            context: self.context,
+            model: self.context_model.clone(),
+            effort: self.effort.clone(),
+            cwd: self.cwd.clone(),
+            hours,
+            first: self.first,
+            last: self.last,
+            active: self.active,
+            entrypoint: self.entrypoint.clone(),
         }
     }
-    let mut hours: Vec<(String, String, f64, u64)> = hours.into_iter().map(|((h, m), (c, t))| (h, m, c, t)).collect();
-    hours.sort_by(|a, b| a.0.cmp(&b.0));
+}
 
-    Some(FileScan {
-        len: meta.len(),
-        modified: meta.modified().ok(),
-        totals,
-        context,
-        model: context_model,
-        effort,
-        cwd,
-        hours,
-        first,
-        last,
-        active,
-        entrypoint,
-    })
+/// Read a conversation file, continuing from `previous` when it only grew.
+fn scan_file(path: &Path, previous: Option<ScanState>) -> Option<(FileScan, ScanState)> {
+    let mut file = fs::File::open(path).ok()?;
+    let meta = file.metadata().ok()?;
+    let mut state = previous.filter(|s| s.offset <= meta.len()).unwrap_or_default();
+    file.seek(SeekFrom::Start(state.offset)).ok()?;
+    let mut bytes = Vec::new();
+    file.read_to_end(&mut bytes).ok()?;
+    // Whole lines only; one still being written is picked up next time.
+    let end = bytes.iter().rposition(|&b| b == b'\n').map(|p| p + 1).unwrap_or(0);
+    for line in String::from_utf8_lossy(&bytes[..end]).lines() {
+        state.feed(line);
+    }
+    state.offset += end as u64;
+    let scan = state.summary(meta.len(), meta.modified().ok());
+    Some((scan, state))
 }
 
 #[derive(Serialize, Default)]
@@ -441,9 +494,9 @@ fn collect(dir: &Path, depth: u8, out: &mut Vec<PathBuf>) {
 }
 
 /// The scan of one session file, re-read only when it changed.
-fn cached_scan(cache: &mut HashMap<PathBuf, FileScan>, path: &Path) -> Option<FileScan> {
+fn cached_scan(cache: &mut Scans, path: &Path) -> Option<FileScan> {
     let meta = fs::metadata(path).ok();
-    let fresh = cache.get(path).filter(|scan| {
+    let fresh = cache.done.get(path).filter(|scan| {
         meta.as_ref()
             .map(|m| m.len() == scan.len && m.modified().ok() == scan.modified)
             .unwrap_or(false)
@@ -451,8 +504,17 @@ fn cached_scan(cache: &mut HashMap<PathBuf, FileScan>, path: &Path) -> Option<Fi
     if let Some(scan) = fresh {
         return Some(scan.clone());
     }
-    let scan = scan_file(path)?;
-    cache.insert(path.to_path_buf(), scan.clone());
+    let previous = cache.resume.remove(path);
+    let (scan, state) = scan_file(path, previous)?;
+    let recent = scan
+        .modified
+        .and_then(|m| m.elapsed().ok())
+        .map(|age| age < RESUME_FOR)
+        .unwrap_or(false);
+    if recent {
+        cache.resume.insert(path.to_path_buf(), state);
+    }
+    cache.done.insert(path.to_path_buf(), scan.clone());
     Some(scan)
 }
 
@@ -609,7 +671,7 @@ pub fn project_usage(
 
 #[cfg(test)]
 mod tests {
-    use super::{iso_ms, raw_field};
+    use super::{iso_ms, raw_field, scan_file};
 
     #[test]
     fn timestamps_and_fields() {
@@ -618,5 +680,38 @@ mod tests {
         let line = r#"{"cwd":"C:\\Users\\me","entrypoint":"cli","timestamp":"2026-11-28T00:00:00.000Z"}"#;
         assert_eq!(raw_field(line, "cwd"), Some(r"C:\\Users\\me"));
         assert_eq!(raw_field(line, "entrypoint"), Some("cli"));
+    }
+
+    fn reply(id: &str, time: &str, output: u64) -> String {
+        format!(
+            r#"{{"type":"assistant","timestamp":"{time}","cwd":"/p","message":{{"id":"{id}","model":"claude-sonnet-4-5","usage":{{"input_tokens":10,"output_tokens":{output},"cache_read_input_tokens":5,"cache_creation_input_tokens":2}}}}}}"#
+        ) + "\n"
+    }
+
+    #[test]
+    fn growing_file_is_read_from_its_new_end() {
+        let path = std::env::temp_dir().join(format!("ct-usage-test-{}.jsonl", std::process::id()));
+        std::fs::write(&path, format!("{}{}", reply("a", "2026-11-28T10:00:00.000Z", 100), reply("b", "2026-11-28T10:01:00.000Z", 50))).unwrap();
+        let (first, state) = scan_file(&path, None).unwrap();
+        assert_eq!(first.totals.output, 150);
+        let read_so_far = state.offset;
+        // "b" is rewritten while streaming, "c" is new, the last line is unfinished.
+        let more = format!("{}{}{}", reply("b", "2026-11-28T10:01:30.000Z", 70), reply("c", "2026-11-28T10:02:00.000Z", 5), "{\"type\":\"assis");
+        let mut text = std::fs::read_to_string(&path).unwrap();
+        text.push_str(&more);
+        std::fs::write(&path, &text).unwrap();
+        let (next, state) = scan_file(&path, Some(state)).unwrap();
+        assert!(state.offset > read_so_far);
+        let (whole, _) = scan_file(&path, None).unwrap();
+        assert_eq!(next.totals.output, 100 + 70 + 5);
+        assert_eq!(next.totals.output, whole.totals.output);
+        assert_eq!(next.totals.cost, whole.totals.cost);
+        assert_eq!((next.first, next.last, next.active), (whole.first, whole.last, whole.active));
+        assert_eq!(next.context, whole.context);
+        // A file that shrank is read again from the start.
+        std::fs::write(&path, reply("z", "2026-11-28T11:00:00.000Z", 9)).unwrap();
+        let (small, _) = scan_file(&path, Some(state)).unwrap();
+        assert_eq!(small.totals.output, 9);
+        let _ = std::fs::remove_file(&path);
     }
 }

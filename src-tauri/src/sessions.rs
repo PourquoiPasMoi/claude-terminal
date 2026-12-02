@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde::Serialize;
 use serde_json::Value;
@@ -71,8 +71,21 @@ pub struct SessionInfo {
     source: &'static str,
 }
 
-/// Last scan of each session file, with the size and time it was taken at.
-type Scan = (u64, Option<SystemTime>, Option<SessionInfo>);
+/// Last scan of each session file, with the size and modified time it was
+/// taken at, and when.
+type Scan = (u64, Option<SystemTime>, Option<SessionInfo>, Instant);
+
+/// A conversation file this big that is still growing is not read again
+/// more often than `BIG_RESCAN` (its title and prompt count can wait): each
+/// read parses the whole file.
+const BIG_FILE: u64 = 2 * 1024 * 1024;
+const BIG_RESCAN: Duration = Duration::from_secs(20);
+
+/// The cached scan still stands for a file of `len` bytes modified at `modified`.
+fn still_good(scan: &Scan, len: u64, modified: Option<SystemTime>) -> bool {
+    let (l, m, _, at) = scan;
+    (*l == len && *m == modified) || (len > BIG_FILE && *l > 0 && at.elapsed() < BIG_RESCAN)
+}
 
 #[derive(Default)]
 pub struct SessionCache(Mutex<HashMap<PathBuf, Scan>>);
@@ -266,10 +279,10 @@ pub fn list_sessions(cache: State<'_, SessionCache>, cwd: String) -> Vec<Session
         };
         let (len, modified) = (meta.len(), meta.modified().ok());
         let info = match cache.get(&path) {
-            Some((l, m, info)) if *l == len && *m == modified => info.clone(),
+            Some(scan) if still_good(scan, len, modified) => scan.2.clone(),
             _ => {
                 let info = scan_session(&path, modified);
-                cache.insert(path.clone(), (len, modified, info.clone()));
+                cache.insert(path.clone(), (len, modified, info.clone(), Instant::now()));
                 info
             }
         };
@@ -547,12 +560,12 @@ pub(crate) fn scan_session_info(cache: &SessionCache, path: &Path) -> Option<Ses
     let meta = fs::metadata(path).ok()?;
     let (len, modified) = (meta.len(), meta.modified().ok());
     let mut cache = cache.0.lock().ok()?;
-    if let Some((l, m, info)) = cache.get(path) {
-        if *l == len && *m == modified {
-            return info.clone();
+    if let Some(scan) = cache.get(path) {
+        if still_good(scan, len, modified) {
+            return scan.2.clone();
         }
     }
     let info = scan_session(path, modified);
-    cache.insert(path.to_path_buf(), (len, modified, info.clone()));
+    cache.insert(path.to_path_buf(), (len, modified, info.clone(), Instant::now()));
     info
 }

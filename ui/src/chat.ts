@@ -41,7 +41,10 @@ const INTERACTIVE = new Set([
   "remote-control", "rc",
 ]);
 
+/** Most rows (prompts, replies, tool calls) kept on screen; older ones are dropped with what they hold. */
 const MAX_ENTRIES = 1500;
+/** A long history is drawn in slices of this many entries, a frame apart, so typing stays smooth. */
+const SLICE = 80;
 
 /** Show tool details (commands, diffs, output) unfolded (Settings). */
 function detailsShown(): boolean {
@@ -253,6 +256,18 @@ export function markdown(source: string): HTMLElement {
   return root;
 }
 
+/**
+ * Where to start drawing a long history: the oldest entry whose row can
+ * still fit once MAX_ENTRIES rows are counted from the end (results add no row).
+ */
+function firstWorthShowing(entries: ChatEntry[]): number {
+  let rows = 0;
+  for (let i = entries.length - 1; i >= 0; i--) {
+    if (entries[i].kind !== "result" && ++rows > MAX_ENTRIES) return i + 1;
+  }
+  return 0;
+}
+
 // ---- the view ---------------------------------------------------------------------
 
 interface ToolCard {
@@ -278,6 +293,10 @@ export class ChatView {
   private offset = 0;
   private seen = new Set<string>();
   private tools = new Map<string, ToolCard>();
+  /** What is on screen, oldest first, so old rows can be dropped together with their bookkeeping. */
+  private rows: { el: HTMLElement; toolId?: string }[] = [];
+  /** Step groups whose summary line needs drawing again (done once per batch, not per step). */
+  private dirtySteps = new Set<HTMLElement>();
   private reading = false;
   private follow = true;
   private history: string[] = [];
@@ -354,6 +373,8 @@ export class ChatView {
     this.typing.flush();
     this.seen.clear();
     this.tools.clear();
+    this.rows = [];
+    this.dirtySteps.clear();
     this.list.replaceChildren();
     this.empty();
     void this.poll();
@@ -365,19 +386,35 @@ export class ChatView {
     if (!path || this.reading) return;
     this.reading = true;
     try {
+      const first = this.offset === 0;
       const chunk = await this.host.readChat(path, this.offset);
       if (path !== this.path) return;
-      if (chunk.skipped && this.offset === 0) this.list.append(el("div", "ch-note", "Older messages are not shown."));
+      let entries = chunk.entries;
+      // Only the newest MAX_ENTRIES rows could stay on screen anyway: do not build the rest.
+      if (first) {
+        const from = firstWorthShowing(entries);
+        if (from > 0) entries = entries.slice(from);
+        if (chunk.skipped || from > 0) this.list.append(el("div", "ch-note", "Older messages are not shown."));
+      }
       this.offset = chunk.offset;
-      if (chunk.entries.length) {
+      if (entries.length) {
         this.list.querySelector(".ch-empty")?.remove();
         // Messages written in the last half minute are typed out; older
         // ones (history, a resumed conversation) just appear.
-        const fx = animationsOn() && chunk.entries.length <= 40;
+        const fx = animationsOn() && entries.length <= 40;
         const now = Date.now();
-        for (const entry of chunk.entries) {
-          const at = Date.parse(entry.time);
-          this.add(entry, fx && !Number.isNaN(at) && now - at < 30_000);
+        for (let i = 0; i < entries.length; i += SLICE) {
+          for (const entry of entries.slice(i, i + SLICE)) {
+            const at = Date.parse(entry.time);
+            this.add(entry, fx && !Number.isNaN(at) && now - at < 30_000);
+          }
+          this.flushSteps();
+          if (this.follow) this.toBottom(false);
+          // A long history is built a slice per frame; the window stays usable meanwhile.
+          if (i + SLICE < entries.length) {
+            await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+            if (path !== this.path) return;
+          }
         }
         this.trim();
         if (this.follow) this.toBottom(false);
@@ -556,8 +593,36 @@ export class ChatView {
     this.list.append(note);
   }
 
+  /** Drop the oldest rows beyond MAX_ENTRIES, and what the view remembers about them. */
   private trim(): void {
-    while (this.list.children.length > MAX_ENTRIES) this.list.firstElementChild?.remove();
+    const extra = this.rows.length - MAX_ENTRIES;
+    if (extra > 0) {
+      const groups = new Set<HTMLElement>();
+      for (const row of this.rows.splice(0, extra)) {
+        const group = row.el.parentElement?.closest<HTMLElement>(".ch-steps");
+        if (group) groups.add(group);
+        row.el.remove();
+        if (row.toolId) this.tools.delete(row.toolId);
+      }
+      for (const group of groups) {
+        if (group.querySelector(".ch-steps-body > .ch-tool")) this.dirtySteps.add(group);
+        else group.remove();
+      }
+      this.flushSteps();
+    }
+    // Ids only guard against showing an entry twice; the newest are enough.
+    if (this.seen.size > MAX_ENTRIES * 8) {
+      let drop = this.seen.size - MAX_ENTRIES * 4;
+      for (const id of this.seen) {
+        if (drop-- <= 0) break;
+        this.seen.delete(id);
+      }
+    }
+  }
+
+  private flushSteps(): void {
+    for (const group of this.dirtySteps) if (group.isConnected) this.drawSteps(group);
+    this.dirtySteps.clear();
   }
 
   private toBottom(smooth: boolean): void {
@@ -588,6 +653,7 @@ export class ChatView {
         row.append(el("span", "ch-glyph", "❯"), said);
         if (entry.time) row.title = new Date(entry.time).toLocaleString();
         this.list.append(row);
+        this.rows.push({ el: row });
         if (live) {
           // A new prompt: finish typing the previous reply first.
           this.typing.flush();
@@ -601,12 +667,16 @@ export class ChatView {
         const body = markdown(entry.text);
         row.append(el("span", "ch-dot", "●"), body);
         this.list.append(row);
+        this.rows.push({ el: row });
         if (live) this.reveal(body, REPLY_SPEED);
         break;
       }
-      case "note":
-        this.list.append(el("div", "ch-note", entry.text));
+      case "note": {
+        const note = el("div", "ch-note", entry.text);
+        this.list.append(note);
+        this.rows.push({ el: note });
         break;
+      }
       case "tool":
         this.addTool(entry);
         this.group(entry);
@@ -752,6 +822,7 @@ export class ChatView {
     card.append(el("span", "ch-task-mark", ok ? "✓" : "✗"), el("b", "", title), el("span", "ch-task-what", summary.replace(/\s*\(exit code 0\)$/, "")));
     if (entry.time) card.title = new Date(entry.time).toLocaleString();
     this.list.append(card);
+    this.rows.push({ el: card });
     const at = Date.parse(entry.time);
     const recent = live || (!Number.isNaN(at) && Date.now() - at < 60_000);
     if (id) this.host.taskDone(id, status, summary.slice(0, 80), recent);
@@ -767,7 +838,7 @@ export class ChatView {
     const prev = card.previousElementSibling as HTMLElement | null;
     if (prev?.classList.contains("ch-steps")) {
       prev.querySelector(".ch-steps-body")!.append(card);
-      this.drawSteps(prev);
+      this.dirtySteps.add(prev);
     } else if (prev?.classList.contains("ch-tool") && !prev.classList.contains("solo")) {
       const steps = el("div", "ch-steps");
       const head = el("button", "ch-steps-head");
@@ -780,7 +851,7 @@ export class ChatView {
       prev.replaceWith(steps);
       body.append(prev, card);
       steps.append(head, body);
-      this.drawSteps(steps);
+      this.dirtySteps.add(steps);
     }
   }
 
@@ -916,15 +987,14 @@ export class ChatView {
     if (SOLO.has(name)) card.classList.add("solo");
     this.tools.set(entry.toolId, { el: card, name, input, state, body, done: false });
     this.list.append(card);
+    this.rows.push({ el: card, toolId: entry.toolId });
   }
 
   private addResult(entry: ChatEntry): void {
     const card = this.tools.get(entry.toolId);
     if (!card) return;
-    queueMicrotask(() => {
-      const steps = card.el.closest<HTMLElement>(".ch-steps");
-      if (steps) this.drawSteps(steps);
-    });
+    const steps = card.el.closest<HTMLElement>(".ch-steps");
+    if (steps) this.dirtySteps.add(steps);
     card.done = true;
     card.el.classList.add(entry.error ? "failed" : "done");
     card.state.textContent = entry.error ? "✗" : "✓";

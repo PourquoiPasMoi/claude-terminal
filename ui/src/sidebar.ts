@@ -793,6 +793,18 @@ export class Sidebar {
     }
   }
 
+  private openAt = 0;
+  private openPending: Promise<string[]> | null = null;
+
+  /** Which conversations are open elsewhere: asked once for all projects refreshed together (it starts a process). */
+  private openNow(): Promise<string[]> {
+    if (!this.openPending || Date.now() - this.openAt > 3000) {
+      this.openAt = Date.now();
+      this.openPending = this.host.backend.openSessions().catch(() => [] as string[]);
+    }
+    return this.openPending;
+  }
+
   /** Re-read one project's conversations after `delay` ms (merged if repeated). */
   private refresh(key: string, delay = 0): void {
     const path = this.projects.find((p) => keyOf(p) === key);
@@ -803,7 +815,7 @@ export class Sidebar {
         try {
           const [sessions, open] = await Promise.all([
             this.host.backend.listSessions(path),
-            this.host.backend.openSessions().catch(() => [] as string[]),
+            this.openNow(),
           ]);
           this.sessions.set(key, sessions);
           this.elsewhere = new Set(open);

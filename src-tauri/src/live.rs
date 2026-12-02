@@ -46,8 +46,10 @@ fn alive(pids: &[u32]) -> HashSet<u32> {
     pids.iter().copied().filter(|p| running.contains(p)).collect()
 }
 
-/// Ids of the conversations open in a running `claude` process.
-#[tauri::command]
+/// Ids of the conversations open in a running `claude` process. Runs off the
+/// main thread: it starts `ps` / `tasklist`, which takes long enough to
+/// freeze the window (and delay typed characters) when done there.
+#[tauri::command(async)]
 pub fn open_sessions() -> Vec<String> {
     let Some(dir) = claude_dir().map(|d| d.join("sessions")) else {
         return Vec::new();
