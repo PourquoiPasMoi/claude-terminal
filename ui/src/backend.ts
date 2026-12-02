@@ -313,7 +313,102 @@ export interface ProjectSync {
     note: string;
     /** Many deletions wait for APPLY. */
     held: boolean;
+    /** How many files wait to be deleted (0: none, or not known). */
+    waiting: number;
+    /** This computer's name, and when a file of the project last changed here. */
+    computer: string;
+    changed: number;
+    /** A sync of this project is running now. */
+    syncing: boolean;
+    /** Background rounds only look; the SYNC button does the work. */
+    manual: boolean;
+    /** How the project stands with each computer connected to this one. */
+    peers: PeerSyncState[];
   };
+}
+
+/** How a synced project stands with one other computer. */
+export interface PeerSyncState {
+  id: string;
+  name: string;
+  /** Reachable now. */
+  online: boolean;
+  /** It has the project marked as kept in sync. */
+  has: boolean;
+  /** It runs a version that does not report how it stands. */
+  older: boolean;
+  /** It only syncs when its owner presses SYNC. */
+  manual: boolean;
+  /** When a file of the project last changed there (ms), as last heard. */
+  changed: number;
+  /** When the two were last found the same (ms); 0 = never. */
+  lastSync: number;
+  /** The files and the conversations are the same here and there. */
+  same: boolean;
+  /** "": nothing to do. "me": this computer is behind. "them": it is. "either": both changed. */
+  behind: "" | "me" | "them" | "either";
+  heard: number;
+}
+
+/** What one project's SYNC did with one computer. */
+export interface NowPeer {
+  id: string;
+  name: string;
+  filesIn: number;
+  filesOut: number;
+  removed: number;
+  chatsIn: number;
+  chatsOut: number;
+  bytesIn: number;
+  bytesOut: number;
+  conflicts: string[];
+  held: boolean;
+  problems: string[];
+  /** It could not be asked to do its part (an older version, or it lacks the project). */
+  older: boolean;
+}
+
+/** What the SYNC button of a project did. */
+export interface NowReport {
+  key: string;
+  project: string;
+  started: number;
+  finished: number;
+  computers: NowPeer[];
+  /** Connected computers that could not be reached. */
+  offline: string[];
+}
+
+/** Progress of a SYNC: which computer, and what it is doing ("files", "chats", "done"). */
+export interface SyncProgress {
+  key: string;
+  peer: string;
+  stage: "files" | "chats" | "done";
+}
+
+/** One entry of the notification centre. */
+export interface Notice {
+  id: number;
+  at: number;
+  kind: string;
+  title: string;
+  body: string;
+  /** The project folder it is about, or "". */
+  project: string;
+  /** What clicking it does: "project", "sync", "apply", "settings" or "". */
+  action: string;
+  read: boolean;
+  tag: string;
+}
+
+/** What something posts to the notification centre. */
+export interface NoticeSpec {
+  kind: string;
+  title: string;
+  body?: string;
+  project?: string;
+  action?: string;
+  tag?: string;
 }
 
 /** What one background review of a finished conversation did. */
@@ -566,7 +661,8 @@ export interface Backend {
   netsyncStopCopy(target: string): Promise<void>;
   /** Progress of a project copy; returns a function that stops listening. */
   onNetProgress(listener: (p: CopyProgress) => void): () => void;
-  netsyncRemoteIndex(id: string): Promise<RemoteIndex>;
+  /** What another computer has. `force`: read the list even when its fingerprint did not change. */
+  netsyncRemoteIndex(id: string, force?: boolean): Promise<RemoteIndex>;
   /** Ask a computer on this network to connect; both then show the same digits. */
   linkPair(id: string): Promise<void>;
   /** Your answer to the digits shown for a connection request. */
@@ -605,6 +701,20 @@ export interface Backend {
   filesyncRun(folders: string[]): Promise<ProjectSync[]>;
   /** Another computer changed something in a synced project, or its choice. */
   onFilesyncChanged(listener: () => void): void;
+  /** Automatic (background rounds do the work) or only when SYNC is pressed. */
+  filesyncConfigure(manual: boolean): Promise<void>;
+  /** The owner has read about the files changed on both computers: clear that list. */
+  filesyncDismiss(key: string): Promise<void>;
+  /** The SYNC button: files and conversations of one project, now, with every reachable computer. */
+  projectSyncNow(path: string, folders: string[]): Promise<NowReport>;
+  onFilesyncProgress(listener: (p: SyncProgress) => void): void;
+  /** The notification centre. */
+  noticesList(): Promise<Notice[]>;
+  noticesPost(spec: NoticeSpec): Promise<void>;
+  /** Mark entries read; no ids marks all of them. */
+  noticesRead(ids: number[]): Promise<void>;
+  noticesClear(): Promise<void>;
+  onNoticesChanged(listener: () => void): void;
   /** Copy a conversation from another computer into a temp file; returns its path. */
   netsyncFetch(id: string, dir: string, session: string): Promise<string>;
   /** Shared memory and cross-computer tools: on or off, and the memory folder ("" = default). */

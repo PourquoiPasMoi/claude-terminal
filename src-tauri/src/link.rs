@@ -134,6 +134,8 @@ pub(crate) struct Link {
     asked: Mutex<Option<Instant>>,
     /// Computers whose request was refused here, and when.
     refused: Mutex<HashMap<EndpointId, Instant>>,
+    /// Computers known to unpack a compressed request body (newer versions).
+    packs: Mutex<HashSet<String>>,
 }
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -142,6 +144,43 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 
 fn now_ms() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
+}
+
+/// `path` with `flag=1` added to its query.
+fn with_flag(path: &str, flag: &str) -> String {
+    format!("{path}{}{flag}=1", if path.contains('?') { '&' } else { '?' })
+}
+
+/// Whether the query of `path` carries `flag=1`.
+fn has_flag(path: &str, flag: &str) -> bool {
+    let Some((_, query)) = path.split_once('?') else { return false };
+    query.split('&').any(|pair| pair.split_once('=').map(|(k, v)| k == flag && v == "1").unwrap_or(false))
+}
+
+/// A zstd copy of `bytes`, when it is at least a tenth smaller.
+fn pack_if_smaller(bytes: &[u8]) -> Option<Vec<u8>> {
+    let small = zstd::encode_all(bytes, 3).ok()?;
+    (small.len() * 10 < bytes.len() * 9).then_some(small)
+}
+
+/// The text a packed body unpacks to, refused when it would be bigger than `max`.
+fn unpack(bytes: &[u8], max: usize) -> Option<Vec<u8>> {
+    use std::io::Read;
+    let mut out = Vec::new();
+    let decoder = zstd::stream::read::Decoder::new(bytes).ok()?;
+    decoder.take(max as u64 + 1).read_to_end(&mut out).ok()?;
+    (out.len() <= max).then_some(out)
+}
+
+/// An answer, packed (status 203) when it is big enough to be worth it.
+fn packed_reply(reply: Reply) -> Reply {
+    if reply.status != 200 || reply.body.len() < 600 {
+        return reply;
+    }
+    match pack_if_smaller(&reply.body) {
+        Some(body) => Reply { status: 203, body },
+        None => reply,
+    }
 }
 
 fn random32() -> [u8; 32] {
@@ -288,6 +327,7 @@ impl Link {
             invite: Mutex::new(None),
             asked: Mutex::new(None),
             refused: Mutex::new(HashMap::new()),
+            packs: Mutex::new(HashSet::new()),
         });
         tauri::async_runtime::spawn(link.clone().accept_loop());
         tauri::async_runtime::spawn(link.clone().keep_connected());
@@ -299,6 +339,7 @@ impl Link {
         self.invite_stop().await;
         lock(&self.pending).clear();
         lock(&self.conns).clear();
+        lock(&self.packs).clear();
         self.endpoint.close().await;
     }
 
@@ -314,6 +355,11 @@ impl Link {
     pub(crate) fn port(&self) -> u16 {
         let sockets = self.endpoint.bound_sockets();
         sockets.iter().find(|a| a.is_ipv4()).or(sockets.first()).map(SocketAddr::port).unwrap_or(0)
+    }
+
+    /// This computer's name, as the others list it.
+    pub(crate) fn name(&self) -> String {
+        lock(&self.name).clone()
     }
 
     pub(crate) fn set_name(&self, name: &str) {
@@ -355,6 +401,7 @@ impl Link {
     /// Stop trusting a computer: it can no longer connect or read anything.
     pub(crate) fn forget(&self, id: &str) {
         lock(&self.devices).retain(|d| d.id != id);
+        self.set_can_unpack(id, false);
         if let Ok(key) = id.parse::<EndpointId>() {
             if let Some(conn) = lock(&self.conns).remove(&key) {
                 conn.close(2u32.into(), b"disconnected");
@@ -463,6 +510,8 @@ impl Link {
             let mut conns = lock(&link.conns);
             if conns.get(&id).map(|c| c.stable_id() == serving.stable_id()).unwrap_or(false) {
                 conns.remove(&id);
+                // Whatever it runs when it is back is learned again from its summary.
+                lock(&link.packs).remove(&id.to_string());
             }
             drop(conns);
             link.host.emit("link-changed", Value::Null);
@@ -505,17 +554,29 @@ impl Link {
         let mut path = vec![0u8; len];
         recv.read_exact(&mut path).await.map_err(|e| e.to_string())?;
         let path = String::from_utf8_lossy(&path).into_owned();
-        let body = recv.read_to_end(BODY_MAX).await.map_err(|e| e.to_string())?;
+        let mut body = recv.read_to_end(BODY_MAX).await.map_err(|e| e.to_string())?;
+        // A body packed by a newer computer that knows this one can unpack it.
+        if has_flag(&path, "bz") {
+            // The same ceiling as a plain body: packing is no way round it.
+            body = unpack(&body, BODY_MAX).ok_or("bad packed body")?;
+        }
+        let wants_packed = has_flag(&path, "z");
         if path.starts_with("/bundle") {
             return crate::bundle::serve(&path, &body, &mut send).await;
         }
-        let reply = if path.starts_with("/sync/fetch") {
+        let reply = if path.starts_with("/sync/now") {
+            // The other computer's owner pressed SYNC and this one is in charge of the pair.
+            crate::filesync::serve_now(self, peer, &path).await
+        } else if path.starts_with("/sync/fetch") {
             // The other computer has newer files: this one goes and gets them.
             crate::filesync::serve_fetch(self, peer, &path, &body).await
         } else {
             let host = self.host.clone();
             tauri::async_runtime::spawn_blocking(move || host.handle(&path, &body)).await.unwrap_or_else(|_| Reply::new(500, b"failed"))
         };
+        // Text answers shrink a lot. Only a computer that asked for it
+        // (`z=1`) gets one, flagged by status 203, so an older one never does.
+        let reply = if wants_packed { packed_reply(reply) } else { reply };
         send.write_all(&reply.status.to_be_bytes()).await.map_err(|e| e.to_string())?;
         send.write_all(&reply.body).await.map_err(|e| e.to_string())?;
         send.finish().map_err(|e| e.to_string())
@@ -562,10 +623,19 @@ impl Link {
     /// Ask a connected computer something, and get the answer's stream once
     /// it said yes (status 200).
     pub(crate) async fn open(self: &Arc<Self>, id: &str, path: &str, body: &[u8]) -> Result<RecvStream, String> {
-        self.open_within(id, path, body, REQUEST_TIMEOUT).await
+        let (status, recv) = self.open_within(id, path, body, REQUEST_TIMEOUT).await?;
+        if status != 200 {
+            return Err(format!("{} answered {status}", self.name_of_text(id)));
+        }
+        Ok(recv)
     }
 
-    async fn open_within(self: &Arc<Self>, id: &str, path: &str, body: &[u8], patience: Duration) -> Result<RecvStream, String> {
+    fn name_of_text(&self, id: &str) -> String {
+        id.parse::<EndpointId>().map(|key| self.name_of(&key)).unwrap_or_else(|_| "The other computer".into())
+    }
+
+    /// The answer's status (200, or 203 for a packed body) and its stream.
+    async fn open_within(self: &Arc<Self>, id: &str, path: &str, body: &[u8], patience: Duration) -> Result<(u16, RecvStream), String> {
         let key = id.parse::<EndpointId>().map_err(|_| "That computer is not on the list any more.".to_string())?;
         let name = self.name_of(&key);
         let ask = async {
@@ -593,10 +663,10 @@ impl Link {
             Ok::<_, String>((u16::from_be_bytes(status), recv))
         };
         let (status, recv) = timeout(patience, ask).await.map_err(|_| format!("{name} did not answer"))??;
-        if status != 200 {
+        if status != 200 && status != 203 {
             return Err(format!("{name} answered {status}"));
         }
-        Ok(recv)
+        Ok((status, recv))
     }
 
     /// Tell the interface something happened.
@@ -611,12 +681,38 @@ impl Link {
 
     /// The same, for work that takes the other computer a while to answer.
     pub(crate) async fn request_slow(self: &Arc<Self>, id: &str, path: &str, body: &[u8], patience: Duration) -> Result<Answer, String> {
-        let mut recv = self.open_within(id, path, body, patience).await?;
+        // Ask for a packed answer; an older computer ignores it and sends plain text.
+        let (status, mut recv) = self.open_within(id, &with_flag(path, "z"), body, patience).await?;
         let bytes = timeout(REQUEST_TIMEOUT * 5, recv.read_to_end(ANSWER_MAX))
             .await
             .map_err(|_| "the answer took too long".to_string())?
             .map_err(|e| e.to_string())?;
-        Ok(Answer(bytes))
+        Ok(Answer(if status == 203 { unpack(&bytes, ANSWER_MAX).ok_or("the answer could not be unpacked")? } else { bytes }))
+    }
+
+    /// Like `request`, with the body packed when that computer is known to
+    /// unpack it (see `can_unpack`), so a newer one never breaks an older one.
+    pub(crate) async fn request_packed(self: &Arc<Self>, id: &str, path: &str, body: &[u8]) -> Result<Answer, String> {
+        if body.len() > 1024 && self.can_unpack(id) {
+            if let Some(small) = pack_if_smaller(body) {
+                return self.request_slow(id, &with_flag(path, "bz"), &small, REQUEST_TIMEOUT).await;
+            }
+        }
+        self.request(id, path, body).await
+    }
+
+    /// This computer unpacks a packed request body (it said so in its status summary).
+    pub(crate) fn can_unpack(&self, id: &str) -> bool {
+        lock(&self.packs).contains(id)
+    }
+
+    pub(crate) fn set_can_unpack(&self, id: &str, yes: bool) {
+        let mut packs = lock(&self.packs);
+        if yes {
+            packs.insert(id.to_string());
+        } else {
+            packs.remove(id);
+        }
     }
 
     /// Stay connected to every trusted computer that can be reached; one
@@ -1158,5 +1254,63 @@ mod tests {
         assert_eq!(unhex(&hex(&bytes)), Some(bytes.to_vec()));
         assert_eq!(unhex("abc"), None);
         assert_eq!(unhex("zz"), None);
+    }
+
+    #[test]
+    fn flags_in_a_path_are_found_and_added() {
+        assert_eq!(with_flag("/hello", "z"), "/hello?z=1");
+        assert_eq!(with_flag("/x?a=1", "z"), "/x?a=1&z=1");
+        assert!(has_flag("/x?a=1&z=1", "z") && has_flag("/x?z=1", "z"));
+        assert!(!has_flag("/x?z=0", "z") && !has_flag("/x", "z") && !has_flag("/x?bz=1", "z") && !has_flag("/x?a=z", "z"));
+        assert!(has_flag("/x?bz=1", "bz"));
+    }
+
+    #[test]
+    fn only_text_that_shrinks_is_packed_and_it_unpacks_the_same() {
+        let text = "a line of a conversation\n".repeat(400).into_bytes();
+        let small = pack_if_smaller(&text).unwrap();
+        assert!(small.len() * 5 < text.len());
+        assert_eq!(unpack(&small, BODY_MAX).unwrap(), text);
+        // A packed body is held to the same ceiling as a plain one.
+        assert!(unpack(&small, text.len() - 1).is_none());
+        assert_eq!(unpack(&small, text.len()).unwrap(), text);
+        // Noise does not shrink: it is sent as it is.
+        let mut noise = vec![0u8; 4000];
+        blake3::Hasher::new().update(b"noise").finalize_xof().fill(&mut noise);
+        assert!(pack_if_smaller(&noise).is_none());
+        assert!(unpack(b"not zstd", BODY_MAX).is_none());
+        // Small answers and failures are never packed.
+        assert_eq!(packed_reply(Reply::ok(vec![b'a'; 100])).status, 200);
+        assert_eq!(packed_reply(Reply::new(404, vec![b'a'; 5000])).status, 404);
+        assert_eq!(packed_reply(Reply::ok(text)).status, 203);
+    }
+
+    #[test]
+    fn big_answers_and_bodies_travel_packed_and_arrive_whole() {
+        run(async {
+            let (a, b) = (Computer::new("alpha", false).await, Computer::new("beta", false).await);
+            connect(&a, &b).await;
+            let text = "{\"path\":\"projects/x/abc.jsonl\",\"size\":12345}\n".repeat(2000).into_bytes();
+            // The answer comes back packed (the request asks) and is unpacked for the caller.
+            assert_eq!(b.link.request(&a.link.id(), "/echo", &text).await.unwrap().bytes().await.unwrap(), text);
+            // A body is packed only for a computer known to unpack it.
+            assert!(!b.link.can_unpack(&a.link.id()));
+            assert_eq!(b.link.request_packed(&a.link.id(), "/echo", &text).await.unwrap().bytes().await.unwrap(), text);
+            b.link.set_can_unpack(&a.link.id(), true);
+            assert!(b.link.can_unpack(&a.link.id()));
+            assert_eq!(b.link.request_packed(&a.link.id(), "/echo", &text).await.unwrap().bytes().await.unwrap(), text);
+            // A request without the flag (an older computer) gets plain bytes.
+            let (status, mut recv) = b.link.open_within(&a.link.id(), "/echo", &text, REQUEST_TIMEOUT).await.unwrap();
+            assert_eq!(status, 200);
+            assert_eq!(recv.read_to_end(ANSWER_MAX).await.unwrap(), text);
+            // What it can unpack is learned again: forgotten when it goes away or is no longer heard.
+            b.link.set_can_unpack(&a.link.id(), false);
+            assert!(!b.link.can_unpack(&a.link.id()));
+            b.link.set_can_unpack(&a.link.id(), true);
+            b.link.forget(&a.link.id());
+            assert!(!b.link.can_unpack(&a.link.id()));
+            a.close().await;
+            b.close().await;
+        });
     }
 }

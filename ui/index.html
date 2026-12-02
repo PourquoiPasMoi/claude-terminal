@@ -22,6 +22,10 @@
         <div class="spacer" data-tauri-drag-region></div>
         <button id="btn-dash" type="button" class="toggle" title="Usage dashboard for all projects" aria-pressed="false">DASHBOARD</button>
         <button id="btn-prompts" type="button" class="toggle" title="Saved prompts and commands (Ctrl+Shift+K)" aria-pressed="false">PROMPTS</button>
+        <button id="btn-bell" type="button" class="toggle bell" title="Notifications" aria-label="Notifications" aria-haspopup="dialog" aria-expanded="false">
+          <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="square"><path d="M3.5 11.5V7a4.5 4.5 0 0 1 9 0v4.5M2 11.5h12M6.5 13.5h3" /></svg>
+          <span id="bell-n" hidden>0</span>
+        </button>
         <button id="btn-side" type="button" class="toggle" title="Show or hide the sessions panel">SESSIONS</button>
         <button id="btn-mono" type="button" class="toggle" title="Tint everything in the theme colour">MONO</button>
         <button id="btn-hud" type="button" class="toggle" title="Show or hide the operator panel">HUD</button>
@@ -320,6 +324,10 @@
                   <div class="set-row" data-k="internet remote away relay outside network vpn">
                     <div class="set-text"><b>Reach them over the internet too</b><p>For computers that are not on the same network. They connect straight to each other when the routers allow it, and through a relay that only sees encrypted data when they don't. Off: only on the same network.</p></div>
                     <div class="set-ctl"><input id="set-net-internet" type="checkbox" class="switch" /></div>
+                  </div>
+                  <div class="set-row" data-k="manual sync button automatic only when click data metered network usage">
+                    <div class="set-text"><b>Sync only when I press SYNC</b><p>Off (automatic): files and conversations of shared projects follow each other in the background. On: nothing but a few hundred bytes of status travels until you press SYNC on a project, which then does everything in one go. Best on a slow or metered connection. The other computers still see how each project stands.</p></div>
+                    <div class="set-ctl"><input id="set-net-manual" type="checkbox" class="switch" /></div>
                   </div>
                   <p id="set-net-status" class="set-hint" role="status"></p>
                 </div>

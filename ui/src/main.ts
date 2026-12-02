@@ -11,7 +11,8 @@ import { inUse, launchLatest, power } from "./launch";
 import { showMenu } from "./menu";
 import { HudLayout } from "./hudlayout";
 import { OperatorDock } from "./operator";
-import { Network, type FileSyncMark, type RemoteProject } from "./network";
+import { matchKey, Network, type FileSyncMark, type RemoteProject } from "./network";
+import { NoticeCenter } from "./notices";
 import type { SessionInfo } from "./backend";
 import { Notifier } from "./notify";
 import { Palette } from "./palette";
@@ -314,7 +315,10 @@ async function main(): Promise<void> {
   const fileSync = {
     mark: (_path: string): FileSyncMark | null => null,
     set: (_path: string, _on: boolean) => {},
+    now: (_path: string) => {},
+    progress: (_path: string): string | null => null,
     apply: (_key: string) => {},
+    dismiss: (_key: string) => {},
     backups: (_path: string) => {},
   };
   let getRemote: (project: RemoteProject, local: string | null) => void = () => {};
@@ -325,7 +329,10 @@ async function main(): Promise<void> {
     getRemote: (project, local) => getRemote(project, local),
     fileSync: (path) => fileSync.mark(path),
     setFileSync: (path, on) => fileSync.set(path, on),
+    syncNow: (path) => fileSync.now(path),
+    syncProgress: (path) => fileSync.progress(path),
     applyDeletions: (key) => fileSync.apply(key),
+    dismissConflicts: (key) => fileSync.dismiss(key),
     openBackups: (path) => fileSync.backups(path),
     previewRemote: (project, session) => previewRemote(project, session),
     panes: () => workspace.panes,
@@ -418,6 +425,7 @@ async function main(): Promise<void> {
   const network = new Network({
     backend,
     folders: () => sidebar.folders,
+    busy: () => workspace.panes.some((p) => p.model.working),
     addProject: (path) => sidebar.addPath(path),
     redraw: () => sidebar.render(),
     synced: () => {
@@ -437,7 +445,20 @@ async function main(): Promise<void> {
   remoteProjects = () => network.projects();
   fileSync.mark = (path) => network.fileSync(path);
   fileSync.set = (path, on) => network.setFileSync(path, on);
+  fileSync.now = (path) => network.syncNow(path);
+  fileSync.progress = (path) => network.syncProgress(path);
+  // The bell: entries about syncs, conflicts and computers coming and going.
+  new NoticeCenter({
+    backend,
+    open: (n) => {
+      if (n.action === "settings") settings.openTab("network");
+      else if (n.action === "sync" && n.project) network.syncNow(n.project);
+      else if (n.action === "apply" && n.project) network.applyDeletions(matchKey(n.project));
+      else if (n.project) void dashboard.open(n.project);
+    },
+  });
   fileSync.apply = (key) => network.applyDeletions(key);
+  fileSync.dismiss = (key) => network.dismissConflicts(key);
   fileSync.backups = (path) => network.openBackups(path);
   getRemote = (project, local) => void network.getProject(project, local);
   previewRemote = (project, session) => {

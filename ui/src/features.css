@@ -1214,19 +1214,334 @@ input.switch.danger:checked::after {
   cursor: default;
 }
 
-/* A project whose files are kept in sync wears two arrows after its name. */
+/* A project whose files are kept in sync wears two arrows after its name,
+   with the number of computers; clicking it opens the details. */
 .proj-sync {
   flex: none;
-  display: inline-grid;
-  place-items: center;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 0 6px;
   color: var(--dim);
+}
+.proj-sync:hover {
+  background: rgba(var(--fg-rgb), 0.12);
+}
+.proj-sync .proj-sync-n {
+  font-size: 10px;
+  letter-spacing: 0;
 }
 .proj-sync.ok {
   color: var(--fg);
   filter: drop-shadow(0 0 4px rgba(var(--fg-rgb), 0.6));
 }
-.proj-sync.alert {
+.proj-sync.alert,
+.proj-sync.me,
+.proj-sync.them {
   color: var(--alert);
+}
+.proj-sync.me {
+  filter: drop-shadow(0 0 4px rgba(255, 181, 61, 0.7));
+}
+.proj-sync.them {
+  opacity: 0.85;
+}
+.proj-sync.offline,
+.proj-sync.waiting {
+  color: var(--dim);
+  opacity: 0.7;
+}
+.proj-sync.syncing svg {
+  animation: proj-spin 1.1s linear infinite;
+}
+@keyframes proj-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .proj-sync.syncing svg {
+    animation: none;
+  }
+  .proj-sync.syncing {
+    text-decoration: underline;
+  }
+}
+/* The row's SYNC button: shown on hover like the others. */
+.proj-row .proj-btn.proj-syncnow {
+  width: auto;
+  padding: 0 7px;
+  font-size: 10px;
+  letter-spacing: 0.1em;
+}
+.proj-row .proj-btn.proj-syncnow:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}
+.proj-row:hover .proj-btn.proj-syncnow,
+.proj-row:focus-within .proj-btn.proj-syncnow {
+  display: block;
+}
+
+/* The card that opens from the mark. */
+.sync-card {
+  position: fixed;
+  z-index: 90;
+  width: min(340px, calc(100vw - 16px));
+  padding: 12px 14px;
+  background: var(--bg);
+  border: 1px solid var(--fg);
+  box-shadow:
+    0 0 18px rgba(var(--fg-rgb), 0.14),
+    0 10px 30px rgba(0, 0, 0, 0.7);
+  animation: set-fade 0.1s ease-out;
+}
+.sync-card.me,
+.sync-card.them,
+.sync-card.alert {
+  border-color: var(--alert);
+}
+.sync-card-title {
+  font-weight: normal;
+  letter-spacing: 0.14em;
+  color: var(--bright);
+}
+.sync-card-state {
+  margin: 4px 0 8px;
+  font-size: 11px;
+  letter-spacing: 0.1em;
+  color: var(--fg);
+}
+.sync-card.me .sync-card-state,
+.sync-card.them .sync-card-state,
+.sync-card.alert .sync-card-state {
+  color: var(--alert);
+}
+.sync-card-list {
+  margin: 0 0 8px;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 5px;
+}
+.sync-card-list li {
+  display: grid;
+  grid-template-columns: 8px auto 1fr;
+  align-items: baseline;
+  gap: 8px;
+  line-height: 1.4;
+}
+.sync-card-list .sync-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--fg);
+  align-self: center;
+}
+.sync-card-list .me .sync-dot,
+.sync-card-list .them .sync-dot,
+.sync-card-list .alert .sync-dot {
+  background: var(--alert);
+}
+.sync-card-list .offline .sync-dot,
+.sync-card-list .older .sync-dot {
+  background: transparent;
+  border: 1px solid var(--dim);
+}
+.sync-card-list .sync-who {
+  color: var(--bright);
+}
+.sync-card-list .sync-what {
+  color: var(--dim);
+  font-size: 11px;
+}
+.sync-card-why {
+  margin: 0 0 8px;
+  padding: 6px 8px;
+  font-size: 11px;
+  line-height: 1.45;
+  color: var(--fg);
+  border-left: 2px solid var(--alert);
+  background: rgba(255, 181, 61, 0.07);
+  overflow-wrap: anywhere;
+}
+.sync-card-note {
+  margin: 0 0 6px;
+  font-size: 11px;
+  color: var(--dim);
+}
+.sync-card-note.need {
+  color: var(--alert);
+}
+.sync-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+}
+.sync-card-actions button {
+  padding: 4px 10px;
+  letter-spacing: 0.1em;
+  color: var(--fg);
+  border: 1px solid var(--line);
+}
+.sync-card-actions button:hover:not(:disabled) {
+  color: var(--bg);
+  background: var(--fg);
+}
+.sync-card-actions button.primary {
+  border-color: var(--fg);
+}
+.sync-card-actions button:disabled {
+  opacity: 0.6;
+}
+
+/* The bell in the title bar and its list. */
+.toggle.bell {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.toggle.bell.has-news {
+  color: var(--alert);
+}
+#bell-n {
+  min-width: 14px;
+  padding: 0 3px;
+  font-size: 10px;
+  line-height: 14px;
+  text-align: center;
+  letter-spacing: 0;
+  color: var(--bg);
+  background: var(--alert);
+}
+.notices {
+  position: fixed;
+  z-index: 95;
+  top: calc(var(--bar) + 2px);
+  right: 8px;
+  width: min(420px, calc(100vw - 16px));
+  max-height: min(560px, calc(100vh - var(--bar) - 16px));
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+  border: 1px solid var(--fg);
+  box-shadow:
+    0 0 18px rgba(var(--fg-rgb), 0.14),
+    0 10px 30px rgba(0, 0, 0, 0.7);
+  animation: set-fade 0.1s ease-out;
+}
+.notices-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--line);
+}
+.notices-head b {
+  font-weight: normal;
+  letter-spacing: 0.14em;
+  color: var(--bright);
+}
+.notices-tools {
+  display: flex;
+  gap: 6px;
+}
+.notices-tools button {
+  padding: 2px 8px;
+  font-size: 10px;
+  letter-spacing: 0.1em;
+  color: var(--dim);
+  border: 1px solid var(--line);
+}
+.notices-tools button:hover:not(:disabled) {
+  color: var(--bg);
+  background: var(--fg);
+}
+.notices-tools button:disabled {
+  opacity: 0.4;
+}
+.notices-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow-y: auto;
+}
+.notices-empty {
+  padding: 18px 14px;
+  color: var(--dim);
+  line-height: 1.5;
+}
+.notice {
+  display: flex;
+  align-items: stretch;
+  border-bottom: 1px solid var(--line);
+  border-left: 2px solid transparent;
+}
+.notice.unread {
+  border-left-color: var(--alert);
+  background: rgba(var(--fg-rgb), 0.05);
+}
+.notice-main {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+  padding: 8px 10px;
+  text-align: left;
+  color: var(--fg);
+}
+.notice-main:hover .notice-title {
+  color: var(--bright);
+}
+.notice-top {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 10px;
+  color: var(--dim);
+}
+.notice-kind {
+  font-style: normal;
+  letter-spacing: 0.12em;
+}
+.notice.conflict .notice-kind,
+.notice.held .notice-kind,
+.notice.failed .notice-kind,
+.notice.newer-work .notice-kind,
+.notice.needs-sync .notice-kind {
+  color: var(--alert);
+}
+.notice-title {
+  font-weight: normal;
+  overflow-wrap: anywhere;
+}
+.notice.unread .notice-title {
+  color: var(--bright);
+}
+.notice-body {
+  font-size: 11px;
+  line-height: 1.45;
+  color: var(--dim);
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+.notice-go {
+  flex: none;
+  align-self: center;
+  margin-right: 8px;
+  padding: 3px 8px;
+  font-size: 10px;
+  letter-spacing: 0.1em;
+  color: var(--fg);
+  border: 1px solid var(--line);
+}
+.notice-go:hover {
+  color: var(--bg);
+  background: var(--fg);
 }
 
 /* The code two computers show while they are being connected. */

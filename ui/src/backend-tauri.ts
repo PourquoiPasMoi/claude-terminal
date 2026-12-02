@@ -23,6 +23,9 @@ import type {
   PlanUsage,
   LearnReport,
   ProjectSync,
+  NowReport,
+  Notice,
+  SyncProgress,
   RemoteIndex,
   SetupProgress,
   SetupStep,
@@ -347,11 +350,38 @@ export function createBackend(): Backend {
     onFilesyncChanged(listener) {
       listen("filesync-changed", () => listener()).catch(report("listen filesync"));
     },
+    filesyncDismiss(key) {
+      return invoke<void>("filesync_dismiss", { key });
+    },
+    filesyncConfigure(manual) {
+      return invoke<void>("filesync_configure", { manual });
+    },
+    projectSyncNow(path, folders) {
+      return invoke<NowReport>("project_sync_now", { path, folders });
+    },
+    onFilesyncProgress(listener) {
+      listen<SyncProgress>("filesync-progress", (e) => listener(e.payload)).catch(report("listen filesync progress"));
+    },
+    noticesList() {
+      return invoke<Notice[]>("notices_list");
+    },
+    noticesPost(spec) {
+      return invoke<void>("notices_post", { spec });
+    },
+    noticesRead(ids) {
+      return invoke<void>("notices_read", { ids });
+    },
+    noticesClear() {
+      return invoke<void>("notices_clear");
+    },
+    onNoticesChanged(listener) {
+      listen("notices-changed", () => listener()).catch(report("listen notices"));
+    },
     onSetupProgress(listener) {
       listen<SetupProgress>("setup-progress", (e) => listener(e.payload)).catch(report("listen setup"));
     },
-    netsyncRemoteIndex(id) {
-      return invoke<RemoteIndex>("netsync_remote_index", { id });
+    netsyncRemoteIndex(id, force) {
+      return invoke<RemoteIndex>("netsync_remote_index", { id, force: force ?? false });
     },
     brainConfigure(enabled, dir) {
       return invoke<BrainInfo>("brain_configure", { enabled, dir });

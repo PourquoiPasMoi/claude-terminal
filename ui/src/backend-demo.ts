@@ -1,4 +1,4 @@
-import type { Backend, HookEvent, LinkEvent, MapScan, Peer, PlanDoc, PlanOp, ProjectSync, SpawnOptions, ToolReport } from "./backend";
+import type { Backend, HookEvent, LinkEvent, MapScan, Notice, NowReport, Peer, PeerSyncState, PlanDoc, PlanOp, ProjectSync, SpawnOptions, SyncProgress, ToolReport } from "./backend";
 import { demoMap } from "./mapdemo";
 
 let demoPeers: Peer[] = [
@@ -7,9 +7,75 @@ let demoPeers: Peer[] = [
   { id: "pc2", name: "Office PC", os: "Windows", version: "0.43.0", paired: false, known: false, nearby: true, route: "", outdated: false },
   { id: "old", name: "Old laptop", os: "Windows", version: "0.42.0", paired: false, known: false, nearby: true, route: "", outdated: true },
 ];
+const MIN = 60_000;
+const peerState = (p: Partial<PeerSyncState> & { id: string; name: string }): PeerSyncState => ({
+  online: true,
+  has: true,
+  older: false,
+  manual: false,
+  changed: 0,
+  lastSync: 0,
+  same: true,
+  behind: "",
+  heard: Date.now(),
+  ...p,
+});
+// Projects kept in sync, one for each state the badge can show.
+const demoSyncedProject = (name: string, extra: Partial<ProjectSync["status"]>, peers: PeerSyncState[]): ProjectSync => ({
+  path: `C:/demo/${name}`,
+  key: name,
+  status: {
+    at: Date.now(),
+    with: ["MacBook Air"],
+    pulled: 0,
+    pushed: 0,
+    removed: 0,
+    conflicts: [],
+    note: "",
+    held: false,
+    waiting: 0,
+    computer: "Demo PC",
+    changed: Date.now() - 95 * MIN,
+    syncing: false,
+    manual: false,
+    peers,
+    ...extra,
+  },
+});
 let demoSynced: ProjectSync[] = [
-  { path: "C:/Users/me/project", key: "project", status: { at: Date.now(), with: ["MacBook Air"], pulled: 3, pushed: 12, removed: 0, conflicts: ["src/auth.ts"], note: "", held: false } },
+  // This computer is behind.
+  demoSyncedProject("project", { pulled: 3, pushed: 12 }, [
+    peerState({ id: "mac", name: "MacBook Air", same: false, behind: "me", changed: Date.now() - 4 * MIN, lastSync: Date.now() - 62 * MIN }),
+    peerState({ id: "pc3", name: "Home PC", online: false, same: false, changed: Date.now() - 3 * 24 * 60 * MIN, lastSync: Date.now() - 3 * 24 * 60 * MIN }),
+  ]),
+  // In sync.
+  demoSyncedProject("site", { pushed: 2, changed: Date.now() - 50 * 60 * MIN }, [peerState({ id: "mac", name: "MacBook Air", changed: Date.now() - 52 * 60 * MIN, lastSync: Date.now() - 2 * MIN })]),
+  // Syncing now.
+  demoSyncedProject("docs", { syncing: true }, [peerState({ id: "mac", name: "MacBook Air", same: false, behind: "them", lastSync: Date.now() - 9 * MIN })]),
+  // Another computer is behind.
+  demoSyncedProject("api", { changed: Date.now() - 6 * MIN }, [peerState({ id: "mac", name: "MacBook Air", same: false, behind: "them", changed: Date.now() - 3 * 60 * MIN, lastSync: Date.now() - 3 * 60 * MIN })]),
+  // The computer that has it is offline.
+  demoSyncedProject("archive", {}, [peerState({ id: "mac", name: "MacBook Air", online: false, same: false, changed: Date.now() - 2 * 24 * 60 * MIN, lastSync: Date.now() - 2 * 24 * 60 * MIN })]),
+  // A conflict, kept both versions, everything else in step.
+  demoSyncedProject("notes", { conflicts: ["src/auth.ts", "README.md"], pulled: 4 }, [peerState({ id: "mac", name: "MacBook Air", changed: Date.now() - 20 * MIN, lastSync: Date.now() - 20 * MIN })]),
+  // Many deletions wait for approval.
+  demoSyncedProject("assets", { held: true, waiting: 42 }, [peerState({ id: "mac", name: "MacBook Air", changed: Date.now() - 30 * MIN, lastSync: Date.now() - 30 * MIN })]),
 ];
+const demoApproved = new Set<string>();
+let demoNotices: Notice[] = [
+  { id: 5, at: Date.now() - 4 * MIN, kind: "newer-work", title: "MacBook Air has newer work on project", body: "This computer is behind. Press SYNC on project to bring MacBook Air's work here.", project: "C:/demo/project", action: "sync", read: false, tag: "behind:project|mac" },
+  { id: 4, at: Date.now() - 38 * MIN, kind: "conflict", title: "project: 1 file changed on both computers", body: "src/auth.ts. The newer version was kept; the other is in the backups next to the project.", project: "C:/demo/project", action: "project", read: false, tag: "" },
+  { id: 3, at: Date.now() - 62 * MIN, kind: "sync-done", title: "site synced", body: "0 files received, 2 sent\n1 chat updated", project: "C:/projects/site", action: "project", read: true, tag: "" },
+  { id: 2, at: Date.now() - 3 * 60 * MIN, kind: "offline", title: "Home PC went offline", body: "Its projects catch up when it is back.", project: "", action: "settings", read: true, tag: "" },
+  { id: 1, at: Date.now() - 26 * 60 * MIN, kind: "held", title: "project: deletions are waiting", body: "Many files were deleted on one computer. Nothing was removed on MacBook Air.", project: "C:/demo/project", action: "apply", read: true, tag: "" },
+];
+let demoNextNotice = 6;
+let noticeListener: () => void = () => {};
+let progressListener: (p: SyncProgress) => void = () => {};
+const demoNotice = (n: Omit<Notice, "id" | "at" | "read">) => {
+  demoNotices = [{ ...n, id: demoNextNotice++, at: Date.now(), read: false }, ...demoNotices].slice(0, 200);
+  noticeListener();
+};
 let demoPast = false;
 let linkListener: (event: LinkEvent) => void = () => {};
 let demoPairDone: () => void = () => {};
@@ -427,6 +493,7 @@ export function createBackend(): Backend {
       ];
       return [
         { cwd: root, exists: true, cost: 9.4, output: 142_000, active: 3.6 * hour, first: now - 81 * hour, last: now - 0.2 * hour, desktop: 1, sessions },
+        ...["docs", "api", "archive", "notes", "assets"].map((name, i) => ({ cwd: `C:/demo/${name}`, exists: true, cost: 1 + i, output: 10_000, active: 0.5 * hour, first: now - (100 + i) * hour, last: now - (10 + i * 5) * hour, desktop: 0, sessions: [] })),
         { cwd: "C:/projects/site", exists: true, cost: 3.2, output: 30_000, active: 1.2 * hour, first: now - 200 * hour, last: now - 50 * hour, desktop: 0, sessions: [] },
       ];
     },
@@ -515,16 +582,91 @@ export function createBackend(): Backend {
     async filesyncSet(path: string, on: boolean) {
       const key = (path.replace(/[\\/]+$/, "").split(/[\\/]/).pop() ?? path).toLowerCase().replace(/[^a-z0-9]/g, "");
       demoSynced = demoSynced.filter((p) => p.key !== key);
-      if (on) demoSynced = [...demoSynced, { path, key, status: { at: Date.now(), with: ["MacBook Air"], pulled: 0, pushed: 0, removed: 0, conflicts: [], note: "", held: false } }];
+      if (on) {
+        demoSynced = [
+          ...demoSynced,
+          {
+            path,
+            key,
+            status: { at: Date.now(), with: ["MacBook Air"], pulled: 0, pushed: 0, removed: 0, conflicts: [], note: "", held: false, waiting: 0, computer: "Demo PC", changed: Date.now(), syncing: false, manual: false, peers: [peerState({ id: "mac", name: "MacBook Air", lastSync: Date.now() })] },
+          },
+        ];
+      }
       return demoSynced;
     },
-    async filesyncAllow() {},
+    async filesyncAllow(key: string) {
+      demoApproved.add(key);
+    },
+    async filesyncDismiss(key: string) {
+      demoSynced = demoSynced.map((p) => (p.key === key ? { ...p, status: { ...p.status, conflicts: [] } } : p));
+    },
     async filesyncBackups(path: string) {
       return `${path}/../.claude-terminal-backups`;
     },
     async filesyncRun() {
       demoSynced = demoSynced.map((p) => ({ ...p, status: { ...p.status, at: Date.now() } }));
       return demoSynced;
+    },
+    async filesyncConfigure(manual: boolean) {
+      demoSynced = demoSynced.map((p) => ({ ...p, status: { ...p.status, manual } }));
+    },
+    async projectSyncNow(path: string): Promise<NowReport> {
+      const key = (path.replace(/[\\/]+$/, "").split(/[\\/]/).pop() ?? path).toLowerCase().replace(/[^a-z0-9]/g, "");
+      const wait = (ms: number) => new Promise<void>((done) => window.setTimeout(done, ms));
+      progressListener({ key, peer: "MacBook Air", stage: "files" });
+      await wait(1100);
+      progressListener({ key, peer: "MacBook Air", stage: "chats" });
+      await wait(900);
+      // The round brought a conflict (both versions kept), and many deletions wait for approval
+      // (unless the owner just approved them).
+      const hold = !demoApproved.delete(key);
+      demoSynced = demoSynced.map((p) =>
+        p.key === key
+          ? {
+              ...p,
+              status: {
+                ...p.status,
+                at: Date.now(),
+                syncing: false,
+                conflicts: [...new Set([...p.status.conflicts, "src/auth.ts"])],
+                held: hold,
+                waiting: hold ? 12 : 0,
+                peers: p.status.peers.map((x) => (x.online ? { ...x, same: true, behind: "" as const, lastSync: Date.now() } : x)),
+              },
+            }
+          : p,
+      );
+      const report: NowReport = {
+        key,
+        project: path,
+        started: Date.now() - 2000,
+        finished: Date.now(),
+        computers: [{ id: "mac", name: "MacBook Air", filesIn: 7, filesOut: 2, removed: 0, chatsIn: 2, chatsOut: 1, bytesIn: 412_000, bytesOut: 38_000, conflicts: ["src/auth.ts"], held: hold, problems: [], older: false }],
+        offline: ["Home PC"],
+      };
+      demoNotice({ kind: "sync-done", title: `${key} synced`, body: "MacBook Air: 7 files received, 2 sent, 3 chats updated.\nHome PC: not reachable, not synced.", project: path, action: "project", tag: "" });
+      progressListener({ key, peer: "", stage: "done" });
+      return report;
+    },
+    onFilesyncProgress(listener: (p: SyncProgress) => void) {
+      progressListener = listener;
+    },
+    async noticesList() {
+      return demoNotices;
+    },
+    async noticesPost(spec) {
+      demoNotice({ kind: spec.kind, title: spec.title, body: spec.body ?? "", project: spec.project ?? "", action: spec.action ?? "", tag: spec.tag ?? "" });
+    },
+    async noticesRead(ids: number[]) {
+      demoNotices = demoNotices.map((n) => (!ids.length || ids.includes(n.id) ? { ...n, read: true } : n));
+      noticeListener();
+    },
+    async noticesClear() {
+      demoNotices = [];
+      noticeListener();
+    },
+    onNoticesChanged(listener: () => void) {
+      noticeListener = listener;
     },
     onFilesyncChanged() {},
     async netsyncRemoteIndex() {

@@ -1,9 +1,12 @@
-import type { Backend, BrainInfo, Peer, ProjectSync, RemoteIndex, SessionInfo, SyncReport, ToolItem, ToolReport } from "./backend";
+import type { Backend, BrainInfo, NowReport, Peer, ProjectSync, RemoteIndex, SessionInfo, SyncProgress, SyncReport, ToolItem, ToolReport } from "./backend";
 import { Dialog } from "./dialog";
 import { LinkFlows } from "./link";
 import { isMac } from "./platform";
 import { pref, watchPrefs } from "./prefs";
+import { buildMark, nowSummary, type FileSyncMark } from "./syncmark";
 import { Transfers } from "./transfer";
+
+export type { FileSyncMark } from "./syncmark";
 
 /**
  * Your computers, connected: Claude Terminal on each of them finds the
@@ -25,6 +28,8 @@ export interface NetworkHost {
   redraw(): void;
   /** Start Claude in a folder and give it a first prompt (`terminal`: in the terminal view). */
   startWith(cwd: string, prompt: string, terminal?: boolean): void;
+  /** Claude is working in a terminal: files and conversations change, so sync keeps a quick pace. */
+  busy(): boolean;
 }
 
 /** A project another computer has. */
@@ -69,20 +74,30 @@ export function learnOn(): boolean {
   return pref("netLearn") === "1";
 }
 
+/** Sync only when the owner presses SYNC on a project (nothing but tiny status summaries travels meanwhile). */
+export function manualSync(): boolean {
+  return pref("netSyncMode") === "manual";
+}
+
 /** How often a finished conversation is looked for (one is reviewed at a time). */
 const LEARN_EVERY = 3 * 60_000;
 
-/** How often the files of synced projects are compared. */
-const FILES_EVERY = 8000;
-
-/** How a synced project stands, for its mark in the sessions panel. */
-export interface FileSyncMark {
-  key: string;
-  /** ok: the same everywhere reachable. waiting: no other computer reachable. alert: something to look at. */
-  state: "ok" | "waiting" | "alert";
-  tip: string;
-  held: boolean;
-}
+/**
+ * How often the computers are checked while something is going on (Claude is
+ * working, or files just moved) and while it is quiet. A quiet check costs a
+ * few hundred bytes; the slower pace saves the walk of the folders and the
+ * waking up, and keeps a long idle stretch from adding up.
+ */
+const FILES_BUSY = 8000;
+const FILES_QUIET = 30_000;
+const CHATS_BUSY = 3000;
+const CHATS_QUIET = 20_000;
+/** The project lists of the other computers are only re-read this often (and only when they changed). */
+const INDEX_EVERY = 60_000;
+/** After something moved, the quick pace goes on this long. */
+const HEAT = 120_000;
+/** A computer that stays away this long is worth an entry in the notification centre. */
+const AWAY_AFTER = 20_000;
 
 /** How often the shared memory is synced. */
 const BRAIN_EVERY = 30_000;
@@ -123,6 +138,15 @@ export class Network {
   /** Projects whose files are kept the same on the connected computers. */
   synced: ProjectSync[] = [];
   private filesBusy = false;
+  /** Quick checks go on until this time (something moved lately). */
+  private hotUntil = 0;
+  /** Projects being synced by their SYNC button right now, by match key. */
+  readonly syncingNow = new Map<string, { peer: string; stage: string }>();
+  /** The last result of each project's SYNC. */
+  readonly lastNow = new Map<string, NowReport>();
+  /** Computers that were reachable at the last look, to notice one that comes or goes. */
+  private reachable: Set<string> | null = null;
+  private awayTimers = new Map<string, number>();
   /** Why connecting could not be turned on, if it could not. */
   startError = "";
   /** The dialogs for connecting two computers. */
@@ -140,13 +164,15 @@ export class Network {
     });
     this.flows = new LinkFlows(host.backend, () => void this.refreshPeers());
     window.setInterval(() => void this.refreshPeers(), 3000);
-    // Live: every few seconds, both ways.
-    window.setInterval(() => void this.pull(), 3000);
-    window.setInterval(() => void this.loadIndexes(), 20_000);
+    // Live while something is going on, slow while it is quiet.
+    this.every(() => this.pull(), () => (manualSync() ? CHATS_QUIET : this.hot() ? CHATS_BUSY : CHATS_QUIET));
+    this.every(() => (manualSync() ? Promise.resolve() : this.loadIndexes()), () => INDEX_EVERY);
     window.setInterval(() => void this.syncTools(), TOOLS_EVERY);
     window.setInterval(() => void this.syncBrain(), BRAIN_EVERY);
-    window.setInterval(() => void this.syncFiles(), FILES_EVERY);
+    this.every(() => this.syncFiles(), () => (manualSync() ? FILES_QUIET : this.hot() ? FILES_BUSY : FILES_QUIET));
     window.setInterval(() => void this.learn(), LEARN_EVERY);
+    void this.applyMode();
+    host.backend.onFilesyncProgress((p) => this.progress(p));
     void host.backend
       .learnConfigure(learnOn())
       .then(() => host.backend.learnPastOn())
@@ -156,13 +182,17 @@ export class Network {
         if (on) void this.learn();
       })
       .catch(() => {});
-    host.backend.onFilesyncChanged(() => void this.loadSynced());
+    host.backend.onFilesyncChanged(() => {
+      this.heat();
+      void this.loadSynced();
+    });
     void this.loadSynced();
     void this.configureBrain();
     watchPrefs((key) => {
       if (key === "netTools") void this.syncTools();
       if (key === "netLearn") void this.host.backend.learnConfigure(learnOn()).then(() => this.onChange());
       if (key === "netBrain" || key === "netBrainDir") void this.configureBrain();
+      if (key === "netSyncMode") void this.applyMode();
       if (key === "netSync") void this.apply(true);
       else if (key === "netName" || key === "netInternet") void this.apply(false);
     });
@@ -171,6 +201,36 @@ export class Network {
 
   get isRunning(): boolean {
     return this.running;
+  }
+
+  /** Run `run`, then again after `wait()` ms, for as long as the app lives (one run at a time). */
+  private every(run: () => Promise<unknown>, wait: () => number): void {
+    const loop = () => {
+      void run()
+        .catch(() => {})
+        .finally(() => window.setTimeout(loop, wait()));
+    };
+    window.setTimeout(loop, wait());
+  }
+
+  /** Something is going on: Claude works here, or files moved lately. */
+  private hot(): boolean {
+    return Date.now() < this.hotUntil || this.host.busy();
+  }
+
+  private heat(): void {
+    this.hotUntil = Date.now() + HEAT;
+  }
+
+  /** Tell the backend which mode this computer is in, and catch up when it goes back to automatic. */
+  async applyMode(): Promise<void> {
+    await this.host.backend.filesyncConfigure(manualSync()).catch(() => {});
+    if (!manualSync()) {
+      void this.syncFiles();
+      void this.pull();
+    }
+    this.host.redraw();
+    this.onChange();
   }
 
   /**
@@ -273,7 +333,20 @@ export class Network {
   // ---- projects whose files are kept in sync ---------------------------------------
 
   private setSynced(list: ProjectSync[]): void {
-    const sig = (l: ProjectSync[]) => JSON.stringify(l.map((p) => [p.key, p.status.with, p.status.note, p.status.conflicts.length, p.status.held, p.status.at > 0]));
+    const sig = (l: ProjectSync[]) =>
+      JSON.stringify(
+        l.map((p) => [
+          p.key,
+          p.status.with,
+          p.status.note,
+          p.status.conflicts.length,
+          p.status.held,
+          p.status.at > 0,
+          p.status.syncing,
+          p.status.computer,
+          p.status.peers.map((x) => [x.id, x.name, x.online, x.has, x.same, x.behind, x.older, x.manual]),
+        ]),
+      );
     const changed = sig(list) !== sig(this.synced);
     this.synced = list;
     if (changed) this.host.redraw();
@@ -293,7 +366,9 @@ export class Network {
     if (!this.running || this.filesBusy || !this.synced.length) return;
     this.filesBusy = true;
     try {
+      const before = this.moved();
       this.setSynced(await this.host.backend.filesyncRun(this.host.folders()));
+      if (this.moved() !== before) this.heat();
     } catch {
       /* next round */
     } finally {
@@ -301,31 +376,104 @@ export class Network {
     }
   }
 
+  /** Files moved since the app started, over every synced project (to see that a round did something). */
+  private moved(): number {
+    return this.synced.reduce((n, p) => n + p.status.pulled + p.status.pushed + p.status.removed, 0);
+  }
+
   /** The sync mark of a project folder, or null when it is not kept in sync. */
   fileSync(path: string): FileSyncMark | null {
-    const p = this.synced.find((s) => s.key === matchKey(path));
+    const key = matchKey(path);
+    const p = this.synced.find((s) => s.key === key);
     if (!p) return null;
-    const s = p.status;
-    const moved = [s.pulled && `${s.pulled} file(s) brought here`, s.pushed && `${s.pushed} sent`, s.removed && `${s.removed} removed`].filter(Boolean).join(", ");
-    const lines = ["Files kept in sync with your connected computers (packages, build output and .git are not)."];
-    if (!this.running) lines.push('Paused: "Connect my computers" is off.');
-    else if (s.with.length) lines.push(`In step with ${s.with.join(", ")}${s.at ? `, checked ${new Date(s.at).toLocaleTimeString()}` : ""}.`);
-    else if (!s.note) lines.push("No other computer is reachable right now. It catches up when one is.");
-    if (moved) lines.push(`Since the app started: ${moved}.`);
-    if (s.conflicts.length) lines.push(`Changed on both computers, newer kept: ${s.conflicts.slice(0, 5).join(", ")}${s.conflicts.length > 5 ? "…" : ""}. The other versions are in the backups.`);
-    if (s.note) lines.push(s.note);
-    const state = s.note || s.held ? "alert" : this.running && s.with.length ? "ok" : "waiting";
-    return { key: p.key, state, tip: lines.join("\n"), held: s.held };
+    return buildMark(p, this.running, this.syncingNow.has(key));
+  }
+
+  /** What a project's SYNC is doing right now ("Work PC: files"), or null. */
+  syncProgress(path: string): string | null {
+    const now = this.syncingNow.get(matchKey(path));
+    if (!now) return null;
+    return now.peer ? `${now.peer}: ${now.stage === "chats" ? "chats" : "files"}` : "starting";
+  }
+
+  private progress(p: SyncProgress): void {
+    if (p.stage === "done") this.syncingNow.delete(p.key);
+    else if (this.syncingNow.has(p.key)) this.syncingNow.set(p.key, { peer: p.peer, stage: p.stage });
+    this.host.redraw();
+    this.onChange();
+  }
+
+  /**
+   * The SYNC button: one complete round for this project now, with every
+   * reachable computer: its files both ways, then its conversations. A
+   * project that is not kept in sync yet is explained first.
+   */
+  syncNow(path: string): void {
+    const key = matchKey(path);
+    if (this.syncingNow.has(key)) return;
+    if (!this.synced.some((s) => s.key === key)) {
+      this.setFileSync(path, true, () => this.syncNow(path));
+      return;
+    }
+    if (!this.running || !this.peers.some((x) => x.paired)) {
+      const dialog = new Dialog(`SYNC ${nameOf(path).toUpperCase()}`);
+      dialog.text(
+        this.running
+          ? "No other computer is reachable right now, so there is nothing to sync with. Connected computers that are away catch up when they are back."
+          : 'Connecting your computers is off. Turn on "Connect my computers" in Settings > Network first.',
+      );
+      dialog.button("CLOSE", "primary", () => dialog.close());
+      return;
+    }
+    this.syncingNow.set(key, { peer: "", stage: "files" });
+    this.heat();
+    this.host.redraw();
+    this.onChange();
+    void this.host.backend
+      .projectSyncNow(path, this.host.folders())
+      .then((report) => {
+        this.lastNow.set(key, report);
+        this.showResult(path, report);
+        void this.loadIndexes(true);
+      })
+      .catch((err) => this.showResult(path, null, String(err)))
+      .finally(() => {
+        this.syncingNow.delete(key);
+        void this.loadSynced();
+        this.host.synced();
+        this.host.redraw();
+        this.onChange();
+      });
+  }
+
+  /** The result of a SYNC: what came over, what went, and what could not be done. */
+  private showResult(path: string, report: NowReport | null, error = ""): void {
+    const dialog = new Dialog(`SYNC ${nameOf(path).toUpperCase()}`);
+    if (!report) {
+      dialog.text(`The sync could not be done. ${error}`);
+    } else {
+      const trouble = report.computers.some((c) => c.problems.length || c.older || c.held) || report.offline.length > 0;
+      dialog.text(trouble ? "Synced, with something to look at:" : report.computers.length ? "Done. Everything that could be synced was." : "Nothing to sync.");
+      for (const line of nowSummary(report)) dialog.text(line);
+      if (report.computers.some((c) => c.held)) {
+        dialog.button("APPLY THE DELETIONS", "", () => {
+          dialog.close();
+          this.applyDeletions(report.key);
+        });
+      }
+    }
+    dialog.button("CLOSE", "primary", () => dialog.close());
   }
 
   /** Turn a project's file sync on (after explaining what it does) or off. */
-  setFileSync(path: string, on: boolean): void {
+  setFileSync(path: string, on: boolean, after?: () => void): void {
     const apply = () =>
       void this.host.backend
         .filesyncSet(path, on)
         .then((list) => {
           this.setSynced(list);
-          void this.syncFiles();
+          if (after) after();
+          else void this.syncFiles();
         })
         .catch(() => {});
     if (!on) return apply();
@@ -346,7 +494,18 @@ export class Network {
 
   /** Let the deletions that were held back go ahead. */
   applyDeletions(key: string): void {
-    void this.host.backend.filesyncAllow(key).then(() => this.syncFiles());
+    // A real sync of that project carries the approval out, also in manual mode
+    // (background rounds only look) and on the computer that is not in charge.
+    const project = this.synced.find((p) => p.key === key);
+    void this.host.backend.filesyncAllow(key).then(() => (project ? this.syncNow(project.path) : this.syncFiles()));
+  }
+
+  /** The owner read about files changed on both computers (both versions were kept). */
+  dismissConflicts(key: string): void {
+    void this.host.backend
+      .filesyncDismiss(key)
+      .then(() => this.loadSynced())
+      .catch(() => {});
   }
 
   openBackups(path: string): void {
@@ -381,6 +540,7 @@ export class Network {
       const key = (list: Peer[]) => list.map((p) => `${p.id}${p.paired}${p.known}`).join();
       const changed = key(peers) !== key(this.peers);
       this.peers = peers;
+      this.noticeComings(peers);
       if (changed) {
         // Drop what was known about computers that left or were disconnected.
         for (const id of [...this.indexes.keys()]) if (!peers.some((p) => p.id === id && p.paired)) this.indexes.delete(id);
@@ -395,12 +555,43 @@ export class Network {
     }
   }
 
-  private async loadIndexes(): Promise<void> {
+  /** An entry in the notification centre when a connected computer comes or goes (a short absence is not worth one). */
+  private noticeComings(peers: Peer[]): void {
+    const now = new Set(peers.filter((p) => p.known && p.paired).map((p) => p.id));
+    const before = this.reachable;
+    this.reachable = now;
+    if (!before) return;
+    const post = (kind: string, title: string, body: string) => void this.host.backend.noticesPost({ kind, title, body, action: "settings" }).catch(() => {});
+    for (const p of peers.filter((x) => x.known)) {
+      const was = before.has(p.id);
+      const is = now.has(p.id);
+      if (was && !is && !this.awayTimers.has(p.id)) {
+        this.awayTimers.set(
+          p.id,
+          window.setTimeout(() => {
+            this.awayTimers.delete(p.id);
+            if (!this.reachable?.has(p.id)) post("offline", `${p.name} went offline`, "Its projects catch up when it is back.");
+          }, AWAY_AFTER),
+        );
+      } else if (!was && is) {
+        const timer = this.awayTimers.get(p.id);
+        if (timer !== undefined) {
+          // Back before it was missed: nothing to say.
+          window.clearTimeout(timer);
+          this.awayTimers.delete(p.id);
+        } else {
+          post("online", `${p.name} is connected`, p.route === "lan" ? "On this network." : "Over the internet.");
+        }
+      }
+    }
+  }
+
+  private async loadIndexes(force = false): Promise<void> {
     if (!this.running) return;
     let changed = false;
     for (const peer of this.peers.filter((p) => p.paired)) {
       try {
-        this.indexes.set(peer.id, await this.host.backend.netsyncRemoteIndex(peer.id));
+        this.indexes.set(peer.id, await this.host.backend.netsyncRemoteIndex(peer.id, force));
         changed = true;
       } catch {
         /* next time */

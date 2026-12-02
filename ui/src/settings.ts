@@ -278,6 +278,9 @@ export class Settings {
     const internet = el<HTMLInputElement>("set-net-internet");
     on.checked = pref("netSync") === "1";
     on.addEventListener("change", () => setPref("netSync", on.checked ? "1" : "0"));
+    const manual = el<HTMLInputElement>("set-net-manual");
+    manual.checked = pref("netSyncMode") === "manual";
+    manual.addEventListener("change", () => setPref("netSyncMode", manual.checked ? "manual" : "auto"));
     internet.checked = internetOn();
     internet.addEventListener("change", () => setPref("netInternet", internet.checked ? "1" : "0"));
     void this.backend.hostname().then((h) => {
@@ -406,17 +409,17 @@ export class Settings {
       ...net.synced.map((project) => {
         const mark = net.fileSync(project.path);
         const row = document.createElement("div");
-        row.className = `set-row net-row ${mark?.state === "ok" ? "on" : mark?.state === "alert" ? "old" : "away"}`;
+        row.className = `set-row net-row ${mark?.state === "ok" ? "on" : mark?.state === "alert" || mark?.state === "me" || mark?.state === "them" ? "old" : "away"}`;
         const text = document.createElement("div");
         text.className = "set-text";
         const b = document.createElement("b");
         b.textContent = project.path.replace(/[\\/]+$/, "").split(/[\\/]/).pop() ?? project.path;
         const sub = document.createElement("p");
-        sub.textContent = (mark?.tip ?? "").split("\n").slice(1).join(" ") || project.path;
+        sub.textContent = (mark?.tip ?? "").split("\n").join(" ") || project.path;
         text.append(b, sub);
         const state = document.createElement("span");
         state.className = "net-state";
-        state.textContent = mark?.state === "ok" ? "IN SYNC" : mark?.state === "alert" ? "LOOK" : "WAITING";
+        state.textContent = mark?.label ?? "WAITING";
         row.append(text, state);
         const button = (label: string, title: string, click: () => void) => {
           const btn = document.createElement("button");
@@ -427,6 +430,10 @@ export class Settings {
           btn.addEventListener("click", click);
           row.append(btn);
         };
+        const running = net.syncProgress(project.path) !== null;
+        button(running ? "SYNCING…" : "SYNC", "Sync this project now with every reachable computer: its files and its conversations", () => net.syncNow(project.path));
+        if (running) (row.lastChild as HTMLButtonElement).disabled = true;
+        if (project.status.conflicts.length) button("DISMISS", "I have read about the files changed on both computers: stop showing them (both versions stay in the backups)", () => net.dismissConflicts(project.key));
         if (project.status.held) button("APPLY", "Delete on the other computer what was deleted on one", () => net.applyDeletions(project.key));
         button("BACKUPS", "Open the folder with the files sync replaced or deleted", () => net.openBackups(project.path));
         button("STOP", "Stop keeping this project's files in sync (nothing is deleted)", () => net.setFileSync(project.path, false));

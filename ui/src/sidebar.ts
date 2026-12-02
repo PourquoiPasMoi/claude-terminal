@@ -4,6 +4,7 @@ import { mascot } from "./mascot";
 import { showMenu } from "./menu";
 import type { Pane } from "./pane";
 import { confirmBox } from "./confirm";
+import { showSyncCard } from "./synccard";
 
 export interface SidebarHost {
   backend: Backend;
@@ -14,7 +15,13 @@ export interface SidebarHost {
   /** How a project's file sync stands, or null when its files are not kept in sync. */
   fileSync(path: string): FileSyncMark | null;
   setFileSync(path: string, on: boolean): void;
+  /** The SYNC button: files and conversations of this project, now. */
+  syncNow(path: string): void;
+  /** What a running SYNC of this project is doing ("Work PC: files"), or null. */
+  syncProgress(path: string): string | null;
   applyDeletions(key: string): void;
+  /** The owner read about files changed on both computers: clear them. */
+  dismissConflicts(key: string): void;
   openBackups(path: string): void;
   /** Read a conversation that is on another computer. */
   previewRemote(project: RemoteProject, session: SessionInfo): void;
@@ -456,18 +463,40 @@ export class Sidebar {
     const count = document.createElement("small");
     count.textContent = sessions ? String(sessions.length) : "";
     toggle.append(name);
-    // Two arrows mark a project whose files are kept the same on the other computers.
-    const sync = this.host.fileSync(path);
-    if (sync) {
-      const mark = document.createElement("span");
-      mark.className = `proj-sync ${sync.state}`;
-      mark.setAttribute("role", "img");
-      mark.setAttribute("aria-label", sync.state === "alert" ? "Files in sync, needs a look" : sync.state === "ok" ? "Files in sync" : "Files in sync, waiting for another computer");
-      mark.innerHTML = SYNC_ICON;
-      toggle.append(mark);
-      toggle.title += `\n\n${sync.tip}`;
-    }
     toggle.append(count);
+    // Two arrows mark a project whose files are kept the same on the other
+    // computers, with how many, and a card with the names when clicked.
+    const sync = this.host.fileSync(path);
+    let syncMark: HTMLElement | null = null;
+    let syncButton: HTMLElement | null = null;
+    if (sync) {
+      const progress = this.host.syncProgress(path);
+      const mark = button(`proj-sync ${sync.state}`, `${sync.label}\n${sync.tip.split("\n").slice(1).join("\n")}\nClick for the details.`);
+      mark.setAttribute("aria-haspopup", "dialog");
+      mark.innerHTML = SYNC_ICON;
+      const n = document.createElement("span");
+      n.className = "proj-sync-n";
+      n.textContent = String(sync.on.length);
+      mark.append(n);
+      mark.addEventListener("click", (event) => {
+        event.stopPropagation();
+        showSyncCard(mark, nameOf(path), sync, this.host.syncProgress(path), {
+          sync: () => this.host.syncNow(path),
+          backups: () => this.host.openBackups(path),
+          apply: () => this.host.applyDeletions(sync.key),
+          dismiss: () => this.host.dismissConflicts(sync.key),
+        });
+      });
+      syncMark = mark;
+      const go = button("proj-btn proj-syncnow", progress ? `Syncing: ${progress}` : "Sync this project now with your other computers: its files and its conversations");
+      go.textContent = progress ? "…" : "SYNC";
+      go.disabled = progress !== null;
+      go.addEventListener("click", (event) => {
+        event.stopPropagation();
+        this.host.syncNow(path);
+      });
+      syncButton = go;
+    }
     toggle.addEventListener("click", () => {
       if (!this.open.has(key)) this.toggle(key);
       this.host.dashboard(path);
@@ -482,7 +511,10 @@ export class Sidebar {
     const remove = button("proj-btn proj-del", "Remove from this list (nothing is deleted)");
     remove.textContent = "×";
     remove.addEventListener("click", () => void this.removeProject(key));
-    row.append(toggle, add, remove);
+    row.append(toggle);
+    if (syncMark) row.append(syncMark);
+    if (syncButton) row.append(syncButton);
+    row.append(add, remove);
     row.addEventListener("contextmenu", (event) =>
       showMenu(event, [
         { label: "New session", action: () => this.host.newSession(path) },
@@ -495,6 +527,7 @@ export class Sidebar {
           .map((r) => ({ label: `Get newer files from ${r.peer.name}…`, action: () => this.host.getRemote(r, path) })),
         ...(sync
           ? [
+              { label: "Sync now", action: () => this.host.syncNow(path) },
               { label: "Stop keeping files in sync", action: () => this.host.setFileSync(path, false) },
               ...(sync.held ? [{ label: "Apply the waiting deletions", action: () => this.host.applyDeletions(sync.key) }] : []),
               { label: "Open sync backups", action: () => this.host.openBackups(path) },

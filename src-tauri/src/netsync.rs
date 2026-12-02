@@ -39,6 +39,10 @@ const PEER_TIMEOUT: Duration = Duration::from_secs(15);
 /// Announcements carry this; older versions (which cannot connect securely) do not.
 const BEACON_VERSION: u64 = 2;
 
+/// Requests that move data in the background: a computer set to sync only on
+/// request answers them only when its owner pressed SYNC on the asking one.
+const MOVES_DATA: &[&str] = &["/sizes", "/pull", "/append", "/index", "/sync/list", "/sync/hash", "/sync/gone", "/sync/delete", "/sync/fetch"];
+
 /// One of the owner's other computers, or one heard on this network.
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -143,7 +147,7 @@ pub fn netsync_hostname() -> String {
 
 // ---- what this computer has ------------------------------------------------------
 
-fn projects_root() -> Option<PathBuf> {
+pub(crate) fn projects_root() -> Option<PathBuf> {
     claude_dir().map(|d| d.join("projects"))
 }
 
@@ -181,7 +185,7 @@ pub(crate) fn folder_name(cwd: &str) -> String {
         .collect()
 }
 
-fn walk(dir: &Path, base: &Path, out: &mut Vec<(String, u64, u64)>) {
+pub(crate) fn walk(dir: &Path, base: &Path, out: &mut Vec<(String, u64, u64)>) {
     let Ok(entries) = fs::read_dir(dir) else { return };
     for entry in entries.flatten() {
         let path = entry.path();
@@ -205,9 +209,12 @@ fn walk(dir: &Path, base: &Path, out: &mut Vec<(String, u64, u64)>) {
 
 /// Every project with its conversation files (and, for the main files, titles).
 fn local_index(app: &AppHandle, name: &str) -> Value {
+    index_of(&app.state::<SessionCache>(), name)
+}
+
+fn index_of(cache: &SessionCache, name: &str) -> Value {
     let mut projects = Vec::new();
     if let Some(root) = projects_root() {
-        let cache = app.state::<SessionCache>();
         for entry in fs::read_dir(&root).into_iter().flatten().flatten() {
             let dir = entry.path();
             if !dir.is_dir() {
@@ -222,7 +229,7 @@ fn local_index(app: &AppHandle, name: &str) -> Value {
             let sessions: Vec<Value> = files
                 .iter()
                 .filter(|(rel, ..)| !rel.contains('/'))
-                .filter_map(|(rel, ..)| scan_session_info(&cache, &dir.join(rel)))
+                .filter_map(|(rel, ..)| scan_session_info(cache, &dir.join(rel)))
                 .map(|s| serde_json::to_value(s).unwrap_or(Value::Null))
                 .collect();
             projects.push(json!({
@@ -235,6 +242,44 @@ fn local_index(app: &AppHandle, name: &str) -> Value {
         }
     }
     json!({ "name": name, "os": os_name(), "projects": projects })
+}
+
+/// A fingerprint of every conversation file on this computer (name, size,
+/// time in seconds): the same until a conversation changes, so a computer
+/// that has the project list already need not ask for it again.
+fn index_digest() -> String {
+    let mut files = Vec::new();
+    if let Some(root) = projects_root() {
+        for entry in fs::read_dir(&root).into_iter().flatten().flatten() {
+            let dir = entry.path();
+            if !dir.is_dir() {
+                continue;
+            }
+            let mut found = Vec::new();
+            walk(&dir, &dir, &mut found);
+            let name = entry.file_name().to_string_lossy().into_owned();
+            files.extend(found.into_iter().map(|(rel, size, modified)| (format!("{name}/{rel}"), size, modified / 1000)));
+        }
+    }
+    files.sort();
+    let mut h = blake3::Hasher::new();
+    for (name, size, modified) in files {
+        h.update(name.as_bytes());
+        h.update(&[0]);
+        h.update(&size.to_be_bytes());
+        h.update(&modified.to_be_bytes());
+    }
+    h.finalize().to_hex()[..16].to_string()
+}
+
+/// The folders listed in the app, as the conversations folder of each by match key.
+pub(crate) fn conv_dirs(folders: &[String]) -> HashMap<String, String> {
+    let mut shared = HashMap::new();
+    for path in folders {
+        let encoded: String = path.trim_end_matches(['\\', '/']).chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect();
+        shared.insert(folder_name(path), encoded);
+    }
+    local_dirs(&shared)
 }
 
 pub(crate) fn safe(part: &str) -> bool {
@@ -309,6 +354,15 @@ fn handle(app: &AppHandle, path: &str, body: &[u8]) -> Reply {
     let arg = |key: &str| q.get(key).cloned().unwrap_or_default();
     let from: u64 = q.get("from").and_then(|f| f.parse().ok()).unwrap_or(0);
     let route = path.split('?').next().unwrap_or("");
+    // Set to sync only when its owner presses SYNC: what moves data is
+    // answered only to a computer whose owner pressed it (`go=1`). An older
+    // version never says so, which is the point.
+    if crate::filesync::manual() && MOVES_DATA.contains(&route) && q.get("go").map(String::as_str) != Some("1") {
+        return Reply::new(403, b"this computer only syncs when its owner presses SYNC");
+    }
+    if route == "/sync/summaries" {
+        return crate::filesync::summaries(&name, &shared);
+    }
     if route.starts_with("/sync/") {
         let changed = || {
             let _ = app.emit("filesync-changed", Value::Null);
@@ -317,7 +371,18 @@ fn handle(app: &AppHandle, path: &str, body: &[u8]) -> Reply {
     }
     match route {
         "/hello" => as_json(&json!({ "name": name, "os": os_name(), "version": app.package_info().version.to_string() })),
-        "/sizes" => as_json(&sizes(&local_dirs(&shared))),
+        "/sizes" => {
+            // Every project's files, or only the projects asked for (an older computer asks for all).
+            let mut dirs = local_dirs(&shared);
+            if let Some(only) = q.get("only").filter(|o| !o.is_empty()) {
+                let wanted: Vec<&str> = only.split(',').collect();
+                dirs.retain(|key, _| wanted.contains(&key.as_str()));
+            }
+            as_json(&sizes(&dirs))
+        }
+        // What a quiet round asks first: a fingerprint per project instead of every file.
+        "/chats/digest" => Reply::ok(crate::chatsync::digest_answer(&local_dirs(&shared), crate::filesync::manual(), &arg("etag"))),
+        "/index/digest" => Reply::ok(index_digest().into_bytes()),
         "/append" => {
             // Another computer sends the new end of a conversation file.
             let (folder, rel) = (arg("folder"), arg("path"));
@@ -429,7 +494,7 @@ fn handle(app: &AppHandle, path: &str, body: &[u8]) -> Reply {
 
 /// Conversations folder of each project this computer has, by match key:
 /// folders with conversations, plus the projects listed in the app.
-fn local_dirs(shared: &HashMap<String, String>) -> HashMap<String, String> {
+pub(crate) fn local_dirs(shared: &HashMap<String, String>) -> HashMap<String, String> {
     static CWDS: Mutex<Option<HashMap<PathBuf, Option<String>>>> = Mutex::new(None);
     let mut out = HashMap::new();
     if let Some(root) = projects_root() {
@@ -457,7 +522,7 @@ fn local_dirs(shared: &HashMap<String, String>) -> HashMap<String, String> {
 }
 
 /// Every conversation file's size, by project match key.
-fn sizes(dirs: &HashMap<String, String>) -> HashMap<String, HashMap<String, u64>> {
+pub(crate) fn sizes(dirs: &HashMap<String, String>) -> HashMap<String, HashMap<String, u64>> {
     let mut out = HashMap::new();
     let Some(root) = projects_root() else { return out };
     for (key, dir) in dirs {
@@ -725,6 +790,13 @@ pub(crate) fn paired(app: &AppHandle) -> (String, Vec<Peer>, Option<Arc<Link>>) 
     (name, peers, inner.link.clone())
 }
 
+/// Every computer connected to this one, reachable or not.
+pub(crate) fn known(app: &AppHandle) -> Vec<Peer> {
+    let state = app.state::<NetSync>();
+    let Ok(inner) = state.0.lock() else { return Vec::new() };
+    peers_now(&inner).into_iter().filter(|p| p.known).collect()
+}
+
 /// A connected computer that is reachable now, and the link to ask it.
 pub(crate) fn peer_and_link(state: &State<'_, NetSync>, id: &str) -> Result<(Peer, Arc<Link>), String> {
     let inner = state.0.lock().map_err(|_| "busy")?;
@@ -916,8 +988,27 @@ pub async fn link_invite_join(state: State<'_, NetSync>, code: String) -> Result
 
 /// What another computer has: its projects and conversations.
 #[tauri::command]
-pub async fn netsync_remote_index(state: State<'_, NetSync>, id: String) -> Result<Value, String> {
-    link(&state)?.request(&id, "/index", &[]).await?.json::<Value>().await
+pub async fn netsync_remote_index(state: State<'_, NetSync>, id: String, force: Option<bool>) -> Result<Value, String> {
+    static LAST: Mutex<Option<HashMap<String, (String, Value)>>> = Mutex::new(None);
+    let link = link(&state)?;
+    // A short fingerprint first: the list itself only when it changed. An
+    // older computer has no fingerprint, so its list is asked for as before.
+    let digest = match link.request(&id, "/index/digest", &[]).await {
+        Ok(answer) => answer.text().await.ok().filter(|d| !d.is_empty()),
+        Err(e) if e.contains("404") => None,
+        Err(e) => return Err(e),
+    };
+    if let (Some(d), false) = (&digest, force.unwrap_or(false)) {
+        let known = LAST.lock().unwrap_or_else(|e| e.into_inner()).as_ref().and_then(|m| m.get(&id).cloned());
+        if let Some((_, index)) = known.filter(|(seen, _)| seen == d) {
+            return Ok(index);
+        }
+    }
+    let index: Value = link.request(&id, "/index?go=1", &[]).await?.json().await?;
+    if let Some(d) = digest {
+        LAST.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(HashMap::new).insert(id, (d, index.clone()));
+    }
+    Ok(index)
 }
 
 #[derive(Serialize, Default)]
@@ -962,8 +1053,10 @@ pub async fn netsync_tree(state: State<'_, NetSync>, id: String, project: String
     Ok(TreeInfo { files: files.len(), bytes: files.iter().filter_map(|f| f["size"].as_u64()).sum() })
 }
 
-/// A live sync round with every connected computer, both ways: conversation
-/// files that grew over there are pulled, files that grew here are pushed.
+/// A background sync round of the conversations with every connected
+/// computer, both ways: conversation files that grew over there are pulled,
+/// files that grew here are pushed. Set to sync on request, it moves nothing
+/// (the SYNC button of a project does).
 #[tauri::command]
 pub async fn netsync_sync(state: State<'_, NetSync>, folders: Option<Vec<String>>) -> Result<SyncReport, String> {
     let (peers, link, dirs) = {
@@ -979,73 +1072,23 @@ pub async fn netsync_sync(state: State<'_, NetSync>, folders: Option<Vec<String>
         inner.shared = shared.clone();
         (peers_now(&inner).into_iter().filter(|p| p.paired).collect::<Vec<_>>(), link, local_dirs(&shared))
     };
-    let Some(root) = projects_root() else { return Err("No Claude folder".into()) };
-    let mine = sizes(&dirs);
     let mut report = SyncReport::default();
+    if crate::filesync::manual() {
+        report.computers = peers.len();
+        return Ok(report);
+    }
     for peer in peers {
         report.computers += 1;
-        let theirs: HashMap<String, HashMap<String, u64>> = match get(&link, &peer, "/sizes").await {
-            Ok(res) => res.json().await.unwrap_or_default(),
-            Err(e) => {
-                report.errors.push(e);
-                continue;
-            }
-        };
-        for (key, remote_files) in &theirs {
-            let Some(dir) = dirs.get(key) else { continue };
-            let local_files = mine.get(key).cloned().unwrap_or_default();
-            // Pull: grown over there.
-            for (rel, size) in remote_files {
-                if !rel.split('/').all(safe) || !rel.ends_with(".jsonl") {
-                    continue;
-                }
-                let have = local_files.get(rel).copied().unwrap_or(0);
-                if *size <= have {
-                    continue;
-                }
-                let target = root.join(dir).join(rel);
-                // The remote's own folder name for this project is not known here: ask by key.
-                let path = format!("/pull?folder={}&path={}&from={have}", enc(key), enc(rel));
-                match get(&link, &peer, &path).await {
-                    Ok(res) => {
-                        if let Ok(bytes) = res.bytes().await {
-                            if !bytes.is_empty() && fs::metadata(&target).map(|m| m.len()).unwrap_or(0) == have {
-                                if let Some(parent) = target.parent() {
-                                    let _ = fs::create_dir_all(parent);
-                                }
-                                if OpenOptions::new().create(true).append(true).open(&target).and_then(|mut f| f.write_all(&bytes)).is_ok() {
-                                    report.files += 1;
-                                    report.bytes += bytes.len() as u64;
-                                }
-                            }
-                        }
-                    }
-                    Err(e) => report.errors.push(e),
-                }
-            }
-            // Push: grown here.
-            for (rel, size) in &local_files {
-                let have = remote_files.get(rel).copied().unwrap_or(0);
-                if *size <= have {
-                    continue;
-                }
-                let Some(bytes) = tail_part(&root.join(dir).join(rel), have, *size) else { continue };
-                let path = format!("/append?folder={}&path={}&from={have}", enc(key), enc(rel));
-                match link.request(&peer.id, &path, &bytes).await {
-                    Ok(_) => {
-                        report.files += 1;
-                        report.bytes += bytes.len() as u64;
-                    }
-                    Err(e) => report.errors.push(e),
-                }
-            }
-        }
+        let round = crate::chatsync::chats_with(&link, &peer.id, &dirs, None, false).await;
+        report.files += round.files_in + round.files_out;
+        report.bytes += round.bytes_in + round.bytes_out;
+        report.errors.extend(round.errors);
     }
     Ok(report)
 }
 
 /// The whole lines of a file between two sizes, or None when there is none yet.
-fn tail_part(file: &Path, from: u64, to: u64) -> Option<Vec<u8>> {
+pub(crate) fn tail_part(file: &Path, from: u64, to: u64) -> Option<Vec<u8>> {
     let mut f = File::open(file).ok()?;
     f.seek(SeekFrom::Start(from)).ok()?;
     let mut bytes = Vec::new();
@@ -1165,5 +1208,36 @@ mod tests {
         assert_eq!(q.get("git").map(String::as_str), Some("1"));
         assert_eq!(query("/tree?project=x").len(), 1);
         assert_eq!(decode(&enc("a b/ç&=?")), "a b/ç&=?");
+    }
+
+    /// Measures what the background rounds put on the wire, on this computer's
+    /// real data. Run by hand: `CT_TEST_PROJECT=<folder> cargo test --lib -- --ignored --nocapture measure_round_costs`
+    #[test]
+    #[ignore]
+    fn measure_round_costs() {
+        let packed = |b: &[u8]| zstd::encode_all(b, 3).map(|c| c.len()).unwrap_or(0);
+        // Every project folder with conversations stands for "listed in the app".
+        let shared: HashMap<String, String> = HashMap::new();
+        let dirs = local_dirs(&shared);
+        let sizes_json = serde_json::to_vec(&sizes(&dirs)).unwrap();
+        let files: usize = sizes(&dirs).values().map(|m| m.len()).sum();
+        println!("/sizes (every 3 s, both directions): {} projects, {} conversation files, {} bytes, {} zstd", dirs.len(), files, sizes_json.len(), packed(&sizes_json));
+        let index = index_of(&SessionCache::default(), "x");
+        let index_json = serde_json::to_vec(&index).unwrap();
+        println!("/index (every 20 s, both directions): {} bytes, {} zstd", index_json.len(), packed(&index_json));
+        // What the same quiet round asks now.
+        let first = crate::chatsync::digest_answer(&dirs, false, "");
+        let tag = serde_json::from_slice::<Value>(&first).unwrap()["etag"].as_str().unwrap().to_string();
+        let again = crate::chatsync::digest_answer(&dirs, false, &tag);
+        println!("NOW /chats/digest: {} bytes first, {} bytes when unchanged (path {} bytes)", first.len(), again.len(), format!("/chats/digest?etag={tag}").len());
+        println!("NOW /index/digest: {} bytes", index_digest().len());
+        let tools = serde_json::to_vec(&crate::toolsync::tools_index("x")).unwrap();
+        println!("/tools (every 60 s when tool sync is on): {} bytes, {} zstd", tools.len(), packed(&tools));
+        if let Ok(project) = std::env::var("CT_TEST_PROJECT") {
+            let list = crate::filesync::measure_list(Path::new(&project));
+            println!("/sync/list for the project: {} files, {} bytes, {} zstd", list.0, list.1, packed(&list.2));
+            println!("/sync/digest for the project: {} bytes", list.3);
+            println!("NOW /sync/summaries for the project: {} bytes", crate::filesync::measure_summary(Path::new(&project), &dirs));
+        }
     }
 }

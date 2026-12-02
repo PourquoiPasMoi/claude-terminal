@@ -3,12 +3,14 @@ mod brain;
 mod bundle;
 mod chat;
 mod claude_settings;
+mod chatsync;
 mod commands;
 mod files;
 mod filesync;
 mod git;
 mod hooks;
 mod netsync;
+mod notices;
 mod projectmap;
 mod toolsync;
 mod learn;
@@ -69,7 +71,8 @@ pub fn run() {
         .manage(updater::Pending::default())
         .setup(|app| {
             if let Ok(dir) = app.path().app_data_dir() {
-                filesync::init(dir);
+                filesync::init(dir.clone());
+                notices::init(dir, Some(app.handle().clone()));
             }
             let server = hooks::start(app.handle().clone())?;
             app.manage(server);
@@ -171,8 +174,15 @@ pub fn run() {
             filesync::filesync_list,
             filesync::filesync_set,
             filesync::filesync_allow,
+            filesync::filesync_dismiss,
             filesync::filesync_backups,
             filesync::filesync_run,
+            filesync::filesync_configure,
+            filesync::project_sync_now,
+            notices::notices_list,
+            notices::notices_post,
+            notices::notices_read,
+            notices::notices_clear,
             setup::project_setup_plan,
             setup::project_setup,
             netsync::netsync_sync,
