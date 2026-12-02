@@ -45,10 +45,41 @@ export interface FileSyncMark {
   /** Everything as plain text, for a tooltip. */
   tip: string;
   held: boolean;
+  /** What the icon shows: the state, or for an alert the kind of attention it asks for. */
+  icon: SyncIconName;
   /** Why it asks for a look, in plain words, with what can be done about it. */
   why: SyncWhy[];
   /** Names of the computers that need to run the sync (this one included). */
   needs: string[];
+}
+
+/** The seven pictures of the badge (the generic "waiting" state wears the loop, dimmed). */
+export type SyncIconName = "ok" | "syncing" | "me" | "them" | "offline" | "conflict" | "held" | "problem" | "waiting";
+
+const SVG = '<svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="square" stroke-linejoin="miter">';
+const ICONS: Record<SyncIconName, string> = {
+  // Two arrows chasing each other: the same everywhere.
+  ok: '<path d="M2.5 6.5a5.5 5.5 0 0 1 10-2M13.5 9.5a5.5 5.5 0 0 1-10 2"/><path d="M12.8 1.6v3.2H9.6M3.2 14.4v-3.2h3.2"/>',
+  waiting: '<path d="M2.5 6.5a5.5 5.5 0 0 1 10-2M13.5 9.5a5.5 5.5 0 0 1-10 2"/><path d="M12.8 1.6v3.2H9.6M3.2 14.4v-3.2h3.2"/>',
+  // One circling arrow: in progress.
+  syncing: '<path d="M13.5 8a5.5 5.5 0 1 1-1.9-4.2"/><path d="M13.5 1.8v3.4h-3.4"/>',
+  // An arrow down into a tray: something arrives here, this computer must sync.
+  me: '<path d="M8 2v8M4.6 6.8 8 10.2l3.4-3.4M3 13.5h10"/>',
+  // An arrow up off a tray: this computer has something to give.
+  them: '<path d="M8 10V2M4.6 5.2 8 1.8l3.4 3.4M3 13.5h10"/>',
+  // A ring with a bar across it: no connection.
+  offline: '<path d="M2.5 8a5.5 5.5 0 1 0 11 0 5.5 5.5 0 1 0-11 0M4 12 12 4"/>',
+  // A triangle with a mark: both versions kept.
+  conflict: '<path d="M8 2 14.5 13.5h-13z"/><path d="M8 6.4v3.3M8 11.6v.3"/>',
+  // A bin: deletions wait.
+  held: '<path d="M2.5 4.2h11M6.2 4.2V2.5h3.6v1.7M4 4.2l.7 9.3h6.6l.7-9.3M7 7v4M9 7v4"/>',
+  // A ring with a mark: something went wrong.
+  problem: '<path d="M2.5 8a5.5 5.5 0 1 0 11 0 5.5 5.5 0 1 0-11 0M8 4.8v3.8M8 10.9v.3"/>',
+};
+
+/** The badge picture for a state, as SVG markup (fixed strings only). */
+export function syncIcon(name: SyncIconName): string {
+  return `${SVG}${ICONS[name]}</svg>`;
 }
 
 /** One reason a project asks for attention. */
@@ -164,7 +195,8 @@ export function buildMark(project: ProjectSync, running: boolean, syncingNow: bo
   if (needs.length) tip.push(`Needs to run the sync: ${names(needs)}.`);
   for (const w of why) tip.push(w.text);
   if (!running) tip.push('Paused: "Connect my computers" is off.');
-  return { key: project.key, state, label, on, last, lines, tip: tip.join("\n"), held: s.held, why, needs };
+  const icon: SyncIconName = state === "alert" ? (s.held ? "held" : s.note ? "problem" : "conflict") : state;
+  return { key: project.key, state, label, on, last, lines, tip: tip.join("\n"), held: s.held, icon, why, needs };
 }
 
 /** What one computer received and sent, in words. */

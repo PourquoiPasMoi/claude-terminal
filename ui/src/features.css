@@ -1220,51 +1220,90 @@ input.switch.danger:checked::after {
   flex: none;
   display: inline-flex;
   align-items: center;
-  gap: 3px;
+  gap: 4px;
+  margin: 0 2px;
   padding: 0 6px;
   color: var(--dim);
+  border: 1px solid transparent;
 }
 .proj-sync:hover {
   background: rgba(var(--fg-rgb), 0.12);
 }
-.proj-sync .proj-sync-n {
-  font-size: 10px;
-  letter-spacing: 0;
+.proj-sync svg {
+  flex: none;
 }
+.proj-sync .proj-sync-n {
+  min-width: 8px;
+  font-size: 11px;
+  line-height: 1;
+  letter-spacing: 0;
+  text-align: center;
+}
+/* One shape and one colour role per state, from the theme: in sync glows
+   in the main colour; this computer being behind is the loudest (a filled
+   badge in the alert colour); another being behind is calm (bright, framed);
+   offline is muted. */
 .proj-sync.ok {
   color: var(--fg);
   filter: drop-shadow(0 0 4px rgba(var(--fg-rgb), 0.6));
 }
-.proj-sync.alert,
-.proj-sync.me,
-.proj-sync.them {
-  color: var(--alert);
+.proj-sync.syncing {
+  color: var(--fg);
+  border-color: var(--line);
+}
+.proj-sync.syncing svg {
+  animation: proj-spin 1.1s linear infinite;
 }
 .proj-sync.me {
-  filter: drop-shadow(0 0 4px rgba(255, 181, 61, 0.7));
+  color: var(--bg);
+  background: var(--alert);
+  border-color: var(--alert);
+  font-weight: bold;
+  animation: proj-nudge 1.8s ease-in-out infinite;
+}
+.proj-sync.me svg {
+  width: 14px;
+  height: 14px;
+  stroke-width: 2;
+}
+.proj-sync.me:hover {
+  background: var(--alert);
+  filter: brightness(1.15);
 }
 .proj-sync.them {
-  opacity: 0.85;
+  color: var(--bright);
+  border-color: var(--line);
 }
 .proj-sync.offline,
 .proj-sync.waiting {
   color: var(--dim);
-  opacity: 0.7;
+  opacity: 0.6;
 }
-.proj-sync.syncing svg {
-  animation: proj-spin 1.1s linear infinite;
+.proj-sync.conflict,
+.proj-sync.problem,
+.proj-sync.held {
+  color: var(--alert);
+}
+.proj-sync.held {
+  border-color: var(--alert);
 }
 @keyframes proj-spin {
   to {
     transform: rotate(360deg);
   }
 }
+@keyframes proj-nudge {
+  50% {
+    opacity: 0.72;
+  }
+}
 @media (prefers-reduced-motion: reduce) {
-  .proj-sync.syncing svg {
+  .proj-sync.syncing svg,
+  .proj-sync.me {
     animation: none;
   }
   .proj-sync.syncing {
-    text-decoration: underline;
+    border-style: dashed;
   }
 }
 /* The row's SYNC button: shown on hover like the others. */

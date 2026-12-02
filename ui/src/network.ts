@@ -341,6 +341,7 @@ export class Network {
           p.status.note,
           p.status.conflicts.length,
           p.status.held,
+          p.status.waiting,
           p.status.at > 0,
           p.status.syncing,
           p.status.computer,
@@ -502,6 +503,10 @@ export class Network {
 
   /** The owner read about files changed on both computers (both versions were kept). */
   dismissConflicts(key: string): void {
+    // The badge calms down at once; the backend confirms below.
+    this.synced = this.synced.map((p) => (p.key === key ? { ...p, status: { ...p.status, conflicts: [] } } : p));
+    this.host.redraw();
+    this.onChange();
     void this.host.backend
       .filesyncDismiss(key)
       .then(() => this.loadSynced())

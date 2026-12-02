@@ -5,6 +5,7 @@ import { showMenu } from "./menu";
 import type { Pane } from "./pane";
 import { confirmBox } from "./confirm";
 import { showSyncCard } from "./synccard";
+import { syncIcon } from "./syncmark";
 
 export interface SidebarHost {
   backend: Backend;
@@ -47,11 +48,6 @@ export interface SidebarHost {
   /** A conversation was deleted from disk. */
   deleted(id: string): void;
 }
-
-/** Two arrows chasing each other: this project's files are kept in sync. */
-const SYNC_ICON =
-  '<svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="square">' +
-  '<path d="M2.5 6.5a5.5 5.5 0 0 1 10-2M13.5 9.5a5.5 5.5 0 0 1-10 2"/><path d="M12.8 1.6v3.2H9.6M3.2 14.4v-3.2h3.2"/></svg>';
 
 const SHOWN = 8;
 /** Projects not used for this long fold away under OLDER. */
@@ -471,9 +467,9 @@ export class Sidebar {
     let syncButton: HTMLElement | null = null;
     if (sync) {
       const progress = this.host.syncProgress(path);
-      const mark = button(`proj-sync ${sync.state}`, `${sync.label}\n${sync.tip.split("\n").slice(1).join("\n")}\nClick for the details.`);
+      const mark = button(`proj-sync ${sync.state} ${sync.icon}`, `${sync.label}\n${sync.tip.split("\n").slice(1).join("\n")}\nClick for the details.`);
       mark.setAttribute("aria-haspopup", "dialog");
-      mark.innerHTML = SYNC_ICON;
+      mark.innerHTML = syncIcon(sync.icon);
       const n = document.createElement("span");
       n.className = "proj-sync-n";
       n.textContent = String(sync.on.length);
