@@ -1,3 +1,4 @@
+import { showMenu } from "./menu";
 import type { ChatChunk, ChatEntry, HookEvent } from "./backend";
 import { mascot } from "./mascot";
 import { animationsOn, PROMPT_SPEED, REPLY_SPEED, type TypeSpeed, TypeQueue, Typer, TypingFx } from "./scramble";
@@ -30,6 +31,23 @@ export interface ChatHost {
   taskDone(id: string, status: string, label: string, live: boolean): void;
   /** A local image as a data: URL, for previews (null when it can't be read). */
   imageData(path: string): Promise<string | null>;
+  /** Open a file or folder with its default program (an .exe runs). */
+  openPath(path: string): Promise<void>;
+  /** Show a file or folder selected in Explorer or Finder. */
+  revealPath(path: string): Promise<void>;
+}
+
+/** An absolute path on Windows (C:\...) or macOS/Linux (/Users/...), alone in a code span. */
+const PATH_RE = /^(?:[A-Za-z]:[\\/]|\\\\[^\\]+\\|~\/|\/(?:Users|home|Volumes|Applications|tmp|var|opt|private)\/)[^\n<>"|?*]*$/;
+
+function pathCode(text: string): HTMLElement {
+  const code = el("code", "", text);
+  if (PATH_RE.test(text.trim())) {
+    code.classList.add("ch-path");
+    code.dataset.path = text.trim();
+    code.title = "Click to open · right-click for more";
+  }
+  return code;
 }
 
 
@@ -145,7 +163,7 @@ function inline(text: string, into: HTMLElement): void {
     const at = m.index ?? 0;
     if (at > last) into.append(text.slice(last, at));
     const token = m[0];
-    if (m[1]) into.append(el("code", "", token.slice(1, -1)));
+    if (m[1]) into.append(pathCode(token.slice(1, -1)));
     else if (m[2]) into.append(el("strong", "", token.slice(2, -2)));
     else if (m[3]) into.append(el("em", "", token.slice(1, -1)));
     else {
@@ -312,6 +330,27 @@ export class ChatView {
   constructor(private host: ChatHost) {
     this.el = el("div", "chat");
     this.list = el("div", "ch-list");
+    this.list.addEventListener("click", (event) => {
+      const code = (event.target as HTMLElement).closest<HTMLElement>(".ch-path");
+      if (!code?.dataset.path || window.getSelection()?.toString()) return;
+      event.preventDefault();
+      this.openPathFrom(code);
+    });
+    this.list.addEventListener("contextmenu", (event) => {
+      const code = (event.target as HTMLElement).closest<HTMLElement>(".ch-path");
+      const path = code?.dataset.path;
+      if (!code || !path) return;
+      event.preventDefault();
+      event.stopPropagation();
+      const folder = path.replace(/[\\/][^\\/]*$/, "") || path;
+      showMenu(event, [
+        { label: "Open", action: () => this.openPathFrom(code) },
+        { label: /^[A-Za-z]:/.test(path) ? "Show in Explorer" : "Show in Finder", action: () => this.tryPath(code, this.host.revealPath(path)) },
+        { label: "Open folder", action: () => this.tryPath(code, this.host.openPath(folder)) },
+        "-",
+        { label: "Copy path", action: () => void navigator.clipboard.writeText(path) },
+      ]);
+    });
     this.list.addEventListener("scroll", () => {
       const bottom = this.list.scrollHeight - this.list.scrollTop - this.list.clientHeight < 40;
       this.follow = bottom;
@@ -437,6 +476,19 @@ export class ChatView {
   }
 
   /** Follow the terminal's state: working line and the waiting card. */
+  private openPathFrom(code: HTMLElement): void {
+    this.tryPath(code, this.host.openPath(code.dataset.path ?? ""));
+  }
+
+  /** Run a path action; a path that is gone flashes and says so. */
+  private tryPath(code: HTMLElement, job: Promise<void>): void {
+    job.catch((err) => {
+      code.classList.add("ch-path-gone");
+      code.title = String(err);
+      window.setTimeout(() => code.classList.remove("ch-path-gone"), 1600);
+    });
+  }
+
   update(model: PaneModel): void {
     const working = model.working;
     if (working && !this.workStart) this.workStart = performance.now();
@@ -445,7 +497,11 @@ export class ChatView {
     if (working) {
       const secs = Math.floor((performance.now() - this.workStart) / 1000);
       const what = model.detail && !/^[\s\S]{0,2}$/.test(model.detail) ? `  ${model.relative(model.detail)}` : "";
-      this.statusText.textContent = `${model.status}${what}  ·  ${secs}s`;
+      if (document.body.classList.contains("skin-studio")) {
+        const word = model.status.charAt(0).toUpperCase() + model.status.slice(1).toLowerCase();
+        const on = what ? ` · ${what.trim()}` : "";
+        this.statusText.textContent = `${word}${on} · ${secs}s`;
+      } else this.statusText.textContent = `${model.status}${what}  ·  ${secs}s`;
     }
     const waiting = model.activity === "waiting" && this.lastHook !== null;
     if (waiting !== !this.waitBox.hidden) this.drawWait(waiting ? this.lastHook : null);
@@ -453,7 +509,9 @@ export class ChatView {
     this.input.placeholder =
       model.activity === "offline"
         ? "No session running. Press Enter in the terminal (Ctrl+Shift+T) to start one."
-        : "Talk to Claude   ·   Enter sends   ·   Shift+Enter new line   ·   Esc stops";
+        : document.body.classList.contains("skin-studio")
+          ? "Message Claude"
+          : "Talk to Claude   ·   Enter sends   ·   Shift+Enter new line   ·   Esc stops";
   }
 
   /** A menu or question is up in the hidden terminal (and no card covers it). */

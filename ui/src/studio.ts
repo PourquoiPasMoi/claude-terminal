@@ -1,0 +1,426 @@
+// The Studio design: the same app, laid out like a calm desktop chat client.
+// A slim icon rail on the left holds the buttons the title bar had, the
+// conversation sits in a rounded card, the model picker moves into the
+// composer and Claude itself floats in a card on the right.
+// Everything here only moves existing elements and adds a few small ones, so
+// every feature keeps working exactly as in the Classic design.
+
+export interface StudioHost {
+  /** Start a new conversation in the active project. */
+  newChat(): void;
+}
+
+const NS = "http://www.w3.org/2000/svg";
+
+/** Line icons, drawn on a 20 x 20 grid. */
+const ICONS: Record<string, string> = {
+  new: "M10 4.5v11M4.5 10h11",
+  edit: "M4 16h3l8.5-8.5-3-3L4 13v3zM11 6l3 3",
+  side: "M3.5 4.5h13v11h-13zM8 4.5v11",
+  sideRight: "M3.5 4.5h13v11h-13zM12 4.5v11",
+  dash: "M4 16V10M8 16V5M12 16v-7M16 16v-4",
+  prompts: "M5 4.5h10v11l-5-3-5 3z",
+  bell: "M6 13.5V9a4 4 0 0 1 8 0v4.5M4.5 13.5h11M8.5 16h3",
+  claude: "M4 6.5h12v6H4zM6 12.5v2.5M9 12.5v2.5M11 12.5v2.5M14 12.5v2.5M7.5 9h.01M12.5 9h.01",
+  settings:
+    "M10 7.25a2.75 2.75 0 1 0 0 5.5 2.75 2.75 0 0 0 0-5.5zM10 3v2M10 15v2M3 10h2M15 10h2M5.05 5.05l1.4 1.4M13.55 13.55l1.4 1.4M5.05 14.95l1.4-1.4M13.55 6.45l1.4-1.4",
+  send: "M10 15.5v-11M5.5 9 10 4.5 14.5 9",
+};
+
+function icon(name: string, size = 18): SVGSVGElement {
+  const svg = document.createElementNS(NS, "svg");
+  svg.setAttribute("viewBox", "0 0 20 20");
+  svg.setAttribute("width", String(size));
+  svg.setAttribute("height", String(size));
+  svg.setAttribute("fill", "none");
+  svg.setAttribute("stroke", "currentColor");
+  svg.setAttribute("stroke-width", "1.5");
+  svg.setAttribute("stroke-linecap", "round");
+  svg.setAttribute("stroke-linejoin", "round");
+  svg.setAttribute("aria-hidden", "true");
+  svg.classList.add("st-icon");
+  const path = document.createElementNS(NS, "path");
+  path.setAttribute("d", ICONS[name] ?? "");
+  svg.append(path);
+  return svg;
+}
+
+/** Words that stay in capitals, and names that keep one. */
+const KEEP = new Set(["MCP", "API", "CPU", "GPU", "RAM", "URL", "PR", "PRS", "ID", "UI", "CLI", "SSH", "JSON", "CSV", "HTML", "CSS", "README", "OK", "PID", "IP", "LAN", "USB", "AI", "MD", "TS", "JS", "VS", "NPM", "SF"]);
+const NAMES = new Set(["OPUS", "SONNET", "HAIKU", "FABLE", "CLAUDE", "GIT", "GITHUB", "WINDOWS", "MAC", "MACOS", "MAX", "PRO"]);
+
+/** "PLAN LIMITS · MAX" -> "Plan limits · Max". */
+function sentence(text: string): string {
+  let first = true;
+  return text.replace(/[A-Za-z][A-Za-z']*/g, (word) => {
+    const up = word.toUpperCase();
+    let out: string;
+    if (word !== up) out = word;
+    else if (KEEP.has(up)) out = up;
+    else if (NAMES.has(up) || first) out = up[0] + up.slice(1).toLowerCase();
+    else out = up.toLowerCase();
+    first = false;
+    return out;
+  });
+}
+
+export class Studio {
+  constructor(private host: StudioHost) {
+    this.buildRail();
+    this.retitle();
+    this.watchPanes();
+    this.watchCase();
+  }
+
+  /**
+   * Classic writes its labels in capitals (MODEL, PLAN LIMITS, LIVE). Studio
+   * reads them as sentences: rewrite those text nodes as they appear. The
+   * conversation, code and terminals are never touched.
+   */
+  private watchCase(): void {
+    const skip = ".ch-status, .ch-list, .xterm, .md, code, pre, textarea, input, #hud-list .node, .term";
+    const fix = (node: Node) => {
+      if (node.nodeType !== 3) return;
+      let text = node.textContent ?? "";
+      // "PROJECT  project": a capital label glued to a name
+      const glued = /^([A-Z][A-Z ·]{2,}?)(\s{2,})(\S.*)$/s.exec(text);
+      if (glued && !glued[3].match(/^[A-Z ·]+$/)) {
+        const parent = node.parentElement;
+        if (!parent || parent.closest(skip)) return;
+        node.textContent = sentence(glued[1]) + (glued[3].startsWith("·") ? " " : " · ") + glued[3];
+        return;
+      }
+      if (!/[A-Z]{3}/.test(text) || /[a-z]{2}/.test(text.replace(/[A-Za-z]+\.[a-z]+/g, ""))) return;
+      const parent = node.parentElement;
+      if (!parent || parent.closest(skip)) return;
+      const next = sentence(text);
+      if (next !== text) node.textContent = next;
+    };
+    const walk = (root: Node) => {
+      if (root.nodeType === 3) return fix(root);
+      if (root.nodeType !== 1 || (root as Element).closest(skip)) return;
+      const it = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+      for (let n = it.nextNode(); n; n = it.nextNode()) fix(n);
+    };
+    walk(document.body);
+    let queued = new Set<Node>();
+    let pending = false;
+    new MutationObserver((records) => {
+      for (const r of records) {
+        if (r.type === "characterData") queued.add(r.target);
+        else r.addedNodes.forEach((n) => queued.add(n));
+      }
+      if (pending) return;
+      pending = true;
+      requestAnimationFrame(() => {
+        const batch = queued;
+        queued = new Set();
+        pending = false;
+        batch.forEach(walk);
+      });
+    }).observe(document.body, { childList: true, subtree: true, characterData: true });
+  }
+
+  /** Move the title bar's buttons into an icon rail on the left. */
+  private buildRail(): void {
+    const stage = document.getElementById("stage");
+    if (!stage) return;
+    const rail = document.createElement("nav");
+    rail.id = "rail";
+    rail.setAttribute("aria-label", "Main");
+
+    const top = document.createElement("div");
+    top.className = "rail-group";
+    const fresh = document.createElement("button");
+    fresh.type = "button";
+    fresh.className = "rail-btn rail-new";
+    fresh.title = "New chat in this project";
+    fresh.setAttribute("aria-label", "New chat");
+    fresh.append(icon("edit"));
+    fresh.addEventListener("click", () => this.host.newChat());
+    top.append(fresh);
+
+    const move = (id: string, name: string, label: string, group: HTMLElement) => {
+      const button = document.getElementById(id);
+      if (!button) return;
+      // Keep any live parts (the bell's count), swap the words for an icon.
+      const keep = [...button.children].filter((child) => child.tagName === "SPAN");
+      button.replaceChildren(icon(name), ...keep);
+      button.classList.add("rail-btn");
+      button.setAttribute("aria-label", label);
+      if (!button.title) button.title = label;
+      group.append(button);
+    };
+    move("btn-dash", "dash", "Usage dashboard", top);
+    move("btn-prompts", "prompts", "Saved prompts", top);
+
+    const bottom = document.createElement("div");
+    bottom.className = "rail-group rail-end";
+    move("btn-bell", "bell", "Notifications", bottom);
+    move("btn-settings", "settings", "Settings", bottom);
+
+    rail.append(top, bottom);
+    stage.prepend(rail);
+    this.buildSideToggle();
+    this.buildHudToggle();
+    this.watchPanelWidths();
+    this.buildPopOut();
+    this.buildUsage(bottom);
+    this.buildClaudeSplit();
+  }
+
+  /**
+   * Plan limits live behind a ring at the foot of the rail: the ring shows
+   * how much of the tightest limit is used, a click opens the full list.
+   */
+  private buildUsage(group: HTMLElement): void {
+    const limits = document.getElementById("limits");
+    if (!limits) return;
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "rail-btn st-usage-btn";
+    btn.setAttribute("aria-expanded", "false");
+    btn.innerHTML =
+      '<svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><circle cx="10" cy="10" r="7" pathLength="100"/><circle class="fill" cx="10" cy="10" r="7" pathLength="100"/></svg>';
+    const card = document.createElement("div");
+    card.id = "st-usage";
+    card.hidden = true;
+    card.append(limits);
+    document.body.append(card);
+    group.prepend(btn);
+
+    const sync = () => {
+      const used = [...limits.querySelectorAll(".limit .row > b")].map((b) => parseInt(b.textContent ?? "", 10)).filter((n) => !Number.isNaN(n));
+      const top = used.length ? Math.max(...used) : 0;
+      btn.querySelector<SVGCircleElement>(".fill")!.style.strokeDasharray = `${Math.min(100, top)} 100`;
+      btn.classList.toggle("high", top >= 80);
+      btn.title = used.length ? `Plan limits: ${top}% of the tightest one used` : "Plan limits";
+    };
+    new MutationObserver(sync).observe(limits, { childList: true, subtree: true, characterData: true });
+    sync();
+
+    const close = () => {
+      card.hidden = true;
+      btn.setAttribute("aria-expanded", "false");
+    };
+    btn.addEventListener("click", (event) => {
+      event.stopPropagation();
+      if (!card.hidden) return close();
+      const box = btn.getBoundingClientRect();
+      card.style.left = `${Math.round(box.right + 8)}px`;
+      card.style.bottom = `${Math.round(window.innerHeight - box.bottom)}px`;
+      card.hidden = false;
+      btn.setAttribute("aria-expanded", "true");
+    });
+    document.addEventListener("pointerdown", (event) => {
+      if (!card.hidden && !card.contains(event.target as Node) && !btn.contains(event.target as Node)) close();
+    });
+    document.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") close();
+    });
+  }
+
+  /** A bar under Claude, like the one above the tabs: drag it to give the avatar more or less room. */
+  private buildClaudeSplit(): void {
+    const detail = document.getElementById("detail");
+    if (!detail || document.getElementById("st-claude-split")) return;
+    const bar = document.createElement("div");
+    bar.id = "st-claude-split";
+    bar.className = "hud-split";
+    bar.setAttribute("role", "separator");
+    bar.title = "Drag to make Claude's part taller or shorter. Double-click: back to its normal height.";
+    detail.after(bar);
+    const apply = (px: number | null) => {
+      if (px === null) document.body.style.removeProperty("--st-entity-h");
+      else document.body.style.setProperty("--st-entity-h", `${Math.round(px)}px`);
+      window.dispatchEvent(new Event("resize"));
+    };
+    const saved = Number(localStorage.getItem("stEntityH"));
+    if (saved) apply(saved);
+    bar.addEventListener("dblclick", () => {
+      localStorage.removeItem("stEntityH");
+      apply(null);
+    });
+    bar.addEventListener("pointerdown", (event) => {
+      const entity = document.getElementById("entity");
+      if (!entity) return;
+      event.preventDefault();
+      bar.setPointerCapture(event.pointerId);
+      document.body.classList.add("dragging-y");
+      const start = entity.getBoundingClientRect().height;
+      let height = start;
+      const move = (e: PointerEvent) => {
+        height = Math.min(420, Math.max(56, start + e.clientY - event.clientY));
+        apply(height);
+      };
+      const up = () => {
+        document.body.classList.remove("dragging-y");
+        bar.removeEventListener("pointermove", move);
+        bar.removeEventListener("pointerup", up);
+        bar.removeEventListener("pointercancel", up);
+        localStorage.setItem("stEntityH", String(Math.round(height)));
+      };
+      bar.addEventListener("pointermove", move);
+      bar.addEventListener("pointerup", up);
+      bar.addEventListener("pointercancel", up);
+    });
+  }
+
+  /**
+   * The sessions panel folds away from a button at the top left, like other
+   * desktop apps, or with Ctrl+Shift+S from anywhere (terminals included).
+   */
+  private buildSideToggle(): void {
+    const button = document.getElementById("btn-side");
+    const bar = document.getElementById("titlebar");
+    if (!button || !bar) return;
+    button.replaceChildren(icon("side"));
+    button.classList.add("st-side-toggle");
+    button.title = "Show or hide the sidebar (Ctrl+Shift+S)";
+    button.setAttribute("aria-label", "Toggle sidebar");
+    bar.prepend(button);
+    window.addEventListener(
+      "keydown",
+      (event) => {
+        const ctrl = (event.ctrlKey || event.metaKey) && !event.altKey;
+        if (!ctrl || !event.shiftKey || event.code !== "KeyS") return;
+        event.preventDefault();
+        event.stopPropagation();
+        button.click();
+      },
+      true,
+    );
+  }
+
+  /** The operator panel is on the right: so is its button, at the end of the title bar. */
+  private buildHudToggle(): void {
+    const button = document.getElementById("btn-hud");
+    const bar = document.getElementById("titlebar");
+    if (!button || !bar) return;
+    button.replaceChildren(icon("sideRight"));
+    button.classList.add("st-side-toggle", "st-hud-toggle");
+    button.title = "Show or hide the operator panel";
+    button.setAttribute("aria-label", "Toggle operator panel");
+    const win = bar.querySelector(".win");
+    if (win) bar.insertBefore(button, win);
+    else bar.append(button);
+  }
+
+  /** The side panels slide out by their own width: keep it where the styles can read it. */
+  private watchPanelWidths(): void {
+    for (const id of ["side", "hud"]) {
+      const panel = document.getElementById(id);
+      if (!panel) continue;
+      const set = () => {
+        if (panel.offsetWidth) document.body.style.setProperty(`--st-${id}-w`, `${panel.offsetWidth}px`);
+      };
+      new ResizeObserver(set).observe(panel);
+      set();
+    }
+    // No slide on the first paint.
+    requestAnimationFrame(() => requestAnimationFrame(() => document.body.classList.add("st-ready")));
+  }
+
+  /** The operator's float button says what it does, instead of a link state. */
+  private buildPopOut(): void {
+    const pop = document.getElementById("op-pop");
+    if (!pop || pop.querySelector(".st-pop-label")) return;
+    const label = document.createElement("span");
+    label.className = "st-pop-label";
+    label.textContent = "Pop out";
+    pop.prepend(label);
+    pop.title = "Float Claude over the app and free this space";
+  }
+
+  /** A quieter title: just the name, like a native window. */
+  private retitle(): void {
+    const brand = document.querySelector("#titlebar .brand");
+    if (!brand) return;
+    const mark = document.createElement("span");
+    mark.className = "st-mark";
+    mark.setAttribute("aria-hidden", "true");
+    const name = document.createElement("span");
+    name.className = "st-name";
+    name.textContent = "Claude Terminal";
+    brand.replaceChildren(mark, name);
+    brand.setAttribute("data-tauri-drag-region", "");
+  }
+
+  /** Every terminal pane, now and later, gets the Studio composer. */
+  private watchPanes(): void {
+    const root = document.getElementById("workspace");
+    if (!root) return;
+    const fit = () => root.querySelectorAll<HTMLElement>(".pane").forEach((pane) => this.fitPane(pane));
+    fit();
+    new MutationObserver(fit).observe(root, { childList: true, subtree: true });
+  }
+
+  /**
+   * The composer: the chat's input field gets a bottom bar with the model
+   * picker (moved from the pane header) and a round send button.
+   */
+  private fitPane(pane: HTMLElement): void {
+    this.fitHead(pane);
+    const input = pane.querySelector<HTMLElement>(".ch-input");
+    if (!input || input.querySelector(".st-bar")) return;
+    const textarea = input.querySelector<HTMLTextAreaElement>("textarea");
+    if (!textarea) return;
+    textarea.placeholder = "Message Claude";
+
+    const bar = document.createElement("div");
+    bar.className = "st-bar";
+    const spacer = document.createElement("span");
+    spacer.className = "st-spacer";
+    const pick = pane.querySelector<HTMLElement>(".pane-head .pane-pick");
+    const ctx = pane.querySelector<HTMLElement>(".pane-head .pane-ctx");
+    const slot = document.createElement("span");
+    slot.className = "st-pick-slot";
+    if (pick) slot.append(pick);
+
+    const send = document.createElement("button");
+    send.type = "button";
+    send.className = "st-send";
+    send.title = "Send (Enter)";
+    send.setAttribute("aria-label", "Send");
+    send.append(icon("send", 16));
+    send.addEventListener("click", () => {
+      textarea.focus();
+      textarea.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", code: "Enter", bubbles: true, cancelable: true }));
+    });
+    const sync = () => send.classList.toggle("ready", textarea.value.trim().length > 0);
+    textarea.addEventListener("input", sync);
+    textarea.addEventListener("keyup", sync);
+
+    bar.append(slot, spacer, send);
+    if (ctx) bar.insertBefore(ctx, send);
+    input.append(bar);
+  }
+
+  /**
+   * The pane header: Chat, Terminal, Map and Plan become one segmented
+   * control with short labels; the other buttons stay icons only.
+   */
+  private fitHead(pane: HTMLElement): void {
+    const head = pane.querySelector<HTMLElement>(".pane-head");
+    if (!head || head.querySelector(".st-seg")) return;
+    const modes = [...head.querySelectorAll<HTMLElement>(".pane-mode-btn")];
+    if (!modes.length) return;
+    const names = ["Chat", "Terminal", "Map", "Plan"];
+    const seg = document.createElement("div");
+    seg.className = "st-seg";
+    seg.setAttribute("role", "group");
+    seg.setAttribute("aria-label", "View");
+    modes[0].before(seg);
+    modes.forEach((b, i) => {
+      const label = b.querySelector("span");
+      if (label) {
+        label.className = "st-seg-label";
+        label.textContent = names[i] ?? label.textContent;
+      }
+      seg.append(b);
+    });
+    const tools = document.createElement("span");
+    tools.className = "st-head-sep";
+    seg.after(tools);
+  }
+}

@@ -153,6 +153,7 @@ pub fn run() {
             tray::autostart_set,
             tray::hide_to_tray,
             tray::quit_app,
+            tray::restart_app,
             netsync::netsync_hostname,
             netsync::netsync_start,
             netsync::netsync_stop,

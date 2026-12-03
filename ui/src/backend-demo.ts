@@ -512,6 +512,9 @@ export function createBackend(): Backend {
     async autostartSet() {},
     hideToTray() {},
     quit() {},
+    restartApp() {
+      location.reload();
+    },
     onCloseRequested() {},
     async hostname() {
       return "Demo PC";

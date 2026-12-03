@@ -7,6 +7,8 @@ import { clack, PROFILES, sampleReply, soundProfile, ui } from "./sound";
 import { internetOn, learnOn, type Network } from "./network";
 import { isWindows, mod } from "./platform";
 import { themes } from "./themes";
+import { skin } from "./skin";
+import { confirmBox } from "./confirm";
 
 export interface SettingsHost {
   /** Type a command into the focused terminal. False if it isn't running. */
@@ -758,6 +760,23 @@ export class Settings {
   // ---- appearance --------------------------------------------------------
 
   private renderLook(): void {
+    const design = skin();
+    const pick = async (next: "classic" | "studio") => {
+      if (next === design) return;
+      const ok = await confirmBox({
+        title: next === "studio" ? "Switch to Studio?" : "Switch to Classic?",
+        text: "Claude Terminal will close and open again in the new design. Anything Claude is doing right now stops.",
+        action: "RESTART",
+        cancel: "CANCEL",
+      });
+      if (!ok) return;
+      setPref("skin", next);
+      this.backend.restartApp();
+    };
+    el("set-skin").replaceChildren(
+      chip("CLASSIC", "The themed terminal with rain, glyphs and the operator panel", design === "classic", () => void pick("classic")),
+      chip("STUDIO", "Sessions on the left, the chat in the middle, Claude on the right", design === "studio", () => void pick("studio")),
+    );
     const theme = pref("theme") || themes[0].id;
     el("set-theme").replaceChildren(
       ...themes.map((t) =>

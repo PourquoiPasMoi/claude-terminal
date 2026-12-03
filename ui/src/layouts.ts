@@ -103,7 +103,7 @@ export class Layouts {
       if (!this.items.length && this.editing === null) {
         const note = document.createElement("li");
         note.className = "sess-note";
-        note.textContent = "Arrange your terminals, then press + SAVE.";
+        note.textContent = document.body.classList.contains("skin-studio") ? "Arrange your terminals, then press Save" : "Arrange your terminals, then press + SAVE.";
         rows.push(note);
       }
     }

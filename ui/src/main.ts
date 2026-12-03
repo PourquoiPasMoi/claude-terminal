@@ -24,6 +24,9 @@ import { Settings } from "./settings";
 import { Sidebar } from "./sidebar";
 import { applyTheme, type Theme } from "./theme";
 import { getTheme } from "./themes";
+import { CLAY, studio } from "./themes/studio";
+import { skin } from "./skin";
+import { Studio } from "./studio";
 import { Viewer } from "./viewer";
 import { Workspace, type Layout } from "./workspace";
 
@@ -75,7 +78,11 @@ function save(key: string, value: string): void {
 async function main(): Promise<void> {
   // One theme object shared by every part of the app. Switching theme
   // overwrites its values, so everything that holds it picks up the change.
-  const theme: Theme = structuredClone(getTheme(load("theme")));
+  // The design (Settings > Appearance) is fixed for the whole run: switching
+  // it restarts the app. Studio has its own colours and ignores the theme.
+  const isStudio = skin() === "studio";
+  if (isStudio) document.body.classList.add("skin-studio");
+  const theme: Theme = structuredClone(isStudio ? studio : getTheme(load("theme")));
   applyTheme(theme);
 
   const backend = await loadBackend();
@@ -85,7 +92,11 @@ async function main(): Promise<void> {
   // The operator figure: the pixel Claude acting out what it does, or the
   // glyph orb (Settings > Appearance). Both get every event; one is drawn.
   const orb = new Entity(el<HTMLCanvasElement>("entity"), theme);
-  const character = new Character(el<HTMLCanvasElement>("entity"), theme);
+  // In Studio the pixel Claude keeps its clay orange.
+  const character = new Character(
+    el<HTMLCanvasElement>("entity"),
+    isStudio ? { ...theme, colors: { ...theme.colors, fg: CLAY, bright: "#f2a888", dim: "#7a4a3a" } } : theme,
+  );
   // Its eyes follow the mouse over the window.
   const figure = el<HTMLCanvasElement>("entity");
   window.addEventListener("pointermove", (event) => {
@@ -480,7 +491,7 @@ async function main(): Promise<void> {
   // Theme and font changes apply at once.
   watchPrefs((key) => {
     if (key === "rainOpacity") applyRain();
-    if (key === "theme") {
+    if (key === "theme" && !isStudio) {
       Object.assign(theme, structuredClone(getTheme(pref("theme"))));
       applyTheme(theme);
       rain.repaint();
@@ -928,7 +939,15 @@ async function main(): Promise<void> {
   remember();
   window.setInterval(remember, 5000);
   window.addEventListener("beforeunload", remember);
-  await playBoot(theme, first.cwd);
+  if (isStudio) {
+    document.getElementById("boot")?.remove();
+    new Studio({
+      newChat: () => {
+        viewer.close();
+        workspace.openSession(workspace.active?.cwd ?? cwd);
+      },
+    });
+  } else await playBoot(theme, first.cwd);
   for (const pane of workspace.panes) pane.fit();
   first.focus();
   // "#vision" opens the VISION tab (handy for previews).

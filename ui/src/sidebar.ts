@@ -390,7 +390,7 @@ export class Sidebar {
     for (const list of byPeer.values()) {
       const peer = list[0].peer;
       const key = `peer:${peer.id}`;
-      const folded = this.open.has(key); // "open" here means folded away
+      const folded = !this.open.has(key); // other computers start folded
       const head = document.createElement("li");
       head.className = "remote-head";
       const b = button("remote-head-btn", `${peer.name} (${peer.os})`);

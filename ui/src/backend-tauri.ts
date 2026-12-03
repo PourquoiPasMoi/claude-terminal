@@ -240,6 +240,9 @@ export function createBackend(): Backend {
     hideToTray() {
       invoke("hide_to_tray").catch(report("hide_to_tray"));
     },
+    restartApp() {
+      invoke("restart_app").catch(report("restart_app"));
+    },
     quit() {
       invoke("quit_app").catch(report("quit_app"));
     },

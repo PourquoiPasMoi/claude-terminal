@@ -205,6 +205,12 @@ pub fn quit_app(app: AppHandle) {
     app.exit(0);
 }
 
+/// Close the app and start it again (used after switching the design).
+#[tauri::command]
+pub fn restart_app(app: AppHandle) {
+    app.restart();
+}
+
 /// Hide the window to the tray (used for "close to tray").
 #[tauri::command]
 pub fn hide_to_tray(app: AppHandle) {

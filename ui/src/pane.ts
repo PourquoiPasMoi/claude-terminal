@@ -89,9 +89,15 @@ export class Pane {
   private termBox: HTMLElement;
   private workRatio = 0.36;
   private tray: HTMLElement;
+  private trayLabel!: HTMLElement;
+  private trayToggle!: HTMLButtonElement;
   private trayList: HTMLElement;
   private images: { url: string; path: string; own: boolean }[] = [];
   private cwdLabel: HTMLElement;
+  /** Studio: what this conversation cost, next to the project's name. */
+  private costChip!: HTMLButtonElement;
+  /** Studio: how full the context window is, a ring in the composer. */
+  private ctxChip!: HTMLButtonElement;
   /** Ticks of the chat timer while the chat view is hidden. */
   private quietPolls = 0;
   /** Claude is being started: the terminal's answers to its questions wait in `pendingInput`. */
@@ -164,7 +170,19 @@ export class Pane {
     cwdButton.addEventListener("click", () => void this.chooseFolder());
     const spacer = document.createElement("span");
     spacer.className = "spacer";
-    head.append(mascot("pane-mascot"), dot, cwdButton, spacer);
+    this.costChip = document.createElement("button");
+    this.costChip.type = "button";
+    this.costChip.className = "pane-cost";
+    this.costChip.hidden = true;
+    this.costChip.addEventListener("click", () => document.getElementById("cost")?.click());
+    this.ctxChip = document.createElement("button");
+    this.ctxChip.type = "button";
+    this.ctxChip.className = "pane-ctx";
+    this.ctxChip.hidden = true;
+    this.ctxChip.innerHTML =
+      '<svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><circle cx="10" cy="10" r="7.5" pathLength="100"/><circle class="fill" cx="10" cy="10" r="7.5" pathLength="100"/></svg><span></span>';
+    this.ctxChip.addEventListener("click", () => document.getElementById("tab-ctx")?.click());
+    head.append(mascot("pane-mascot"), dot, cwdButton, this.costChip, this.ctxChip, spacer);
 
     // Shown while this terminal runs with every permission check skipped.
     this.dangerBadge = document.createElement("span");
@@ -235,7 +253,9 @@ export class Pane {
     trayClear.className = "attach-clear";
     trayClear.textContent = "HIDE";
     trayClear.title = "Hide these previews (the images stay in your prompt)";
-    trayClear.addEventListener("click", () => this.clearImages());
+    trayClear.addEventListener("click", () => this.foldTray(!this.tray.classList.contains("folded")));
+    this.trayLabel = trayLabel;
+    this.trayToggle = trayClear;
     this.tray.append(trayLabel, this.trayList, trayClear);
 
     const divider = document.createElement("div");
@@ -254,6 +274,8 @@ export class Pane {
       },
       showTerminal: () => this.setChat(false),
       openFile: (path) => this.host.openFile(this, path),
+      openPath: (path: string) => this.host.backend.openPath(path),
+      revealPath: (path: string) => this.host.backend.revealFile(path),
       relative: (path) => this.model.relative(path),
       pasteImage: (file) => this.saveImage(file),
       readChat: (path, offset) => this.host.backend.chatSince(path, offset),
@@ -682,6 +704,30 @@ export class Pane {
     return true;
   }
 
+  /** The cost and context readouts of this conversation (shown by the Studio design). */
+  private drawUsage(): void {
+    const usage = this.model.usage;
+    const money = (n: number) => (n >= 100 ? `$${n.toFixed(0)}` : `$${n.toFixed(2)}`);
+    const short = (n: number) => (n >= 1_000_000 ? `${(n / 1_000_000).toFixed(1)}M` : n >= 1000 ? `${Math.round(n / 1000)}k` : String(n));
+    const spent = usage && usage.contextTokens ? usage.session.cost : null;
+    this.costChip.hidden = spent === null;
+    if (usage && spent !== null) {
+      this.costChip.textContent = money(spent);
+      this.costChip.title = `This conversation: ${money(spent)}. The whole project: ${money(usage.project.cost)}. Click for the dashboard.`;
+    }
+    const limit = Number(localStorage.getItem("ctxLimit")) || usage?.contextLimit || 0;
+    const used = usage?.contextTokens ?? 0;
+    this.ctxChip.hidden = !used || !limit;
+    if (used && limit) {
+      const share = Math.min(1, used / limit);
+      const pct = Math.round(share * 100);
+      this.ctxChip.querySelector<SVGCircleElement>(".fill")!.style.strokeDasharray = `${pct} 100`;
+      this.ctxChip.querySelector("span")!.textContent = `${pct}%`;
+      this.ctxChip.classList.toggle("high", share > 0.8);
+      this.ctxChip.title = `Context: ${short(used)} of ${short(limit)} tokens used (${pct}%). Click to see what fills it.`;
+    }
+  }
+
   // ---- model and effort picker ------------------------------------------
 
   private drawPick(): void {
@@ -939,6 +985,7 @@ Thinking effort: ${effort}
       this.model.bili = await this.host.backend.bili(this.model.transcript).catch(() => null);
       this.model.onChange("usage");
       this.drawPick();
+      this.drawUsage();
     } catch (err) {
       console.error("usage", err);
     }
@@ -1018,9 +1065,19 @@ Thinking effort: ${effort}
     thumb.append(img, label);
     thumb.addEventListener("click", () => this.host.openImage(url, title, path));
     this.trayList.append(thumb);
-    const wasHidden = this.tray.hidden;
     this.tray.hidden = false;
-    if (wasHidden) this.fit();
+    // A new image brings the earlier ones back into view with it.
+    this.foldTray(false);
+  }
+
+  /** Fold the previews down to one line, or show them again: the images stay attached either way. */
+  private foldTray(folded: boolean): void {
+    this.tray.classList.toggle("folded", folded);
+    const n = this.images.length;
+    this.trayLabel.textContent = folded ? `${n} ${n === 1 ? "IMAGE" : "IMAGES"} ATTACHED` : "ATTACHED";
+    this.trayToggle.textContent = folded ? "SHOW" : "HIDE";
+    this.trayToggle.title = folded ? "Show the previews again" : "Hide these previews (the images stay in your prompt)";
+    this.fit();
   }
 
   private clearImages(): void {
@@ -1031,6 +1088,7 @@ Thinking effort: ${effort}
     this.images = [];
     this.trayList.replaceChildren();
     this.tray.hidden = true;
+    this.tray.classList.remove("folded");
     this.fit();
   }
 }

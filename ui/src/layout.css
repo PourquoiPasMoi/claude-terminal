@@ -2196,3 +2196,11 @@ body.limits-high #op-mascot {
     animation: none;
   }
 }
+
+.attach.folded .attach-list {
+  visibility: hidden;
+  height: 0;
+}
+.attach.folded .attach-label {
+  color: var(--fg);
+}

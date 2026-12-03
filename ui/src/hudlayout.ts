@@ -37,6 +37,12 @@ export class HudLayout {
   floatOperator: (() => void) | null = null;
 
   constructor(private onResize: () => void) {
+    // The Studio design made the operator part shorter: a height saved for
+    // the old one would cut it off, so forget it once.
+    if (document.body.classList.contains("skin-studio") && pref("hudTopStudio") !== "1") {
+      setPref("hudTop", "");
+      setPref("hudTopStudio", "1");
+    }
     this.applyTop(pref("hudTop") ? Number(pref("hudTop")) : null);
     this.applyTabs();
     this.split.addEventListener("pointerdown", (event) => this.drag(event));

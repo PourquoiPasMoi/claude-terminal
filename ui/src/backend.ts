@@ -758,6 +758,8 @@ export interface Backend {
   hideToTray(): void;
   /** Quit the app for real. */
   quit(): void;
+  /** Close the app and open it again. */
+  restartApp(): void;
   /** The window was asked to close (X, Alt+F4, taskbar). */
   onCloseRequested(listener: () => void): void;
   /** A newer release (or null) and the newest version GitHub lists. */

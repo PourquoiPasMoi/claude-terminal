@@ -1,0 +1,2659 @@
+/* ==========================================================================
+   Studio design (Settings > Appearance > Design).
+   Everything here is scoped to body.skin-studio, so Classic is untouched.
+   Warm dark greys, a system sans for the interface, rounded cards, one clay
+   accent. The terminals and code keep a monospace font.
+   ========================================================================== */
+
+body.skin-studio {
+  --font: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif;
+  --mono: "Cascadia Mono", "Cascadia Code", Consolas, "SF Mono", Menlo, monospace;
+  --clay: #d97757;
+  --clay-hi: #e58a6b;
+  --clay-rgb: 217, 119, 87;
+  --s-window: #131312;
+  --s-card: #1a1a19;
+  --s-raised: #232322;
+  --s-hover: rgba(236, 235, 232, 0.05);
+  --s-active: rgba(236, 235, 232, 0.08);
+  --s-text: #ecebe8;
+  --s-soft: #a8a69f;
+  --s-faint: #85837d;
+  --s-line: rgba(236, 235, 232, 0.07);
+  --s-line-strong: rgba(236, 235, 232, 0.1);
+  --s-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --r-lg: 14px;
+  --r-md: 10px;
+  --r-sm: 8px;
+  --bar: 40px;
+  --gap: 8px;
+  --line: var(--s-line);
+  --panel: var(--s-card);
+  font: 13px/1.5 var(--font);
+  color: var(--s-text);
+  background: var(--s-window);
+  -webkit-font-smoothing: antialiased;
+}
+body.skin-studio * {
+  letter-spacing: normal !important;
+  text-shadow: none !important;
+  scrollbar-color: rgba(255, 255, 255, 0.16) transparent;
+}
+body.skin-studio code,
+body.skin-studio pre,
+body.skin-studio kbd,
+body.skin-studio .md code,
+body.skin-studio .md-code,
+body.skin-studio .ch-out,
+body.skin-studio .ch-cmd,
+body.skin-studio .ch-diff,
+body.skin-studio .ch-code,
+body.skin-studio .xterm {
+  font-family: var(--mono);
+}
+body.skin-studio #rain,
+body.skin-studio #fx,
+body.skin-studio #boot,
+body.skin-studio .caret {
+  display: none !important;
+}
+body.skin-studio button:focus-visible {
+  outline: 2px solid rgba(var(--clay-rgb), 0.7);
+  outline-offset: 1px;
+  border-radius: var(--r-sm);
+}
+body.skin-studio ::selection {
+  background: rgba(var(--clay-rgb), 0.32);
+}
+
+/* Words in capitals read as sentences here. */
+body.skin-studio .hud-head > span:first-child,
+body.skin-studio #power i,
+body.skin-studio #status-text,
+body.skin-studio #stats dt,
+body.skin-studio #cost dt,
+body.skin-studio #ctx .label,
+body.skin-studio .hud-tabs button,
+body.skin-studio .side-head > span,
+body.skin-studio .side-add,
+body.skin-studio .layouts-head,
+body.skin-studio .ch-follow,
+body.skin-studio .ch-stop,
+body.skin-studio .ch-steps-what,
+body.skin-studio .ch-wait-title,
+body.skin-studio .ch-wait-actions button,
+body.skin-studio .ch-paste summary,
+body.skin-studio .ch-task b,
+body.skin-studio .ch-empty b,
+body.skin-studio .settings-title,
+body.skin-studio .set-tab,
+body.skin-studio .set-pane h2,
+body.skin-studio .set-pane h3,
+body.skin-studio .chip,
+body.skin-studio #settings-close,
+body.skin-studio #viewer header button,
+body.skin-studio .confirm button,
+body.skin-studio .op-bubble-head > span:first-child,
+body.skin-studio #op-bubble header button {
+  text-transform: lowercase;
+}
+body.skin-studio .hud-head > span:first-child::first-letter,
+body.skin-studio #power i::first-letter,
+body.skin-studio #status-text::first-letter,
+body.skin-studio #stats dt::first-letter,
+body.skin-studio #cost dt::first-letter,
+body.skin-studio #ctx .label::first-letter,
+body.skin-studio .hud-tabs button::first-letter,
+body.skin-studio .side-head > span::first-letter,
+body.skin-studio .side-add::first-letter,
+body.skin-studio .ch-follow::first-letter,
+body.skin-studio .ch-stop::first-letter,
+body.skin-studio .ch-steps-what::first-letter,
+body.skin-studio .ch-wait-title::first-letter,
+body.skin-studio .ch-wait-actions button::first-letter,
+body.skin-studio .ch-paste summary::first-letter,
+body.skin-studio .ch-empty b::first-letter,
+body.skin-studio .settings-title::first-letter,
+body.skin-studio .set-tab::first-letter,
+body.skin-studio .set-pane h2::first-letter,
+body.skin-studio .set-pane h3::first-letter,
+body.skin-studio .chip::first-letter,
+body.skin-studio #settings-close::first-letter,
+body.skin-studio #viewer header button::first-letter,
+body.skin-studio .confirm button::first-letter,
+body.skin-studio .op-bubble-head > span:first-child::first-letter,
+body.skin-studio #op-bubble header button::first-letter {
+  text-transform: uppercase;
+}
+
+/* ---- title bar --------------------------------------------------------- */
+body.skin-studio #titlebar {
+  height: var(--bar);
+  background: transparent;
+  border-bottom: 0;
+}
+body.skin-studio .brand {
+  gap: 10px;
+  padding: 0 16px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--s-soft);
+}
+body.skin-studio .st-mark {
+  width: 14px;
+  height: 14px;
+  border-radius: 4px;
+  background:
+    radial-gradient(circle at 50% 50%, var(--s-window) 0 2px, transparent 2.5px),
+    conic-gradient(from 0deg, var(--clay) 0 12.5%, transparent 0 25%, var(--clay) 0 37.5%, transparent 0 50%, var(--clay) 0 62.5%, transparent 0 75%, var(--clay) 0 87.5%, transparent 0);
+  mask: radial-gradient(circle, #000 0 6.5px, transparent 7px);
+  -webkit-mask: radial-gradient(circle, #000 0 6.5px, transparent 7px);
+}
+body.skin-studio #titlebar .toggle {
+  margin: 7px 2px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--r-sm);
+  font-size: 12px;
+  color: var(--s-faint);
+}
+body.skin-studio #titlebar .toggle:hover {
+  color: var(--s-text);
+  background: var(--s-hover);
+}
+body.skin-studio #titlebar .toggle[aria-pressed="true"] {
+  color: var(--s-text);
+  background: var(--s-active);
+}
+body.skin-studio #btn-mono {
+  display: none;
+}
+body.skin-studio .win {
+  border-left: 0;
+}
+body.skin-studio .win button {
+  width: 46px;
+}
+body.skin-studio .win svg {
+  stroke: var(--s-soft);
+}
+body.skin-studio .win button:hover {
+  background: var(--s-hover);
+}
+body.skin-studio #win-close:hover {
+  background: #c42b1c;
+}
+
+/* ---- icon rail --------------------------------------------------------- */
+body.skin-studio #stage {
+  gap: 0;
+  padding: 0 10px 10px 0;
+}
+body.skin-studio #rail {
+  flex: none;
+  width: 54px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  align-items: center;
+  padding: 4px 0 2px;
+}
+body.skin-studio .rail-group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+body.skin-studio .rail-btn {
+  position: relative;
+  width: 36px;
+  height: 36px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  border-radius: var(--r-md);
+  color: var(--s-faint);
+  background: none;
+}
+body.skin-studio .rail-btn:hover {
+  color: var(--s-text);
+  background: var(--s-hover);
+}
+body.skin-studio .rail-btn[aria-pressed="true"],
+body.skin-studio .rail-btn[aria-expanded="true"] {
+  color: var(--s-text);
+  background: var(--s-active);
+}
+body.skin-studio .rail-new {
+  color: var(--s-text);
+  margin-bottom: 6px;
+}
+body.skin-studio #bell-n {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  min-width: 15px;
+  height: 15px;
+  padding: 0 4px;
+  border-radius: 8px;
+  font: 600 9.5px/15px var(--font);
+  color: #fff;
+  background: var(--clay);
+}
+
+/* ---- sessions sidebar -------------------------------------------------- */
+body.skin-studio #side {
+  width: 264px;
+  background: transparent;
+  border: 0;
+  padding-right: 6px;
+}
+body.skin-studio .side-head {
+  height: 34px;
+  border-bottom: 0;
+  color: var(--s-faint);
+  align-items: center;
+  gap: 2px;
+  padding: 0 2px 0 6px;
+}
+body.skin-studio .side-head > span {
+  padding: 0 4px;
+  font-weight: 600;
+  font-size: 12px;
+}
+body.skin-studio .side-add {
+  height: 28px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: var(--r-sm);
+  font-size: 12px;
+  color: var(--s-soft);
+}
+body.skin-studio .side-add:hover {
+  color: var(--s-text);
+  background: var(--s-hover);
+}
+body.skin-studio .side-search {
+  margin: 4px 4px 10px;
+  padding: 7px 11px;
+  border: 1px solid var(--s-line);
+  border-radius: var(--r-md);
+  background: rgba(255, 255, 255, 0.03);
+  color: var(--s-text);
+  font: 13px var(--font);
+}
+body.skin-studio .side-search:focus {
+  outline: none;
+  border-color: var(--s-line-strong);
+  background: rgba(255, 255, 255, 0.05);
+}
+body.skin-studio .side-search::placeholder {
+  color: var(--s-faint);
+}
+body.skin-studio .project + .project {
+  border-top: 0;
+}
+body.skin-studio .project {
+  margin: 1px 0;
+}
+body.skin-studio .proj-row {
+  height: 32px;
+  border-radius: var(--r-sm);
+}
+body.skin-studio .proj-row:hover {
+  background: var(--s-hover);
+}
+body.skin-studio .proj-name {
+  gap: 8px;
+  padding-left: 8px;
+  color: var(--s-soft);
+}
+body.skin-studio .proj-name i {
+  width: 16px;
+  height: 14px;
+  font-size: 0;
+  color: transparent;
+  background: center / 16px 14px no-repeat
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 14' fill='none' stroke='%2385817a' stroke-width='1.3' stroke-linejoin='round'%3E%3Cpath d='M1.5 2.5a1 1 0 0 1 1-1h3.4l1.6 1.8h6a1 1 0 0 1 1 1v7.2a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1z'/%3E%3C/svg%3E");
+}
+body.skin-studio .proj-name b {
+  font-weight: 500;
+}
+body.skin-studio .project.current .proj-name b,
+body.skin-studio .proj-name:hover b {
+  color: var(--s-text);
+}
+body.skin-studio .proj-btn {
+  width: 26px;
+  border-radius: 6px;
+  color: var(--s-faint);
+}
+body.skin-studio .proj-btn:hover {
+  color: var(--s-text);
+  background: var(--s-active);
+}
+body.skin-studio .sess {
+  margin: 1px 0;
+  padding: 6px 10px 6px 32px;
+  border-radius: var(--r-sm);
+  color: var(--s-soft);
+  opacity: 1;
+}
+body.skin-studio .sess:hover {
+  color: var(--s-text);
+  background: var(--s-hover);
+}
+body.skin-studio .sess.current,
+body.skin-studio .sess.active,
+body.skin-studio .sess[aria-current="true"] {
+  color: var(--s-text);
+  background: var(--s-active);
+  box-shadow: none;
+}
+body.skin-studio .sess b {
+  font-weight: 400;
+}
+body.skin-studio .sess.live i {
+  background: var(--clay);
+  box-shadow: none;
+}
+body.skin-studio .sess span,
+body.skin-studio .proj-name small {
+  font-size: 11px;
+  color: var(--s-faint);
+}
+
+/* ---- panel dividers: invisible until hovered --------------------------- */
+body.skin-studio .panel-divider {
+  width: 8px;
+  background: none;
+}
+body.skin-studio .panel-divider::after {
+  border-radius: 2px;
+}
+
+/* ---- main card --------------------------------------------------------- */
+body.skin-studio #work {
+  background: var(--s-card);
+  border: 1px solid var(--s-line);
+  border-radius: var(--r-lg);
+  overflow: hidden;
+  box-shadow: none;
+}
+body.skin-studio .pane {
+  background: transparent;
+  border: 0;
+}
+body.skin-studio.multi .pane.active {
+  border-color: transparent;
+  box-shadow: inset 0 0 0 1px rgba(var(--clay-rgb), 0.35);
+}
+body.skin-studio .split.row > .divider {
+  border-left: 1px solid var(--s-line);
+}
+body.skin-studio .split.col > .divider {
+  border-top: 1px solid var(--s-line);
+}
+body.skin-studio .divider:hover::after {
+  background: var(--clay);
+  opacity: 0.4;
+}
+
+/* pane header: a quiet title row */
+body.skin-studio .pane-head {
+  height: 44px;
+  padding: 0 8px 0 6px;
+  border-bottom: 0;
+  align-items: center;
+  gap: 2px;
+  color: var(--s-faint);
+}
+body.skin-studio .dot {
+  width: 7px;
+  height: 7px;
+  margin: 0 6px 0 10px;
+  background: var(--clay);
+  box-shadow: none;
+  animation: st-pulse 1.4s ease-in-out infinite;
+}
+body.skin-studio .pane[data-activity="offline"] .dot {
+  background: none;
+  box-shadow: inset 0 0 0 1.5px var(--s-faint);
+  animation: none;
+}
+body.skin-studio .pane[data-activity="idle"] .dot,
+body.skin-studio .pane[data-activity="typing"] .dot {
+  background: #6fb07a;
+  box-shadow: none;
+  animation: none;
+}
+@keyframes st-pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+body.skin-studio .pane-cwd {
+  height: 30px;
+  padding: 0 8px;
+  border-radius: var(--r-sm);
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--s-text);
+}
+body.skin-studio .pane-cwd:hover {
+  background: var(--s-hover);
+  color: var(--s-text);
+}
+body.skin-studio .pane-btn {
+  width: 32px;
+  height: 30px;
+  border-left: 0;
+  border-radius: var(--r-sm);
+}
+body.skin-studio .pane-btn svg {
+  width: 14px;
+  height: 14px;
+  stroke: var(--s-faint);
+  stroke-width: 1.2;
+}
+body.skin-studio .pane-btn:hover {
+  background: var(--s-hover);
+}
+body.skin-studio .pane-btn:hover svg {
+  stroke: var(--s-text);
+}
+body.skin-studio .pane-mode-btn[aria-pressed="true"] {
+  background: var(--s-active);
+}
+body.skin-studio .pane-mode-btn[aria-pressed="true"] svg {
+  stroke: var(--s-text);
+}
+body.skin-studio .term-box {
+  padding: 4px 6px 6px 14px;
+}
+
+/* ---- conversation ------------------------------------------------------ */
+body.skin-studio .chat {
+  background: transparent;
+}
+body.skin-studio .ch-list {
+  padding: 18px max(28px, calc((100% - 780px) / 2)) 28px;
+  font: 14.5px/1.65 var(--font);
+  color: var(--s-text);
+}
+body.skin-studio .ch-empty {
+  margin-top: 18vh;
+  padding: 0;
+  border: 0;
+  text-align: center;
+  color: var(--s-faint);
+  font-size: 14px;
+}
+body.skin-studio .ch-empty b {
+  display: block;
+  font-size: 24px;
+  font-weight: 600;
+  color: var(--s-text);
+}
+
+/* your messages: a clay bubble on the right */
+body.skin-studio .ch-user {
+  width: fit-content;
+  max-width: min(78%, 620px);
+  margin: 26px 0 16px auto;
+  padding: 10px 16px;
+  border-radius: 20px 20px 6px 20px;
+  color: #fff;
+  background: var(--clay);
+  box-shadow: none;
+  flex-direction: column;
+  gap: 6px;
+}
+body.skin-studio .ch-user:first-child {
+  margin-top: 6px;
+}
+body.skin-studio .ch-user .ch-glyph {
+  display: none;
+}
+body.skin-studio .ch-user-text {
+  color: #fff;
+}
+body.skin-studio .ch-said {
+  color: rgba(255, 255, 255, 0.72);
+}
+body.skin-studio .ch-paste {
+  border-color: rgba(255, 255, 255, 0.25);
+}
+body.skin-studio .ch-paste summary {
+  color: rgba(255, 255, 255, 0.8);
+}
+body.skin-studio .ch-paste-body {
+  font-family: var(--mono);
+  font-size: 12.5px;
+  color: #fff;
+  background: rgba(0, 0, 0, 0.14);
+  border-radius: var(--r-sm);
+}
+body.skin-studio .ch-thumb {
+  border-radius: var(--r-md);
+  overflow: hidden;
+  border-color: rgba(255, 255, 255, 0.25);
+}
+
+/* Claude's replies: plain text, no bullet */
+body.skin-studio .ch-text {
+  margin: 10px 0;
+}
+body.skin-studio .ch-dot {
+  display: none;
+}
+body.skin-studio .md strong {
+  color: #fff;
+  font-weight: 600;
+}
+body.skin-studio .md code {
+  padding: 1px 6px;
+  border-radius: 6px;
+  border: 0;
+  font-size: 12.5px;
+  color: #f0c4b2;
+  background: rgba(255, 255, 255, 0.07);
+}
+body.skin-studio .md-code {
+  border: 1px solid var(--s-line);
+  border-radius: var(--r-md);
+  background: #1b1a19 !important;
+  font-size: 12.5px;
+}
+body.skin-studio .md-table {
+  border-radius: var(--r-sm);
+}
+body.skin-studio .md-h {
+  color: #fff;
+  font-weight: 600;
+}
+body.skin-studio .md blockquote {
+  border-left-color: var(--clay);
+  color: var(--s-soft);
+}
+body.skin-studio .md a,
+body.skin-studio .ch-link {
+  color: var(--clay-hi);
+}
+
+/* "Worked for ..." steps */
+body.skin-studio .ch-steps {
+  margin: 6px 0;
+}
+body.skin-studio .ch-steps-head {
+  width: fit-content;
+  max-width: 100%;
+  padding: 3px 8px 3px 0;
+  border-radius: var(--r-sm);
+  font-style: normal;
+  font-size: 13.5px;
+  color: var(--s-faint);
+}
+body.skin-studio .ch-steps-what {
+  color: var(--s-faint);
+  opacity: 1;
+}
+body.skin-studio .ch-steps-head:hover .ch-steps-what {
+  color: var(--s-text);
+}
+body.skin-studio .ch-steps-body {
+  border-left-color: var(--s-line-strong);
+}
+body.skin-studio .ch-tool-head {
+  font-size: 13px;
+  color: var(--s-faint);
+}
+body.skin-studio .ch-target {
+  color: var(--s-soft);
+}
+body.skin-studio .ch-tool-dot {
+  color: var(--s-faint);
+}
+body.skin-studio .ch-tool.done .ch-tool-dot {
+  color: #6fb07a;
+}
+body.skin-studio .ch-state {
+  color: var(--s-faint);
+}
+body.skin-studio .ch-tool-body,
+body.skin-studio .ch-out {
+  border-radius: var(--r-sm);
+}
+body.skin-studio .ch-out,
+body.skin-studio .ch-diff {
+  font-size: 12px;
+  background: #1b1a19;
+  border-color: var(--s-line);
+}
+body.skin-studio .ch-diff .add {
+  color: #a6d6a3;
+  background: rgba(111, 176, 122, 0.12);
+}
+body.skin-studio .ch-diff .del {
+  color: #f0a597;
+  background: rgba(229, 128, 107, 0.12);
+}
+body.skin-studio .ch-task {
+  border-radius: var(--r-md);
+  border-color: var(--s-line);
+  background: rgba(255, 255, 255, 0.03);
+  box-shadow: none;
+}
+body.skin-studio .ch-task b {
+  font-weight: 600;
+  color: var(--s-soft);
+}
+body.skin-studio .ch-note {
+  color: var(--s-faint);
+}
+body.skin-studio .ch-option {
+  border-radius: var(--r-md);
+  border-color: var(--s-line-strong);
+  color: var(--s-text);
+}
+body.skin-studio .ch-option:hover:not(:disabled) {
+  border-color: var(--clay);
+  background: rgba(var(--clay-rgb), 0.1);
+}
+body.skin-studio .ch-option.picked {
+  color: #fff;
+  border-color: var(--clay);
+  background: rgba(var(--clay-rgb), 0.25);
+}
+body.skin-studio .ch-follow {
+  bottom: 150px;
+  padding: 6px 14px;
+  border: 1px solid var(--s-line-strong);
+  border-radius: 999px;
+  font-size: 12px;
+  color: var(--s-text);
+  background: var(--s-raised);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+}
+
+/* working line above the composer */
+body.skin-studio .ch-status {
+  margin: 0 max(16px, calc((100% - 812px) / 2));
+  padding: 6px 6px 8px;
+  border: 0;
+  background: none;
+  font-size: 13px;
+  color: var(--s-faint);
+}
+body.skin-studio .ch-status > span {
+  color: var(--s-soft);
+}
+body.skin-studio .ch-walker .mascot-body rect,
+body.skin-studio .ch-walker rect {
+  fill: var(--clay);
+}
+body.skin-studio .ch-stop {
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--s-line-strong);
+  font-size: 11.5px;
+  color: var(--s-soft);
+}
+body.skin-studio .ch-stop:hover {
+  color: var(--s-text);
+  background: var(--s-hover);
+}
+
+/* questions / permission prompts */
+body.skin-studio .ch-wait {
+  margin: 0 max(16px, calc((100% - 812px) / 2)) 10px;
+  padding: 14px 16px;
+  border: 1px solid rgba(var(--clay-rgb), 0.45);
+  border-radius: var(--r-lg);
+  background: rgba(var(--clay-rgb), 0.08);
+}
+body.skin-studio .ch-wait-title {
+  font-weight: 600;
+  color: var(--s-text);
+}
+body.skin-studio .ch-wait-actions button {
+  padding: 6px 14px;
+  border-radius: 999px;
+  border: 1px solid var(--s-line-strong);
+  color: var(--s-text);
+}
+body.skin-studio .ch-wait-actions button:hover {
+  background: var(--s-hover);
+}
+body.skin-studio .ch-wait-actions .primary {
+  color: #fff;
+  border-color: var(--clay);
+  background: var(--clay);
+}
+body.skin-studio .ch-wait-actions .primary:hover {
+  background: var(--clay-hi);
+}
+
+/* ---- composer ---------------------------------------------------------- */
+body.skin-studio .ch-input {
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0 max(16px, calc((100% - 812px) / 2)) 16px;
+  padding: 14px 12px 10px 18px;
+  border: 1px solid var(--s-line-strong);
+  border-radius: 22px;
+  background: var(--s-raised);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.28);
+  transition: border-color 0.15s;
+}
+body.skin-studio .ch-input:focus-within {
+  border-color: rgba(255, 255, 255, 0.2);
+}
+body.skin-studio .pane.active.chat-on .ch-input {
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.28);
+}
+body.skin-studio .ch-input > .ch-glyph {
+  display: none;
+}
+body.skin-studio .ch-field {
+  flex: 1 1 100%;
+  padding-right: 6px;
+}
+body.skin-studio .ch-input textarea,
+body.skin-studio .ch-mirror {
+  font: 14.5px/22px var(--font);
+  color: var(--s-text);
+}
+body.skin-studio .ch-input textarea {
+  min-height: 44px;
+  caret-color: var(--clay);
+}
+body.skin-studio .ch-input textarea.fx {
+  color: transparent;
+}
+body.skin-studio .ch-mirror .scr {
+  color: var(--clay-hi);
+}
+body.skin-studio .ch-input textarea::placeholder {
+  color: var(--s-faint);
+  opacity: 1;
+}
+body.skin-studio .st-bar {
+  flex: 1 1 100%;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+}
+body.skin-studio .st-spacer {
+  flex: 1;
+}
+body.skin-studio .st-pick-slot {
+  display: flex;
+  align-items: center;
+}
+body.skin-studio .st-pick-slot .pane-pick {
+  height: 30px;
+  padding: 0 11px;
+  border: 0;
+  border-radius: 999px;
+  font: 12.5px var(--font);
+  color: var(--s-soft);
+  background: none;
+}
+body.skin-studio .st-pick-slot .pane-pick:hover {
+  color: var(--s-text);
+  background: var(--s-hover);
+}
+body.skin-studio .st-send {
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  color: var(--s-window);
+  background: #6b6862;
+  transition: background 0.15s, transform 0.1s;
+}
+body.skin-studio .st-send.ready {
+  color: #fff;
+  background: var(--clay);
+}
+body.skin-studio .st-send.ready:hover {
+  background: var(--clay-hi);
+}
+body.skin-studio .st-send:active {
+  transform: scale(0.94);
+}
+body.skin-studio .attach {
+  margin: 0 max(16px, calc((100% - 812px) / 2)) 6px;
+  border-radius: var(--r-md);
+}
+
+/* ---- Claude card (right) ----------------------------------------------- */
+body.skin-studio #hud {
+  width: 290px;
+  background: var(--s-card);
+  border: 1px solid var(--s-line);
+  border-radius: var(--r-lg);
+  overflow: hidden;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.25);
+}
+body.skin-studio .hud-head {
+  align-items: center;
+  padding: 12px 14px 4px 16px;
+  border-bottom: 0;
+  font-size: 13px;
+  color: var(--s-text);
+}
+body.skin-studio .hud-head > span:first-child {
+  font-weight: 600;
+}
+body.skin-studio #hud-link {
+  font-size: 11.5px;
+  color: var(--s-faint);
+}
+body.skin-studio #hud-link.on {
+  color: #6fb07a;
+}
+body.skin-studio .op-pop {
+  border-radius: 6px;
+}
+body.skin-studio #hud-top {
+  margin: 0 10px;
+}
+body.skin-studio #entity {
+  margin: 6px auto 2px;
+  border-radius: var(--r-md);
+}
+body.skin-studio #power {
+  gap: 6px;
+  margin: 2px 4px 6px;
+  border: 0;
+}
+body.skin-studio #power > span {
+  flex: 1;
+  padding: 7px 10px;
+  border-radius: var(--r-md);
+  background: rgba(255, 255, 255, 0.04);
+  text-align: left;
+}
+body.skin-studio #power i {
+  display: block;
+  font-style: normal;
+  font-size: 11px;
+  color: var(--s-faint);
+}
+body.skin-studio #power b {
+  font-weight: 600;
+  font-size: 12.5px;
+  color: var(--s-text);
+}
+body.skin-studio #status {
+  min-height: 26px;
+  padding: 2px 6px 0;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--s-text);
+}
+body.skin-studio[data-activity="waiting"] #status {
+  color: var(--clay-hi);
+}
+body.skin-studio #detail {
+  height: auto;
+  min-height: 18px;
+  padding: 0 6px 10px;
+  font-size: 12px;
+  color: var(--s-faint);
+}
+body.skin-studio #stats,
+body.skin-studio #cost {
+  gap: 6px;
+  margin: 0 4px 8px;
+  border: 0;
+}
+body.skin-studio #stats > div,
+body.skin-studio #cost > div {
+  padding: 8px 10px;
+  border: 0 !important;
+  border-radius: var(--r-md);
+  background: rgba(255, 255, 255, 0.04);
+}
+body.skin-studio #stats dt,
+body.skin-studio #cost dt {
+  font-size: 11px;
+  color: var(--s-faint);
+}
+body.skin-studio #stats dd,
+body.skin-studio #cost dd {
+  font-weight: 600;
+  font-size: 14px;
+  color: var(--s-text);
+}
+body.skin-studio #ctx {
+  margin: 0 4px 8px;
+  width: calc(100% - 8px);
+  padding: 9px 10px;
+  border: 0;
+  border-radius: var(--r-md);
+  background: rgba(255, 255, 255, 0.04);
+  font-size: 12px;
+}
+body.skin-studio #ctx:hover {
+  background: rgba(255, 255, 255, 0.07);
+}
+body.skin-studio #ctx .label {
+  color: var(--s-faint);
+}
+body.skin-studio #ctx .bar,
+body.skin-studio #limits .bar {
+  height: 4px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+}
+body.skin-studio #ctx-fill,
+body.skin-studio #limits .bar > * {
+  border-radius: 2px;
+  background: var(--clay) !important;
+  box-shadow: none;
+}
+body.skin-studio #limits {
+  margin: 0 4px 8px;
+  padding: 9px 10px;
+  border: 0;
+  border-radius: var(--r-md);
+  background: rgba(255, 255, 255, 0.04);
+  font-size: 12px;
+}
+body.skin-studio .hud-split {
+  margin: 0 14px;
+  border-color: var(--s-line);
+}
+body.skin-studio .hud-tabs {
+  gap: 2px;
+  padding: 8px 10px 4px;
+  border: 0;
+  flex-wrap: wrap;
+}
+body.skin-studio .hud-tabs button {
+  flex: none;
+  height: 28px;
+  padding: 0 10px;
+  border: 0 !important;
+  border-radius: 999px;
+  font-size: 12px;
+  color: var(--s-faint);
+  background: none;
+}
+body.skin-studio .hud-tabs button:hover {
+  color: var(--s-text);
+  background: var(--s-hover);
+}
+body.skin-studio .hud-tabs button[aria-selected="true"] {
+  color: var(--s-text);
+  background: var(--s-active);
+}
+body.skin-studio #hud-list {
+  padding: 4px 10px 10px;
+  font-size: 12.5px;
+  color: var(--s-soft);
+}
+
+/* the floating Claude */
+body.skin-studio #op-bubble {
+  border: 1px solid var(--s-line-strong);
+  border-radius: var(--r-lg);
+  background: var(--s-card);
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.45);
+}
+body.skin-studio .op-bubble-head {
+  border-bottom: 0;
+  color: var(--s-text);
+}
+body.skin-studio #op-bubble header button {
+  border: 0;
+  border-radius: var(--r-sm);
+  color: var(--s-soft);
+}
+body.skin-studio #op-bubble header button:hover {
+  background: var(--s-hover);
+  color: var(--s-text);
+}
+
+/* ---- viewer (file / conversation preview) ------------------------------ */
+body.skin-studio #viewer {
+  background: var(--s-card);
+  border: 0;
+}
+body.skin-studio #viewer header {
+  height: 44px;
+  border-bottom: 1px solid var(--s-line);
+  color: var(--s-soft);
+}
+body.skin-studio #viewer header button {
+  margin: 6px 2px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--r-sm);
+  color: var(--s-soft);
+}
+body.skin-studio #viewer header button:hover {
+  color: var(--s-text);
+  background: var(--s-hover);
+}
+body.skin-studio #viewer-title {
+  font-weight: 600;
+  color: var(--s-text);
+}
+
+/* ---- settings ---------------------------------------------------------- */
+body.skin-studio #settings {
+  background: rgba(10, 9, 8, 0.55);
+  backdrop-filter: blur(6px);
+}
+body.skin-studio .settings-panel {
+  border: 1px solid var(--s-line-strong);
+  border-radius: 18px;
+  background: var(--s-card);
+  overflow: hidden;
+  box-shadow: 0 30px 80px rgba(0, 0, 0, 0.5);
+}
+body.skin-studio .settings-panel > header {
+  height: 50px;
+  padding: 0 10px 0 20px;
+  border-bottom: 1px solid var(--s-line);
+}
+body.skin-studio .settings-title {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--s-text);
+}
+body.skin-studio #settings-close {
+  padding: 6px 12px;
+  border: 0;
+  border-radius: var(--r-sm);
+  color: var(--s-soft);
+}
+body.skin-studio #settings-close:hover {
+  background: var(--s-hover);
+  color: var(--s-text);
+}
+body.skin-studio .set-nav {
+  padding: 12px 10px;
+  border-right: 1px solid var(--s-line);
+  background: rgba(0, 0, 0, 0.1);
+}
+body.skin-studio #set-search {
+  margin-bottom: 8px;
+  padding: 7px 11px;
+  border: 1px solid var(--s-line);
+  border-radius: var(--r-md);
+  background: rgba(255, 255, 255, 0.03);
+  color: var(--s-text);
+  font: 13px var(--font);
+}
+body.skin-studio .set-tab {
+  height: 32px;
+  margin: 1px 0;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--r-sm);
+  font-size: 13px;
+  color: var(--s-soft);
+  text-align: left;
+}
+body.skin-studio .set-tab:hover {
+  color: var(--s-text);
+  background: var(--s-hover);
+}
+body.skin-studio .set-tab[aria-selected="true"],
+body.skin-studio .set-tab.on,
+body.skin-studio .set-tab.active {
+  color: var(--s-text);
+  background: var(--s-active);
+  box-shadow: none;
+}
+body.skin-studio .set-pane h2 {
+  font-size: 20px;
+  font-weight: 600;
+  color: var(--s-text);
+}
+body.skin-studio .set-pane h3 {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--s-faint);
+}
+body.skin-studio .set-block {
+  border: 1px solid var(--s-line);
+  border-radius: var(--r-lg);
+  background: rgba(255, 255, 255, 0.02);
+}
+body.skin-studio .set-row {
+  border-color: var(--s-line);
+}
+body.skin-studio .set-text b {
+  font-weight: 500;
+  color: var(--s-text);
+}
+body.skin-studio .set-text p {
+  color: var(--s-faint);
+}
+body.skin-studio.skin-studio .set-classic-only {
+  display: none;
+}
+body.skin-studio .chip {
+  height: 30px;
+  padding: 0 13px;
+  border: 1px solid var(--s-line-strong) !important;
+  border-radius: 999px;
+  font-size: 12.5px;
+  color: var(--s-soft);
+  background: none;
+}
+body.skin-studio .chip:hover {
+  color: var(--s-text);
+  background: var(--s-hover);
+}
+body.skin-studio .chip[aria-pressed="true"],
+body.skin-studio .chip.on {
+  color: #fff;
+  border-color: var(--clay) !important;
+  background: var(--clay);
+}
+body.skin-studio input.switch {
+  accent-color: var(--clay);
+}
+body.skin-studio input[type="text"],
+body.skin-studio input[type="search"],
+body.skin-studio input[type="number"],
+body.skin-studio textarea,
+body.skin-studio select {
+  border-radius: var(--r-sm);
+  font-family: var(--font);
+}
+
+/* ---- menus, popups, dialogs -------------------------------------------- */
+body.skin-studio .menu,
+body.skin-studio .pick-menu,
+body.skin-studio .palette,
+body.skin-studio .confirm,
+body.skin-studio .notices,
+body.skin-studio [role="menu"],
+body.skin-studio [role="dialog"]:not(#settings .settings-panel):not(#op-bubble) {
+  border-radius: var(--r-md);
+  border-color: var(--s-line-strong);
+  background-color: var(--s-raised);
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.45);
+}
+body.skin-studio [role="menuitem"] {
+  border-radius: 6px;
+}
+
+/* ---- fixes after first look ------------------------------------------- */
+body.skin-studio .ch-user,
+body.skin-studio .ch-user .ch-user-text,
+body.skin-studio .ch-user .ch-said,
+body.skin-studio .ch-user .scr {
+  color: #fff !important;
+}
+body.skin-studio .hud-tabs {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+body.skin-studio .hud-tabs button {
+  padding: 0 9px;
+}
+body.skin-studio #status {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+body.skin-studio .set-tab {
+  display: block;
+  width: 100%;
+}
+body.skin-studio .set-block > h3 {
+  margin: 0;
+  padding: 12px 16px 2px;
+  border: 0;
+  background: none;
+}
+
+/* ==========================================================================
+   Unslop pass. The chrome stays graphite and quiet; the clay accent is kept
+   for three things only: Claude himself in the card on the right, the send
+   button once there is something to send, and the dot of a session that is
+   working right now. Everything else is surface steps and hairlines.
+   ========================================================================== */
+
+/* depth from surface steps, not shadows */
+body.skin-studio #hud,
+body.skin-studio .ch-input,
+body.skin-studio .pane.active.chat-on .ch-input,
+body.skin-studio .ch-follow {
+  box-shadow: none;
+}
+body.skin-studio #stage {
+  padding: 0 8px 8px 0;
+}
+
+/* your messages: a raised neutral bubble, the reply is what matters */
+body.skin-studio .ch-user {
+  max-width: min(72%, 600px);
+  margin: 32px 0 12px auto;
+  padding: 8px 16px;
+  border: 1px solid var(--s-line);
+  border-radius: 16px 16px 4px 16px;
+  background: var(--s-raised);
+}
+body.skin-studio .ch-user,
+body.skin-studio .ch-user .ch-user-text,
+body.skin-studio .ch-user .ch-said,
+body.skin-studio .ch-user .scr {
+  color: var(--s-text) !important;
+}
+body.skin-studio .ch-paste {
+  border-left-color: var(--s-line-strong);
+}
+body.skin-studio .ch-paste summary {
+  color: var(--s-faint);
+}
+body.skin-studio .ch-paste-body {
+  color: var(--s-soft);
+  background: rgba(0, 0, 0, 0.2);
+}
+body.skin-studio .ch-thumb {
+  border-color: var(--s-line-strong);
+  border-radius: 8px;
+}
+
+/* no italics, no decoration in the steps */
+body.skin-studio .ch-steps-head,
+body.skin-studio .ch-steps-head *,
+body.skin-studio .ch-tool-head,
+body.skin-studio .ch-tool-head *,
+body.skin-studio .ch-note,
+body.skin-studio em {
+  font-style: normal;
+}
+body.skin-studio .ch-steps-head {
+  font-size: 13px;
+}
+body.skin-studio .ch-task {
+  background: none;
+  border-radius: var(--r-md);
+}
+body.skin-studio .ch-task b {
+  font-weight: 400;
+  font-size: 12px;
+  color: var(--s-faint);
+}
+body.skin-studio .md code {
+  color: var(--s-text);
+  background: rgba(236, 235, 232, 0.07);
+}
+body.skin-studio .md strong {
+  font-weight: 500;
+  color: var(--s-text);
+}
+
+/* radius by size: controls 8, not every control a pill */
+body.skin-studio .chip,
+body.skin-studio .hud-tabs button,
+body.skin-studio .ch-stop,
+body.skin-studio .ch-follow,
+body.skin-studio .ch-wait-actions button,
+body.skin-studio .st-pick-slot .pane-pick {
+  border-radius: var(--r-sm);
+}
+body.skin-studio .chip {
+  height: 32px;
+  padding: 0 12px;
+  border-color: var(--s-line-strong) !important;
+}
+body.skin-studio .chip[aria-pressed="true"],
+body.skin-studio .chip.on {
+  color: var(--s-text);
+  border-color: rgba(236, 235, 232, 0.22) !important;
+  background: var(--s-active);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+body.skin-studio .ch-option.picked,
+body.skin-studio .ch-wait-actions .primary {
+  color: #141413;
+  border-color: var(--s-text);
+  background: var(--s-text);
+}
+body.skin-studio .ch-wait-actions .primary:hover {
+  background: #ffffff;
+}
+body.skin-studio .ch-option:hover:not(:disabled) {
+  border-color: rgba(236, 235, 232, 0.22);
+  background: var(--s-hover);
+}
+body.skin-studio .ch-wait {
+  border-color: var(--s-line-strong);
+  background: var(--s-raised);
+}
+
+/* the composer: one panel, one hairline */
+body.skin-studio .ch-input {
+  gap: 4px;
+  padding: 12px 8px 8px 16px;
+  border-color: var(--s-line-strong);
+  border-radius: 16px;
+  background: var(--s-raised);
+  transition: border-color 160ms var(--s-ease);
+}
+body.skin-studio .ch-input:focus-within {
+  border-color: rgba(236, 235, 232, 0.18);
+}
+body.skin-studio .ch-input textarea {
+  min-height: 40px;
+}
+body.skin-studio .st-bar {
+  min-height: 32px;
+  gap: 4px;
+}
+body.skin-studio .st-pick-slot .pane-pick {
+  height: 28px;
+  padding: 0 8px;
+  font-size: 12px;
+  color: var(--s-faint);
+}
+body.skin-studio .st-send {
+  width: 32px;
+  height: 32px;
+  border-radius: var(--r-sm);
+  color: var(--s-faint);
+  background: rgba(236, 235, 232, 0.06);
+  transition: background-color 160ms var(--s-ease), color 160ms var(--s-ease), transform 120ms var(--s-ease);
+}
+body.skin-studio .st-send:active {
+  transform: scale(0.97);
+}
+body.skin-studio .ch-follow {
+  padding: 4px 12px;
+  background: var(--s-raised);
+}
+body.skin-studio .ch-stop {
+  padding: 2px 8px;
+  font-size: 12px;
+  color: var(--s-faint);
+}
+body.skin-studio .ch-status {
+  padding: 4px 4px 8px;
+}
+
+/* the live dot only moves while Claude is working */
+body.skin-studio .dot {
+  width: 8px;
+  height: 8px;
+  margin: 0 4px 0 12px;
+  animation: none;
+}
+body.skin-studio .pane[data-activity="working"] .dot,
+body.skin-studio .pane[data-activity="thinking"] .dot,
+body.skin-studio .pane[data-activity="tool"] .dot {
+  animation: st-pulse 1.6s var(--s-ease) infinite;
+}
+body.skin-studio .pane[data-activity="waiting"] .dot {
+  background: #e5a54b;
+}
+body.skin-studio .pane[data-activity="idle"] .dot,
+body.skin-studio .pane[data-activity="typing"] .dot {
+  background: #4cc38a;
+}
+
+/* pane header: tools stay out of the way until you look for them */
+body.skin-studio .pane-head {
+  height: 48px;
+}
+body.skin-studio .pane-btn {
+  width: 32px;
+  height: 32px;
+}
+body.skin-studio .pane-btn svg {
+  stroke-width: 1.5;
+}
+body.skin-studio .pane-cwd {
+  font-weight: 500;
+  font-size: 14px;
+}
+
+/* sidebar: one row height, one column for icons and counts */
+body.skin-studio .side-head {
+  height: 40px;
+  padding: 0 0 0 4px;
+}
+body.skin-studio .side-head > span {
+  font-weight: 500;
+  font-size: 13px;
+  color: var(--s-text);
+}
+body.skin-studio .side-search {
+  margin: 0 4px 16px;
+  padding: 0 12px;
+  height: 32px;
+  border-radius: var(--r-sm);
+}
+body.skin-studio .proj-row,
+body.skin-studio .sess {
+  min-height: 32px;
+}
+body.skin-studio .sess {
+  margin: 2px 0;
+  padding: 6px 8px 6px 32px;
+  font-size: 13px;
+}
+body.skin-studio .project {
+  margin: 2px 0;
+}
+body.skin-studio .project.open {
+  margin-bottom: 12px;
+}
+body.skin-studio .proj-name b {
+  font-size: 13px;
+}
+body.skin-studio .proj-name small,
+body.skin-studio .sess span,
+body.skin-studio .proj-sync-n,
+body.skin-studio .sess-tag {
+  font: 400 12px/16px var(--mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--s-faint);
+  border: 0;
+  background: none;
+  padding: 0;
+}
+body.skin-studio .proj-btn,
+body.skin-studio .proj-btn[class*="danger"],
+body.skin-studio .proj-btn[class*="del"] {
+  border: 0 !important;
+  box-shadow: none !important;
+  color: var(--s-faint);
+  background: none;
+}
+body.skin-studio .proj-btn:hover {
+  color: var(--s-text);
+  background: var(--s-active);
+}
+body.skin-studio .proj-row .proj-btn {
+  opacity: 0;
+  transition: opacity 120ms var(--s-ease);
+}
+body.skin-studio .proj-row:hover .proj-btn,
+body.skin-studio .proj-row:focus-within .proj-btn,
+body.skin-studio .proj-row .proj-btn.on,
+body.skin-studio .proj-row .proj-btn[aria-pressed="true"] {
+  opacity: 1;
+}
+body.skin-studio .sess.live i {
+  background: var(--clay);
+}
+body.skin-studio .layouts-title,
+body.skin-studio .layouts-head button {
+  font-size: 12px;
+  color: var(--s-faint);
+}
+
+/* rail: same 36 box for every icon, 4 between */
+body.skin-studio #rail {
+  width: 56px;
+  padding: 4px 0 4px;
+}
+body.skin-studio .rail-new {
+  margin-bottom: 8px;
+}
+body.skin-studio #bell-n {
+  top: 2px;
+  right: 2px;
+  min-width: 16px;
+  height: 16px;
+  border-radius: 8px;
+  font: 500 10px/16px var(--font);
+  font-variant-numeric: tabular-nums;
+  color: var(--s-window);
+  background: var(--s-text);
+}
+body.skin-studio .st-mark {
+  width: 16px;
+  height: 16px;
+}
+body.skin-studio .brand {
+  font-weight: 500;
+  color: var(--s-text);
+}
+
+/* ---- the Claude card: Claude is the one bright thing on the screen ------ */
+body.skin-studio #hud {
+  width: 288px;
+}
+body.skin-studio .hud-head {
+  padding: 12px 12px 0 16px;
+  font-size: 13px;
+}
+body.skin-studio .hud-head > span:first-child {
+  font-weight: 500;
+}
+body.skin-studio #hud-link {
+  font: 400 12px var(--font);
+}
+body.skin-studio #hud-top {
+  margin: 0 16px;
+}
+body.skin-studio #entity {
+  margin: 4px auto 8px;
+}
+
+/* model and effort: one quiet line, not two tiles */
+body.skin-studio #power {
+  display: flex;
+  gap: 16px;
+  margin: 0 0 4px;
+  padding: 0;
+}
+body.skin-studio #power > span {
+  flex: none;
+  padding: 0;
+  background: none;
+  border: 0;
+}
+body.skin-studio #power i {
+  font-size: 12px;
+}
+body.skin-studio #power b {
+  font-weight: 500;
+  font-size: 13px;
+}
+body.skin-studio #status {
+  min-height: 24px;
+  padding: 8px 0 0;
+  font-size: 16px;
+  font-weight: 500;
+}
+body.skin-studio[data-activity="waiting"] #status {
+  color: #e5a54b;
+}
+body.skin-studio #detail {
+  padding: 0 0 12px;
+  font-size: 13px;
+  color: var(--s-soft);
+}
+
+/* figures as rows: label left, value right, hairlines between */
+body.skin-studio #stats,
+body.skin-studio #cost {
+  display: block;
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid var(--s-line);
+}
+body.skin-studio #stats > div,
+body.skin-studio #cost > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  min-height: 32px;
+  padding: 6px 0;
+  border: 0 !important;
+  border-bottom: 1px solid var(--s-line) !important;
+  border-radius: 0;
+  background: none;
+}
+body.skin-studio #stats dt,
+body.skin-studio #cost dt {
+  font-size: 13px;
+  color: var(--s-soft);
+}
+body.skin-studio #stats dd,
+body.skin-studio #cost dd {
+  margin: 0;
+  font: 400 13px var(--mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--s-text);
+}
+body.skin-studio #ctx,
+body.skin-studio #limits {
+  width: 100%;
+  margin: 0;
+  padding: 10px 0;
+  border: 0;
+  border-bottom: 1px solid var(--s-line);
+  border-radius: 0;
+  background: none;
+  font-size: 13px;
+}
+body.skin-studio #ctx:hover {
+  background: none;
+}
+body.skin-studio #ctx:hover .label {
+  color: var(--s-text);
+}
+body.skin-studio #ctx .label,
+body.skin-studio #limits {
+  color: var(--s-soft);
+}
+body.skin-studio #limits b,
+body.skin-studio #limits strong {
+  font-weight: 400;
+  color: var(--s-soft);
+}
+body.skin-studio #limits small,
+body.skin-studio #limits .limits-age {
+  font: 400 12px var(--mono);
+  color: var(--s-faint);
+}
+body.skin-studio #ctx .bar,
+body.skin-studio #limits .bar {
+  height: 4px;
+  margin-top: 6px;
+  background: rgba(236, 235, 232, 0.08);
+}
+/* bars are neutral; they only turn warm when a limit is close */
+body.skin-studio #ctx-fill,
+body.skin-studio #limits .bar > * {
+  background: var(--s-soft) !important;
+}
+body.skin-studio #limits .warn .bar > *,
+body.skin-studio #limits .hot .bar > *,
+body.skin-studio #limits .bar > .warn,
+body.skin-studio #limits .bar > .hot {
+  background: #e5a54b !important;
+}
+body.skin-studio .hud-split {
+  margin: 0 16px;
+  opacity: 0.6;
+}
+body.skin-studio .hud-tabs {
+  gap: 4px;
+  padding: 8px 12px 4px;
+}
+body.skin-studio .hud-tabs button {
+  height: 28px;
+  padding: 0 8px;
+  font-size: 13px;
+}
+body.skin-studio .hud-tabs button[aria-selected="true"] {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+body.skin-studio #hud-list {
+  padding: 4px 12px 12px;
+  font-size: 13px;
+}
+body.skin-studio #hud-list .heading,
+body.skin-studio #hud-list .heading button {
+  font-size: 12px;
+  color: var(--s-faint);
+}
+
+/* settings: the design note */
+body.skin-studio .set-pane h2 {
+  font-weight: 500;
+}
+body.skin-studio .set-pane h3,
+body.skin-studio .set-block > h3 {
+  font-weight: 500;
+  font-size: 12px;
+}
+body.skin-studio .settings-title {
+  font-weight: 500;
+}
+body.skin-studio .settings-panel {
+  border-radius: 16px;
+  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.4);
+}
+
+/* motion: one curve, colour and surface only */
+body.skin-studio .rail-btn,
+body.skin-studio .side-add,
+body.skin-studio .proj-row,
+body.skin-studio .sess,
+body.skin-studio .pane-btn,
+body.skin-studio .pane-cwd,
+body.skin-studio .hud-tabs button,
+body.skin-studio .chip,
+body.skin-studio .set-tab {
+  transition: background-color 140ms var(--s-ease), color 140ms var(--s-ease);
+}
+
+/* sync status: a quiet glyph, colour only when something needs the user */
+body.skin-studio .proj-sync {
+  height: 24px;
+  padding: 0 6px;
+  border: 0 !important;
+  border-radius: 6px;
+  background: none;
+  color: var(--s-faint);
+  filter: none;
+  opacity: 1;
+  font-weight: 400;
+  animation: none;
+}
+body.skin-studio .proj-sync svg {
+  width: 13px;
+  height: 13px;
+  stroke-width: 1.5;
+}
+body.skin-studio .proj-sync .proj-sync-n {
+  font: 400 12px var(--mono);
+  font-variant-numeric: tabular-nums;
+}
+body.skin-studio .proj-sync:hover {
+  background: var(--s-active);
+  color: var(--s-text);
+}
+body.skin-studio .proj-sync.ok {
+  color: var(--s-faint);
+}
+body.skin-studio .proj-sync.me,
+body.skin-studio .proj-sync.me:hover {
+  background: none;
+  color: var(--clay);
+  filter: none;
+}
+body.skin-studio .proj-sync.conflict,
+body.skin-studio .proj-sync.problem,
+body.skin-studio .proj-sync.held {
+  color: #e5a54b;
+}
+
+/* plan limits read as rows, same size as the rest of the card */
+body.skin-studio #limits .limits-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 4px;
+  font: 400 13px var(--font);
+  color: var(--s-soft);
+}
+body.skin-studio #limits .limits-age {
+  font: 400 12px var(--font) !important;
+  color: var(--s-faint);
+}
+body.skin-studio #limits .limit {
+  padding: 6px 0;
+}
+body.skin-studio #limits .limit .row {
+  display: flex;
+  justify-content: space-between;
+  color: var(--s-text);
+}
+body.skin-studio #limits .limit b {
+  font: 400 13px var(--mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--s-text);
+}
+body.skin-studio #limits .limit small {
+  display: block;
+  margin-top: 4px;
+  font: 400 12px var(--font) !important;
+  color: var(--s-faint);
+}
+body.skin-studio #ctx .label {
+  font-size: 13px !important;
+}
+
+/* tabs never wrap; the last ones scroll */
+body.skin-studio .hud-tabs {
+  flex-wrap: nowrap !important;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+body.skin-studio .hud-tabs button {
+  flex: none;
+}
+body.skin-studio #status-text {
+  display: inline-block;
+}
+body.skin-studio #status-text::first-letter {
+  text-transform: uppercase;
+}
+
+/* switches: a rounded track, the knob is the only bright thing */
+body.skin-studio input.switch {
+  width: 32px;
+  height: 20px;
+  border: 0;
+  border-radius: 10px;
+  background: rgba(236, 235, 232, 0.14);
+  transition: background-color 140ms var(--s-ease);
+}
+body.skin-studio input.switch::after {
+  top: 3px;
+  left: 3px;
+  width: 14px;
+  height: 14px;
+  border-radius: 7px;
+  background: var(--s-soft);
+  box-shadow: none;
+  transition: transform 160ms var(--s-ease), background-color 140ms var(--s-ease);
+}
+body.skin-studio input.switch:checked {
+  background: var(--clay);
+}
+body.skin-studio input.switch:checked::after {
+  transform: translateX(12px);
+  background: #fff;
+  box-shadow: none;
+}
+body.skin-studio input.switch:focus-visible {
+  outline: 2px solid rgba(236, 235, 232, 0.4);
+}
+
+/* ==========================================================================
+   Flat workbench (same build as DownLite): edge-to-edge panels split by
+   hairlines, no floating rounded cards. Sidebar and rail sit on the deepest
+   surface, the work area on the page surface, the Claude panel on a card.
+   ========================================================================== */
+body.skin-studio {
+  --s-deep: #0f0f10;
+  --s-page: #141415;
+  --s-card: #19191b;
+  --s-raised: #232325;
+  --s-text: #ededed;
+  --s-soft: #a1a1a6;
+  --s-faint: #85858b;
+  --s-hover: rgba(237, 237, 237, 0.06);
+  --s-active: rgba(237, 237, 237, 0.08);
+  --s-line: rgba(237, 237, 237, 0.08);
+  --s-line-strong: rgba(237, 237, 237, 0.14);
+  background: var(--s-deep);
+}
+body.skin-studio #titlebar {
+  background: var(--s-deep);
+  border-bottom: 1px solid var(--s-line);
+}
+body.skin-studio #stage {
+  padding: 0 !important;
+  gap: 0 !important;
+  background: var(--s-deep);
+}
+body.skin-studio #rail {
+  background: var(--s-deep);
+  border-right: 1px solid var(--s-line);
+}
+body.skin-studio #side {
+  background: var(--s-deep);
+  border-right: 1px solid var(--s-line);
+}
+body.skin-studio #work {
+  background: var(--s-page);
+  border: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+}
+body.skin-studio #hud {
+  background: var(--s-card);
+  border: 0 !important;
+  border-left: 1px solid var(--s-line) !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+}
+body.skin-studio #side-divider,
+body.skin-studio #hud-divider {
+  width: 4px;
+  margin: 0 -2px;
+  position: relative;
+  z-index: 3;
+  background: transparent;
+}
+
+/* search: one hairline box with a glass icon, focus shows the accent */
+body.skin-studio .side-search {
+  height: 32px;
+  margin: 0 12px 8px;
+  padding: 0 10px 0 32px;
+  border: 1px solid var(--s-line) !important;
+  border-radius: 8px;
+  outline: 0;
+  box-shadow: none !important;
+  background: var(--s-page) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%2385858b' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='m20 20-3.5-3.5'/%3E%3C/svg%3E") no-repeat 11px center;
+  font: 400 13px var(--font);
+  color: var(--s-text);
+  transition: border-color 140ms var(--s-ease);
+}
+body.skin-studio .side-search:hover {
+  border-color: var(--s-line-strong) !important;
+}
+body.skin-studio .side-search:focus {
+  border-color: rgba(var(--clay-rgb), 0.7) !important;
+  box-shadow: 0 0 0 2px rgba(var(--clay-rgb), 0.25) !important;
+}
+
+/* pane header: 44px bar on the page surface, hairline under it */
+body.skin-studio .pane-head {
+  height: 44px;
+  padding: 0 8px 0 12px;
+  gap: 4px;
+  background: var(--s-page);
+  border-bottom: 1px solid var(--s-line) !important;
+}
+body.skin-studio .pane-cwd {
+  font: 500 13px var(--font);
+  padding: 0 8px;
+  height: 28px;
+}
+/* status dot: gone while idle; a small clay dot only while Claude works */
+body.skin-studio .pane .dot {
+  width: 6px;
+  height: 6px;
+  margin: 0 2px 0 4px;
+  border-radius: 3px;
+  background: var(--clay);
+  box-shadow: none !important;
+  animation: none !important;
+}
+body.skin-studio .pane[data-activity="idle"] .dot,
+body.skin-studio .pane[data-activity="typing"] .dot,
+body.skin-studio .pane[data-activity="offline"] .dot {
+  display: none;
+}
+body.skin-studio .pane[data-activity="waiting"] .dot {
+  background: #e5a54b;
+}
+
+/* labels inside the buttons never show; titles explain them */
+body.skin-studio .pane-btn > span {
+  display: none !important;
+}
+body.skin-studio .pane-btn {
+  width: 28px !important;
+  height: 28px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  border-radius: 6px !important;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+}
+body.skin-studio .pane-btn svg {
+  width: 14px !important;
+  height: 14px !important;
+}
+
+/* Chat / Terminal / Map / Plan: one segmented control */
+body.skin-studio .st-seg {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  margin-right: 4px;
+  border: 1px solid var(--s-line);
+  border-radius: 8px;
+  background: var(--s-deep);
+}
+body.skin-studio .st-seg .pane-btn {
+  width: auto !important;
+  height: 24px !important;
+  padding: 0 10px !important;
+  gap: 6px;
+  border-radius: 6px !important;
+  font: 400 12px var(--font);
+  color: var(--s-soft);
+}
+body.skin-studio .st-seg .pane-btn > .st-seg-label {
+  display: inline !important;
+}
+body.skin-studio .st-seg .pane-btn svg {
+  width: 13px !important;
+  height: 13px !important;
+}
+body.skin-studio .st-seg .pane-btn:hover {
+  background: transparent;
+  color: var(--s-text);
+}
+body.skin-studio .st-seg .pane-btn[aria-pressed="true"] {
+  background: var(--s-raised);
+  color: var(--s-text);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 0 0 1px var(--s-line);
+}
+body.skin-studio .st-seg .pane-btn[aria-pressed="true"] svg {
+  stroke: var(--s-text);
+}
+body.skin-studio .st-head-sep {
+  width: 1px;
+  height: 16px;
+  margin: 0 4px;
+  background: var(--s-line-strong);
+}
+
+/* Claude panel head: plain, the link state is quiet text */
+body.skin-studio .hud-head {
+  height: 44px;
+  padding: 0 12px 0 16px !important;
+  border-bottom: 1px solid var(--s-line) !important;
+  margin-bottom: 8px;
+}
+body.skin-studio #hud-link,
+body.skin-studio #hud-link.on {
+  color: var(--s-faint) !important;
+  font: 400 12px var(--font);
+}
+
+/* composer sits on the page, a card one step up */
+body.skin-studio .ch-input {
+  background: var(--s-card) !important;
+  border: 1px solid var(--s-line-strong) !important;
+  border-radius: 12px !important;
+}
+body.skin-studio .ch-user {
+  background: var(--s-raised);
+  border-radius: 12px !important;
+}
+
+/* ---------------------------------------------------------------------------
+   Sidebar toggle (top left, Ctrl+Shift+S) and a sidebar that folds away.
+   --------------------------------------------------------------------------- */
+body.skin-studio #titlebar .st-side-toggle {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 32px;
+  height: 28px;
+  margin: 0 2px 0 10px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--s-soft);
+  -webkit-app-region: no-drag;
+}
+body.skin-studio #titlebar .st-side-toggle:hover {
+  background: rgba(237, 237, 237, 0.06);
+  color: var(--s-text);
+}
+body.skin-studio #titlebar .st-side-toggle[aria-pressed="true"],
+body.skin-studio.side-on #titlebar .st-side-toggle {
+  color: var(--s-text);
+}
+/* Both side panels slide out by their own width while the middle grows. */
+body.skin-studio #stage {
+  overflow: hidden;
+}
+body.skin-studio #rail {
+  position: relative;
+  z-index: 3;
+  background: var(--s-deep, #0f0f10);
+}
+body.skin-studio #side,
+body.skin-studio #hud {
+  display: flex !important;
+}
+body.skin-studio.st-ready #side,
+body.skin-studio.st-ready #hud {
+  transition: margin 280ms cubic-bezier(0.22, 1, 0.36, 1), opacity 200ms ease, visibility 0s;
+}
+body.skin-studio:not(.side-on) #side {
+  margin-left: calc(-1 * var(--st-side-w, 248px));
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+body.skin-studio:not(.hud-on) #hud,
+body.skin-studio.op-float.hud-no-tabs #hud {
+  margin-right: calc(-1 * var(--st-hud-w, 264px));
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+body.skin-studio.st-ready:not(.side-on) #side,
+body.skin-studio.st-ready:not(.hud-on) #hud {
+  transition: margin 280ms cubic-bezier(0.22, 1, 0.36, 1), opacity 200ms ease, visibility 0s 280ms;
+}
+body.skin-studio.dragging-x #side,
+body.skin-studio.dragging-x #hud {
+  transition: none;
+}
+@media (max-width: 860px) {
+  body.skin-studio #hud {
+    display: none !important;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  body.skin-studio #side,
+  body.skin-studio #hud {
+    transition: none !important;
+  }
+}
+body.skin-studio #titlebar .st-hud-toggle {
+  margin: 0 6px 0 2px;
+}
+body.skin-studio:not(.hud-on) #titlebar .st-hud-toggle {
+  color: var(--s-soft);
+}
+
+/* "Pop out" instead of the link state */
+body.skin-studio #hud-link {
+  display: none !important;
+}
+body.skin-studio #hud .op-pop {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  width: auto;
+  height: 26px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--s-faint);
+  font: 400 12px var(--font);
+}
+body.skin-studio #hud .op-pop:hover {
+  background: rgba(237, 237, 237, 0.06);
+  color: var(--s-text);
+}
+body.skin-studio #hud .op-pop svg {
+  width: 12px;
+  height: 12px;
+}
+
+/* ---------------------------------------------------------------------------
+   Operator readouts, compressed: numbers as tiles, limits as one-line rows.
+   --------------------------------------------------------------------------- */
+body.skin-studio #hud #entity {
+  height: 132px !important;
+  width: 100%;
+  object-fit: contain;
+}
+body.skin-studio #hud #power {
+  margin: 4px 0 0;
+}
+body.skin-studio #hud #status {
+  margin-top: 12px;
+}
+body.skin-studio #hud #stats,
+body.skin-studio #hud #cost {
+  display: grid;
+  gap: 1px;
+  margin: 12px 0 0;
+  padding: 0;
+  border: 1px solid var(--s-line, rgba(237, 237, 237, 0.08));
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--s-line, rgba(237, 237, 237, 0.08));
+}
+body.skin-studio #hud #stats {
+  grid-template-columns: repeat(3, 1fr);
+}
+body.skin-studio #hud #cost {
+  grid-template-columns: repeat(2, 1fr);
+  cursor: pointer;
+}
+body.skin-studio #hud #stats > div,
+body.skin-studio #hud #cost > div {
+  display: flex;
+  flex-direction: column-reverse;
+  align-items: flex-start;
+  gap: 2px;
+  min-width: 0;
+  margin: 0;
+  padding: 8px 10px;
+  border: 0;
+  background: #19191b;
+}
+body.skin-studio #hud #stats dt,
+body.skin-studio #hud #cost dt {
+  font: 400 11px var(--font);
+  color: var(--s-faint);
+  white-space: nowrap;
+}
+body.skin-studio #hud #stats dd,
+body.skin-studio #hud #cost dd {
+  margin: 0;
+  font: 500 14px var(--mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--s-text);
+}
+body.skin-studio #hud #cost:hover > div {
+  background: #1e1e20;
+}
+
+body.skin-studio #hud #ctx {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  row-gap: 6px;
+  margin: 14px 0 0;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+body.skin-studio #hud #ctx > .row {
+  display: contents;
+}
+body.skin-studio #hud #ctx .label,
+body.skin-studio #hud #ctx-bili-row .label {
+  font: 400 12px var(--font) !important;
+  color: var(--s-soft);
+}
+body.skin-studio #hud #ctx-text {
+  font: 400 12px var(--mono);
+  color: var(--s-text);
+  text-align: right;
+}
+body.skin-studio #hud #ctx .bar {
+  grid-column: 1 / -1;
+  height: 3px;
+  margin: 0;
+}
+body.skin-studio #hud #ctx-bili {
+  font: 400 11px var(--mono);
+  color: var(--s-faint);
+  text-align: right;
+}
+body.skin-studio #hud #ctx-bili-row[hidden] {
+  display: none;
+}
+
+body.skin-studio #limits {
+  margin: 14px 0 0;
+  padding: 0;
+  border: 0;
+}
+body.skin-studio #limits .limits-head {
+  margin: 0 0 6px;
+  font-size: 12px;
+  color: var(--s-faint);
+}
+body.skin-studio #limits .limit {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: baseline;
+  column-gap: 8px;
+  row-gap: 5px;
+  padding: 5px 0;
+  margin: 0;
+  border: 0;
+}
+body.skin-studio #limits .limit > .row {
+  display: contents;
+}
+body.skin-studio #limits .limit > .row > span {
+  grid-column: 1;
+  grid-row: 1;
+  font-size: 12px;
+  color: var(--s-soft);
+  white-space: nowrap;
+}
+body.skin-studio #limits .limit small {
+  grid-column: 2;
+  grid-row: 1;
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: right;
+  font-size: 11px !important;
+  color: var(--s-faint);
+}
+body.skin-studio #limits .limit > .row > b {
+  grid-column: 3;
+  grid-row: 1;
+  font: 500 12px var(--mono);
+  color: var(--s-text);
+}
+body.skin-studio #limits .limit > .bar {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  height: 3px;
+  margin: 0;
+}
+body.skin-studio #titlebar {
+  align-items: center;
+}
+body.skin-studio #titlebar .st-side-toggle {
+  align-self: center;
+}
+
+/* ---------------------------------------------------------------------------
+   Operator, in three parts split by hairlines: Claude (avatar, model, what it
+   is doing), this session (numbers, context, cost), the plan limits.
+   CSS only: popping Claude out moves these same nodes.
+   --------------------------------------------------------------------------- */
+body.skin-studio #hud #hud-top > * {
+  flex: none;
+}
+body.skin-studio #hud #status {
+  margin-top: 12px;
+}
+body.skin-studio #hud #detail {
+  min-height: 14px;
+  margin: 0;
+  padding: 2px 0 14px;
+  border-bottom: 1px solid rgba(237, 237, 237, 0.08);
+}
+body.skin-studio #hud #stats {
+  order: 1;
+  margin-top: 14px;
+}
+body.skin-studio #hud #ctx {
+  order: 2;
+}
+/* Cost: one quiet line under the context, not a second row of tiles. */
+body.skin-studio #hud #cost {
+  order: 3;
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  margin: 10px 0 0;
+  padding: 0 0 14px;
+  border: 0;
+  border-bottom: 1px solid rgba(237, 237, 237, 0.08);
+  border-radius: 0;
+  background: none;
+  overflow: visible;
+}
+body.skin-studio #hud #cost::before {
+  content: "Cost";
+  margin-right: auto;
+  font: 400 12px var(--font);
+  color: var(--s-soft);
+}
+body.skin-studio #hud #cost > div {
+  flex-direction: row-reverse;
+  align-items: baseline;
+  gap: 5px;
+  padding: 0;
+  background: none;
+}
+body.skin-studio #hud #cost > div + div::before {
+  content: "·";
+  order: 1;
+  margin-right: 1px;
+  color: var(--s-faint);
+}
+body.skin-studio #hud #cost dt {
+  font-size: 0;
+}
+body.skin-studio #hud #cost dt::after {
+  font: 400 11px var(--font);
+  color: var(--s-faint);
+}
+body.skin-studio #hud #cost > div:first-of-type dt::after {
+  content: "session";
+}
+body.skin-studio #hud #cost > div:last-of-type dt::after {
+  content: "project";
+}
+body.skin-studio #hud #cost dd {
+  font: 500 12px var(--mono);
+}
+body.skin-studio #hud #cost:hover > div {
+  background: none;
+}
+body.skin-studio #hud #cost:hover dd {
+  color: #d97757;
+}
+body.skin-studio #limits {
+  order: 4;
+  margin-top: 12px;
+  padding-bottom: 12px;
+}
+
+/* Paths in Claude's replies: click opens, right-click shows more. */
+body.skin-studio .ch-path,
+.ch-path {
+  cursor: pointer;
+  text-decoration: underline;
+  text-decoration-color: rgba(237, 237, 237, 0.25);
+  text-underline-offset: 3px;
+  transition: color 120ms, text-decoration-color 120ms;
+}
+.ch-path:hover {
+  color: #d97757;
+  text-decoration-color: currentColor;
+}
+.ch-path-gone {
+  color: #e5484d !important;
+}
+body.skin-studio #hud #entity {
+  display: block;
+  width: 100% !important;
+  max-width: none !important;
+}
+
+/* ---------------------------------------------------------------------------
+   Readouts where they are looked for: cost next to the project's name,
+   context as a ring in the composer, plan limits behind a ring on the rail.
+   The operator keeps Claude and the session's numbers.
+   --------------------------------------------------------------------------- */
+.pane-cost,
+.pane-ctx {
+  display: none;
+}
+body.skin-studio .pane-cost:not([hidden]) {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  height: 22px;
+  margin-left: 8px;
+  padding: 0 8px;
+  border: 1px solid rgba(237, 237, 237, 0.08);
+  border-radius: 6px;
+  background: none;
+  font: 500 12px var(--mono);
+  font-variant-numeric: tabular-nums;
+  color: #a1a1a6;
+  cursor: pointer;
+}
+body.skin-studio .pane-cost:hover {
+  color: #ededed;
+  background: #232325;
+}
+body.skin-studio .pane-ctx:not([hidden]) {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  height: 28px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  font: 400 12px var(--mono);
+  color: #a1a1a6;
+  cursor: pointer;
+}
+body.skin-studio .pane-ctx:hover {
+  background: #232325;
+  color: #ededed;
+}
+body.skin-studio .pane-ctx circle,
+body.skin-studio .st-usage-btn circle {
+  fill: none;
+  stroke: rgba(237, 237, 237, 0.16);
+  stroke-width: 2.5;
+}
+body.skin-studio .pane-ctx circle.fill,
+body.skin-studio .st-usage-btn circle.fill {
+  stroke: #ededed;
+  stroke-linecap: round;
+  stroke-dasharray: 0 100;
+  transform: rotate(-90deg);
+  transform-origin: 50% 50%;
+  transition: stroke-dasharray 400ms ease-out;
+}
+body.skin-studio .pane-ctx.high circle.fill,
+body.skin-studio .st-usage-btn.high circle.fill {
+  stroke: #d97757;
+}
+body.skin-studio #st-usage {
+  position: fixed;
+  z-index: 60;
+  width: 300px;
+  padding: 14px 16px 8px;
+  border: 1px solid rgba(237, 237, 237, 0.1);
+  border-radius: 10px;
+  background: #19191b;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+}
+body.skin-studio #st-usage[hidden] {
+  display: none;
+}
+body.skin-studio #st-usage #limits {
+  margin: 0;
+  padding: 0;
+}
+body.skin-studio #hud #ctx,
+body.skin-studio #hud #cost {
+  display: none;
+}
+body.skin-studio #hud #entity {
+  height: var(--st-entity-h, 132px) !important;
+}
+body.skin-studio #hud #detail {
+  border-bottom: 0;
+  padding-bottom: 8px;
+}
+body.skin-studio #hud #stats {
+  margin: 10px 0 14px;
+}
+/* Both bars of the operator: a full hairline with a grip, brighter on hover. */
+body.skin-studio .hud-split {
+  height: 11px;
+  margin: 0;
+  opacity: 1;
+  flex: none;
+}
+body.skin-studio #hud > .hud-split {
+  margin: 0 16px;
+}
+body.skin-studio .hud-split::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 5px;
+  height: 1px;
+  background: rgba(237, 237, 237, 0.08);
+}
+body.skin-studio .hud-split::after {
+  left: calc(50% - 16px);
+  right: calc(50% - 16px);
+  top: 4px;
+  height: 3px;
+  background: rgba(237, 237, 237, 0.22);
+}
+body.skin-studio .hud-split:hover::after,
+body.skin-studio.dragging-y .hud-split::after {
+  left: 0;
+  right: 0;
+  background: #d97757;
+}
+
+/* ---------------------------------------------------------------------------
+   Scrollbars: never the system one. A thin rounded thumb, no arrows, no track.
+   --------------------------------------------------------------------------- */
+body.skin-studio,
+body.skin-studio * {
+  scrollbar-width: auto !important;
+  scrollbar-color: auto !important;
+}
+body.skin-studio ::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+  background: transparent;
+}
+body.skin-studio ::-webkit-scrollbar-button {
+  display: none;
+  width: 0;
+  height: 0;
+}
+body.skin-studio ::-webkit-scrollbar-track,
+body.skin-studio ::-webkit-scrollbar-corner {
+  background: transparent;
+}
+body.skin-studio ::-webkit-scrollbar-thumb {
+  min-height: 32px;
+  border: 3px solid transparent;
+  border-radius: 999px;
+  background: rgba(237, 237, 237, 0.14);
+  background-clip: content-box;
+}
+body.skin-studio ::-webkit-scrollbar-thumb:hover {
+  background: rgba(237, 237, 237, 0.3);
+  background-clip: content-box;
+}
+body.skin-studio ::-webkit-scrollbar-thumb:active {
+  background: rgba(237, 237, 237, 0.42);
+  background-clip: content-box;
+}
+body.skin-studio .hud-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+/* Small numbers of the sessions list: the interface font, readable at a glance. */
+body.skin-studio .proj-name small,
+body.skin-studio .sess span,
+body.skin-studio .proj-sync-n,
+body.skin-studio .proj-sync .proj-sync-n,
+body.skin-studio .sess-tag {
+  font: 500 12px/16px var(--font);
+  font-variant-numeric: tabular-nums;
+  color: #a1a1a6;
+}
+body.skin-studio .proj-sync.me .proj-sync-n,
+body.skin-studio .proj-sync.conflict .proj-sync-n,
+body.skin-studio .proj-sync.problem .proj-sync-n,
+body.skin-studio .proj-sync.held .proj-sync-n {
+  color: inherit;
+}
+
+/* Window buttons: full height of the title bar, so the hover fills it. */
+body.skin-studio #titlebar .win {
+  align-self: stretch;
+  display: flex;
+  align-items: stretch;
+  height: auto;
+}
+body.skin-studio #titlebar .win button {
+  width: 46px;
+  height: 100%;
+  border-radius: 0;
+  transition: background-color 120ms ease;
+}
+body.skin-studio #titlebar .win button:hover {
+  background: rgba(237, 237, 237, 0.08);
+}
+body.skin-studio #titlebar .win button:hover svg {
+  stroke: #ededed;
+}
+body.skin-studio #titlebar #win-close:hover {
+  background: #c42b1c;
+}
+body.skin-studio #titlebar #win-close:hover svg {
+  stroke: #fff;
+}
+
+/* Attached images: a quiet row above the message box. */
+body.skin-studio .attach {
+  border: 1px solid rgba(237, 237, 237, 0.08);
+  border-radius: 8px;
+  padding: 8px 10px;
+}
+body.skin-studio .attach-label,
+body.skin-studio .attach-clear {
+  font: 400 12px var(--font);
+  color: #a1a1a6;
+}
+body.skin-studio .attach-clear {
+  align-self: center;
+  height: 24px;
+  border-radius: 6px;
+}
+body.skin-studio .attach-clear:hover {
+  background: #232325;
+  color: #ededed;
+}
+body.skin-studio .attach-thumb {
+  border-radius: 6px;
+}
+body.skin-studio .attach.folded .attach-label {
+  flex: 1;
+  color: #a1a1a6;
+}
