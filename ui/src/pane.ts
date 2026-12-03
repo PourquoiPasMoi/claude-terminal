@@ -936,6 +936,7 @@ Thinking effort: ${effort}
     this.lastUsage = now;
     try {
       this.model.usage = await this.host.backend.usage(this.cwd, this.model.transcript);
+      this.model.bili = await this.host.backend.bili(this.model.transcript).catch(() => null);
       this.model.onChange("usage");
       this.drawPick();
     } catch (err) {

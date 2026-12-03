@@ -93,6 +93,16 @@ export interface Totals {
   unpriced: number;
 }
 
+/** What the bili context proxy reports for one conversation. */
+export interface BiliStatus {
+  /** Window bili keeps the conversation inside (0 = not reported). */
+  window: number;
+  /** Tokens bili has folded out of the live context. */
+  folded: number;
+  blocks: number;
+  origin: string;
+}
+
 export interface UsageReport {
   contextTokens: number;
   contextLimit: number;
@@ -580,6 +590,8 @@ export interface Backend {
   defaultCwd(): Promise<string>;
   pickFolder(start: string): Promise<string | null>;
   usage(cwd: string, transcript: string | null): Promise<UsageReport>;
+  /** Figures from the bili proxy for this conversation, null when it is not in use. */
+  bili(transcript: string | null): Promise<BiliStatus | null>;
   readFile(path: string): Promise<FileView>;
   /** One level of a folder, folders first. */
   listDir(path: string): Promise<DirEntry[]>;

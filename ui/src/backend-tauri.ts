@@ -39,6 +39,7 @@ import type {
   VisionChunk,
   UpdateProgress,
   UsageReport,
+  BiliStatus,
 } from "./backend";
 
 type PtyMessage = ArrayBuffer | number[] | { exit: number };
@@ -97,6 +98,9 @@ export function createBackend(): Backend {
 
     usage(cwd, transcript) {
       return invoke<UsageReport>("project_usage", { cwd, transcript });
+    },
+    bili(transcript) {
+      return invoke<BiliStatus | null>("bili_status", { transcript });
     },
 
     readFile(path) {

@@ -1,4 +1,4 @@
-import type { HookEvent, UsageReport } from "./backend";
+import type { BiliStatus, HookEvent, UsageReport } from "./backend";
 import type { Activity, Theme } from "./theme";
 
 const pad = (n: number) => String(n).padStart(2, "0");
@@ -57,6 +57,8 @@ export class PaneModel {
   files = new Map<string, FileEntry>();
   transcript: string | null = null;
   usage: UsageReport | null = null;
+  /** bili proxy figures for this conversation, null when it is not in use. */
+  bili: BiliStatus | null = null;
   cwd = "";
   /** Commands and helpers still running in the background, by tool call id. */
   background = new Map<string, BackgroundTask>();
@@ -87,6 +89,7 @@ export class PaneModel {
     this.tools = 0;
     this.transcript = null;
     this.usage = null;
+    this.bili = null;
     this.files.clear();
     this.onChange("stats");
     this.onChange("files");

@@ -1,4 +1,5 @@
 mod account;
+mod bili;
 mod brain;
 mod bundle;
 mod chat;
@@ -113,6 +114,7 @@ pub fn run() {
             pick_folder,
             default_cwd,
             usage::project_usage,
+            bili::bili_status,
             commands::list_commands,
             files::read_file,
             projectmap::map_scan,

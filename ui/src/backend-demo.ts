@@ -292,6 +292,9 @@ export function createBackend(): Backend {
         sessions: 9,
       };
     },
+    async bili() {
+      return null;
+    },
     async readFile(path) {
       if (/\.png$/.test(path)) {
         const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="160" height="100"><rect width="160" height="100" fill="#031"/><rect x="10" y="10" width="90" height="8" fill="#3f8"/><rect x="10" y="26" width="130" height="5" fill="#3f8" opacity=".5"/><rect x="10" y="38" width="110" height="5" fill="#3f8" opacity=".5"/></svg>';

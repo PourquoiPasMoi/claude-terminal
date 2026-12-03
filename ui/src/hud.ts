@@ -17,6 +17,7 @@ const el = <T extends HTMLElement = HTMLElement>(id: string) => document.getElem
 const pad = (n: number) => String(n).padStart(2, "0");
 
 function tokens(n: number): string {
+  if (n >= 1_000_000_000) return `${(n / 1_000_000_000).toFixed(1)}B`;
   if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(n >= 10_000_000 ? 0 : 1)}M`;
   if (n >= 1000) return `${Math.round(n / 1000)}k`;
   return String(n);
@@ -324,7 +325,8 @@ export class Hud {
       const share = Math.min(1, usage.contextTokens / limit);
       this.ctxFill.style.width = `${(share * 100).toFixed(1)}%`;
       this.ctxFill.classList.toggle("high", share > 0.8);
-      this.ctxText.textContent = `${Math.round(share * 100)}%  ${tokens(usage.contextTokens)} / ${tokens(limit)}`;
+      this.ctxText.textContent =
+        `${Math.round(share * 100)}%  ${tokens(usage.contextTokens)} / ${tokens(limit)}` + this.biliSuffix();
     } else {
       this.ctxFill.style.width = "0%";
       this.ctxText.textContent = "after first reply";
@@ -332,7 +334,8 @@ export class Hud {
     this.ctxRow.title =
       `Context used by this conversation, measured against ` +
       `${this.limitChoice ? "a fixed" : "the model's"} window of ${tokens(limit || 0)} tokens.\n` +
-      `Click to switch between the model's window, 200k and 1M.`;
+      `Click to switch between the model's window, 200k and 1M.` +
+      this.biliNote();
 
     this.costSession.textContent = usage.contextTokens ? money(usage.session.cost) : "--";
     this.costProject.textContent = money(usage.project.cost);
@@ -344,6 +347,25 @@ export class Hud {
       `On a subscription plan this is not what you are billed.\n` +
       `Project: ${usage.sessions} sessions, ${tokens(usage.project.output)} output tokens, ` +
       `${tokens(usage.project.cacheRead)} read from cache.${note}`;
+  }
+
+  /** " · bili +2.4M" after the context figures when bili has folded part of the conversation. */
+  private biliSuffix(): string {
+    const bili = this.model?.bili;
+    if (!bili) return "";
+    return bili.folded ? `  \u00b7  bili +${tokens(bili.folded)}` : "  \u00b7  bili";
+  }
+
+  private biliNote(): string {
+    const bili = this.model?.bili;
+    const used = this.model?.usage?.contextTokens ?? 0;
+    if (!bili) return "";
+    const held = bili.folded
+      ? `\nbili has folded ${tokens(bili.folded)} tokens in ${bili.blocks} blocks out of the live context; ` +
+        `with the live ${tokens(used)} the conversation holds ${tokens(used + bili.folded)}.`
+      : `\nbili is keeping this conversation; nothing folded yet.`;
+    const window = bili.window ? ` bili compresses against a window of ${tokens(bili.window)}.` : "";
+    return held + window;
   }
 
   private renderList(): void {
