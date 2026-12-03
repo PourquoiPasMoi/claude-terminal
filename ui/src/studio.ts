@@ -174,6 +174,7 @@ export class Studio {
     this.buildSideToggle();
     this.buildHudToggle();
     this.watchPanelWidths();
+    this.buildUptime();
     this.buildPopOut();
     this.buildUsage(bottom);
     this.buildClaudeSplit();
@@ -240,6 +241,13 @@ export class Studio {
     bar.setAttribute("role", "separator");
     bar.title = "Drag to make Claude's part taller or shorter. Double-click: back to its normal height.";
     detail.after(bar);
+    // One bar is enough: this one sizes Claude and the tabs take the rest, so
+    // the old bar above the tabs goes and its fixed height with it.
+    const top = document.getElementById("hud-top");
+    if (top) {
+      top.style.height = "";
+      top.classList.remove("sized");
+    }
     const apply = (px: number | null) => {
       if (px === null) document.body.style.removeProperty("--st-entity-h");
       else document.body.style.setProperty("--st-entity-h", `${Math.round(px)}px`);
@@ -317,6 +325,25 @@ export class Studio {
   }
 
   /** The side panels slide out by their own width: keep it where the styles can read it. */
+  /**
+   * The session's running time sits next to its cost in the active terminal's
+   * header (copied from the Operator panel's clock, which keeps counting).
+   */
+  private buildUptime(): void {
+    const source = document.getElementById("stat-uptime");
+    if (!source) return;
+    const chip = document.createElement("span");
+    chip.className = "pane-up";
+    chip.title = "How long this session has been running";
+    const place = () => {
+      chip.textContent = source.textContent ?? "";
+      const head = document.querySelector(".pane.active .pane-cost") ?? document.querySelector(".pane .pane-cost");
+      if (head && chip.previousElementSibling !== head) head.after(chip);
+    };
+    new MutationObserver(place).observe(source, { childList: true, characterData: true, subtree: true });
+    place();
+  }
+
   private watchPanelWidths(): void {
     for (const id of ["side", "hud"]) {
       const panel = document.getElementById(id);

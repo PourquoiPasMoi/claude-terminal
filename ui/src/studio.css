@@ -2733,3 +2733,32 @@ body.skin-studio .pane-btn.st-remote.on .st-lamp {
 body.skin-studio #op-mascot canvas {
   margin: -47px 0 0 -6px;
 }
+
+/* Uptime beside the cost; the Operator panel's counters are not shown. */
+.pane-up {
+  display: none;
+}
+body.skin-studio .pane-up {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  height: 22px;
+  margin-left: 6px;
+  padding: 0 8px;
+  border: 1px solid rgba(237, 237, 237, 0.08);
+  border-radius: 6px;
+  font: 500 12px var(--mono);
+  font-variant-numeric: tabular-nums;
+  color: #a1a1a6;
+}
+body.skin-studio .pane-cost[hidden] + .pane-up {
+  margin-left: 8px;
+}
+body.skin-studio #hud #stats {
+  display: none !important;
+}
+
+/* One grab bar in the Operator panel: the one under Claude. */
+body.skin-studio #hud-split {
+  display: none !important;
+}

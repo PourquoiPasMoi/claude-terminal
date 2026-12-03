@@ -27,6 +27,7 @@ import { getTheme } from "./themes";
 import { CLAY, studio } from "./themes/studio";
 import { skin } from "./skin";
 import { Studio } from "./studio";
+import { morphOverlay, morphPanels } from "./morph";
 import { Viewer } from "./viewer";
 import { Workspace, type Layout } from "./workspace";
 
@@ -145,6 +146,12 @@ async function main(): Promise<void> {
     cwd: () => workspace.active.cwd,
     baseFontSize: () => theme.terminal.fontSize,
   });
+  {
+    const root = document.getElementById("settings");
+    const panel = root?.querySelector<HTMLElement>(".settings-panel");
+    if (root && panel) morphOverlay(root, panel, () => document.getElementById("btn-settings"));
+  }
+  if (isStudio) morphPanels();
   const hud = new Hud(theme, backend, {
     openFile: (file) => void viewer.open(file),
     insert: (text) => {
