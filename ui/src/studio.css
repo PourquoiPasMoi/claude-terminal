@@ -2762,3 +2762,62 @@ body.skin-studio #hud #stats {
 body.skin-studio #hud-split {
   display: none !important;
 }
+
+/* Update available: its own orange button in the rail, with a label on hover. */
+body.skin-studio #btn-settings.has-update::after {
+  display: none;
+}
+#st-update {
+  display: none;
+}
+body.skin-studio #st-update:not([hidden]) {
+  display: grid;
+  place-items: center;
+  position: relative;
+  color: #fff;
+}
+body.skin-studio #st-update::before {
+  content: "";
+  position: absolute;
+  inset: 50% auto auto 50%;
+  width: 26px;
+  height: 26px;
+  margin: -13px 0 0 -13px;
+  border-radius: 50%;
+  background: var(--accent, #d97757);
+  z-index: 0;
+}
+body.skin-studio #st-update .st-icon {
+  position: relative;
+  z-index: 1;
+  width: 16px;
+  height: 16px;
+}
+body.skin-studio #st-update.busy .st-icon {
+  animation: st-update-pulse 1.2s ease-in-out infinite;
+}
+@keyframes st-update-pulse {
+  50% { transform: translateY(2px); }
+}
+body.skin-studio #st-update .st-tip {
+  position: absolute;
+  left: calc(100% + 8px);
+  top: 50%;
+  transform: translate(-4px, -50%);
+  padding: 5px 10px;
+  border: 1px solid rgba(237, 237, 237, 0.08);
+  border-radius: 8px;
+  background: #2a2a2c;
+  color: #ededed;
+  font: 500 12px var(--sans, inherit);
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.15s, transform 0.15s;
+  z-index: 50;
+}
+body.skin-studio #st-update:hover .st-tip,
+body.skin-studio #st-update:focus-visible .st-tip {
+  opacity: 1;
+  transform: translate(0, -50%);
+}

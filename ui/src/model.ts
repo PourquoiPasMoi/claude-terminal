@@ -46,6 +46,41 @@ export const BACKGROUND_BYE_MS = 2600;
  * doing, counters, the activity log and the files it has touched. Each
  * terminal has its own; the panel shows the focused one.
  */
+const LIVE_KEY = "liveTime";
+
+function conversationKey(transcript: string): string {
+  return transcript.split(String.fromCharCode(92)).join("/").split("/").pop()?.replace(/[.]jsonl$/, "") ?? transcript;
+}
+
+function liveTimes(): Record<string, [number, number]> {
+  try {
+    return JSON.parse(localStorage.getItem(LIVE_KEY) ?? "{}");
+  } catch {
+    return {};
+  }
+}
+
+/** How long a conversation has been live before, ms. */
+function liveTime(transcript: string): number {
+  return liveTimes()[conversationKey(transcript)]?.[0] ?? 0;
+}
+
+function saveLiveTime(transcript: string, ms: number): void {
+  const all = liveTimes();
+  all[conversationKey(transcript)] = [Math.round(ms), Date.now()];
+  // Keep the 400 conversations used last.
+  const keys = Object.keys(all);
+  if (keys.length > 400) {
+    keys.sort((a, b) => all[a][1] - all[b][1]);
+    for (const k of keys.slice(0, keys.length - 400)) delete all[k];
+  }
+  try {
+    localStorage.setItem(LIVE_KEY, JSON.stringify(all));
+  } catch {
+    /* full: the time just isn't kept */
+  }
+}
+
 export class PaneModel {
   activity: Activity = "offline";
   status: string;
@@ -53,6 +88,14 @@ export class PaneModel {
   prompts = 0;
   tools = 0;
   startedAt = 0;
+  /**
+   * Time this conversation has been live, ms, kept across restarts: it runs
+   * while the window is on screen, and while hidden in the tray only when
+   * Claude is working.
+   */
+  liveMs = 0;
+  private tickAt = 0;
+  private savedAt = 0;
   log: LogEntry[] = [];
   files = new Map<string, FileEntry>();
   transcript: string | null = null;
@@ -85,6 +128,8 @@ export class PaneModel {
 
   online(): void {
     this.startedAt = performance.now();
+    this.liveMs = 0;
+    this.tickAt = Date.now();
     this.prompts = 0;
     this.tools = 0;
     this.transcript = null;
@@ -99,6 +144,7 @@ export class PaneModel {
   }
 
   offline(): void {
+    this.saveLive();
     this.startedAt = 0;
     if (this.background.size) {
       this.background.clear();
@@ -126,6 +172,23 @@ export class PaneModel {
     this.onChange("stats");
     this.onChange("files");
     this.onChange("log");
+  }
+
+  /** Advance the live time; `shown` = the window is on screen. */
+  countLive(shown: boolean): void {
+    const now = Date.now();
+    let step = now - this.tickAt;
+    this.tickAt = now;
+    if (this.activity === "offline" || !this.startedAt) return;
+    // A long gap is the computer sleeping, not time spent.
+    if (step < 0 || step > 5 * 60_000) step = 0;
+    if (shown || this.working) this.liveMs += step;
+    if (now - this.savedAt > 10_000) this.saveLive();
+  }
+
+  private saveLive(): void {
+    this.savedAt = Date.now();
+    if (this.transcript && this.liveMs > 0) saveLiveTime(this.transcript, this.liveMs);
   }
 
   /** Claude is working (thinking, writing, using a tool), not waiting on you. */
@@ -161,7 +224,13 @@ export class PaneModel {
     const detail = this.relative(event.detail ?? "");
     this.revertAt = 0;
     if (event.transcript && event.transcript !== this.transcript) {
+      const fresh = this.transcript === null;
+      this.saveLive();
       this.transcript = event.transcript;
+      // A new terminal adds what it counted so far; switching conversation
+      // (/resume, /clear) starts from that conversation's own time.
+      this.liveMs = liveTime(event.transcript) + (fresh ? this.liveMs : 0);
+      this.onChange("stats");
     }
 
     switch (event.event) {

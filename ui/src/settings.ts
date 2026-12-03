@@ -239,12 +239,22 @@ export class Settings {
     }
   }
 
+  /** Optional open/close animation (morph.ts). `close` must call `done` once. */
+  animator: { open(): void; close(done: () => void): void; stop(): void } | null = null;
+  private closing = false;
+
   get isOpen(): boolean {
-    return !this.root.hidden;
+    return !this.root.hidden && !this.closing;
   }
 
   open(): void {
+    if (this.closing) {
+      this.closing = false;
+      this.animator?.stop();
+    }
+    const was = this.root.hidden;
     this.root.hidden = false;
+    if (was) this.animator?.open();
     this.openButton.setAttribute("aria-pressed", "true");
     this.cmdStatus.textContent = "";
     void this.loadCustom();
@@ -1005,8 +1015,17 @@ export class Settings {
 
   close(): void {
     if (!this.isOpen) return;
-    this.root.hidden = true;
     this.openButton.setAttribute("aria-pressed", "false");
+    const hide = () => {
+      this.closing = false;
+      this.root.hidden = true;
+    };
+    if (this.animator) {
+      this.closing = true;
+      this.animator.close(() => {
+        if (this.closing) hide();
+      });
+    } else hide();
     this.onClose();
   }
 

@@ -827,7 +827,7 @@ export class Hud {
   }
 
   /** Called on every animation frame. */
-  tick(now: number): void {
+  tick(_now: number): void {
     const model = this.model;
     if (!model) return;
     this.frame++;
@@ -859,7 +859,7 @@ export class Hud {
       }
     }
 
-    const total = model.startedAt ? Math.floor((now - model.startedAt) / 1000) : 0;
+    const total = model.startedAt ? Math.floor(model.liveMs / 1000) : 0;
     const h = Math.floor(total / 3600);
     const m = Math.floor((total % 3600) / 60);
     const uptime = h ? `${h}:${pad(m)}:${pad(total % 60)}` : `${pad(m)}:${pad(total % 60)}`;

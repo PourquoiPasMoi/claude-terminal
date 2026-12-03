@@ -383,6 +383,13 @@ fn handle(app: &AppHandle, path: &str, body: &[u8]) -> Reply {
         // What a quiet round asks first: a fingerprint per project instead of every file.
         "/chats/digest" => Reply::ok(crate::chatsync::digest_answer(&local_dirs(&shared), crate::filesync::manual(), &arg("etag"))),
         "/index/digest" => Reply::ok(index_digest().into_bytes()),
+        // Cost and time per conversation, for the dashboards of the others.
+        "/usage" => {
+            let mut usage = crate::usage::export(&app.state::<crate::usage::UsageCache>());
+            usage.name = name.clone();
+            usage.os = os_name().to_string();
+            as_json(&usage)
+        }
         "/append" => {
             // Another computer sends the new end of a conversation file.
             let (folder, rel) = (arg("folder"), arg("path"));
@@ -1009,6 +1016,64 @@ pub async fn netsync_remote_index(state: State<'_, NetSync>, id: String, force: 
         LAST.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(HashMap::new).insert(id, (d, index.clone()));
     }
     Ok(index)
+}
+
+/// What one of the other computers has spent, for the dashboard: asked
+/// fresh when it is reachable, otherwise its last answer kept on disk.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PeerUsage {
+    id: String,
+    name: String,
+    os: String,
+    online: bool,
+    /// When these figures were read from it (ms).
+    at: u64,
+    stats: Vec<crate::usage::ProjectStat>,
+    rows: Vec<crate::usage::SessionRow>,
+}
+
+#[tauri::command]
+pub async fn usage_peers(app: AppHandle, state: State<'_, NetSync>) -> Result<Vec<PeerUsage>, String> {
+    let Ok(link) = link(&state) else { return Ok(Vec::new()) };
+    let dir = app.path().app_data_dir().map_err(|e| e.to_string())?.join("peer-usage");
+    let mut out = Vec::new();
+    for device in link.devices() {
+        let file = dir.join(format!("{}.json", device.id.chars().filter(|c| c.is_ascii_alphanumeric()).collect::<String>()));
+        let mut online = false;
+        let mut fresh: Option<(u64, crate::usage::UsageExport)> = None;
+        if link.route(&device.id).is_some() {
+            if let Ok(answer) = link.request_slow(&device.id, "/usage", &[], std::time::Duration::from_secs(20)).await {
+                if let Ok(usage) = answer.json::<crate::usage::UsageExport>().await {
+                    online = true;
+                    let at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0);
+                    let _ = fs::create_dir_all(&dir);
+                    if let Ok(bytes) = serde_json::to_vec(&json!({ "at": at, "usage": usage })) {
+                        let _ = fs::write(&file, bytes);
+                    }
+                    fresh = Some((at, usage));
+                }
+            }
+        }
+        if fresh.is_none() {
+            // Away (or an older version): the last figures it gave, if any.
+            fresh = fs::read(&file).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok()).and_then(|v| {
+                let at = v.get("at").and_then(Value::as_u64).unwrap_or(0);
+                serde_json::from_value::<crate::usage::UsageExport>(v.get("usage")?.clone()).ok().map(|u| (at, u))
+            });
+        }
+        let Some((at, usage)) = fresh else { continue };
+        out.push(PeerUsage {
+            id: device.id.clone(),
+            name: if device.name.is_empty() { usage.name.clone() } else { device.name.clone() },
+            os: if device.os.is_empty() { usage.os.clone() } else { device.os.clone() },
+            online,
+            at,
+            stats: usage.stats,
+            rows: usage.rows,
+        });
+    }
+    Ok(out)
 }
 
 #[derive(Serialize, Default)]

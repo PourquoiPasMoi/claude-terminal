@@ -26,7 +26,8 @@ const ICONS: Record<string, string> = {
   bell: "M6 13.5V9a4 4 0 0 1 8 0v4.5M4.5 13.5h11M8.5 16h3",
   claude: "M4 6.5h12v6H4zM6 12.5v2.5M9 12.5v2.5M11 12.5v2.5M14 12.5v2.5M7.5 9h.01M12.5 9h.01",
   settings:
-    "M10 7.25a2.75 2.75 0 1 0 0 5.5 2.75 2.75 0 0 0 0-5.5zM10 3v2M10 15v2M3 10h2M15 10h2M5.05 5.05l1.4 1.4M13.55 13.55l1.4 1.4M5.05 14.95l1.4-1.4M13.55 6.45l1.4-1.4",
+    "M8.6 2.5h2.8l.4 2.1 1.5.9 2-.7 1.4 2.4-1.6 1.4v1.8l1.6 1.4-1.4 2.4-2-.7-1.5.9-.4 2.1H8.6l-.4-2.1-1.5-.9-2 .7-1.4-2.4 1.6-1.4V9.6L3.3 8.2l1.4-2.4 2 .7 1.5-.9zM10 7.6a2.4 2.4 0 1 0 0 4.8 2.4 2.4 0 0 0 0-4.8z",
+  download: "M10 5.5v6.5M7.25 9.5 10 12.25 12.75 9.5M6.5 14.5h7",
   send: "M10 15.5v-11M5.5 9 10 4.5 14.5 9",
   // pane header tools
   remote: "M7 3.5h6a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1v-11a1 1 0 0 1 1-1zM9 14h2",
@@ -177,6 +178,7 @@ export class Studio {
     this.buildUptime();
     this.buildPopOut();
     this.buildUsage(bottom);
+    this.buildUpdate(bottom);
     this.buildClaudeSplit();
   }
 
@@ -229,6 +231,42 @@ export class Studio {
     document.addEventListener("keydown", (event) => {
       if (event.key === "Escape") close();
     });
+  }
+
+  /**
+   * An update shows as its own round button at the top of the rail's bottom
+   * group, like other desktop apps; a click downloads and installs it (the
+   * app restarts by itself). Settings' dot is not shown in Studio.
+   */
+  private buildUpdate(group: HTMLElement): void {
+    const settings = document.getElementById("btn-settings");
+    const install = document.getElementById("set-install") as HTMLButtonElement | null;
+    if (!settings || !install) return;
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.id = "st-update";
+    btn.className = "rail-btn";
+    btn.hidden = true;
+    btn.append(icon("download", 18));
+    const tip = document.createElement("span");
+    tip.className = "st-tip";
+    tip.textContent = "Update available";
+    btn.append(tip);
+    btn.setAttribute("aria-label", "Update available");
+    group.prepend(btn);
+    btn.addEventListener("click", () => {
+      if (install.disabled) return;
+      install.click();
+    });
+    const sync = () => {
+      btn.hidden = !settings.classList.contains("has-update");
+      const busy = install.disabled;
+      btn.classList.toggle("busy", busy);
+      tip.textContent = busy ? "Downloading the update…" : "Update available";
+    };
+    new MutationObserver(sync).observe(settings, { attributes: true, attributeFilter: ["class"] });
+    new MutationObserver(sync).observe(install, { attributes: true, attributeFilter: ["disabled"] });
+    sync();
   }
 
   /** A bar under Claude, like the one above the tabs: drag it to give the avatar more or less room. */

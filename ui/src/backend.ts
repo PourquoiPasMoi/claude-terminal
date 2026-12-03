@@ -241,6 +241,18 @@ export interface HistoryRow {
   output: number;
 }
 
+/** What one of the other connected computers has spent (its last answer when away). */
+export interface PeerUsage {
+  id: string;
+  name: string;
+  os: string;
+  online: boolean;
+  /** When the figures were read from it (ms). */
+  at: number;
+  stats: ProjectStat[];
+  rows: { session: string; cwd: string; hour: string; model: string; cost: number; output: number }[];
+}
+
 /** One piece of a conversation, for the chat view. */
 export interface ChatEntry {
   kind: "user" | "text" | "tool" | "result" | "note";
@@ -647,6 +659,10 @@ export interface Backend {
   usageHistory(since: string): Promise<HistoryRow[]>;
   /** Every project Claude has recorded (CLI, Claude app, SDK) with cost and time. */
   projectStats(): Promise<ProjectStat[]>;
+  /** Cost and time recorded on the other connected computers, for the dashboard. */
+  usagePeers(): Promise<PeerUsage[]>;
+  /** The window is on screen, not hidden in the tray. */
+  windowShown(): Promise<boolean>;
   /** Ask where to save a text file; null when cancelled. */
   saveText(name: string, content: string, kind: "md" | "html"): Promise<string | null>;
   /** Flash the taskbar button and, with `toast`, show a Windows notification. */

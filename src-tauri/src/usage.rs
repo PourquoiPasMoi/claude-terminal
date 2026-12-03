@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::SystemTime;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tauri::State;
 
@@ -368,7 +368,7 @@ fn scan_file(path: &Path, previous: Option<ScanState>) -> Option<(FileScan, Scan
     Some((scan, state))
 }
 
-#[derive(Serialize, Default)]
+#[derive(Serialize, Deserialize, Default, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct SessionStat {
     id: String,
@@ -382,7 +382,7 @@ pub struct SessionStat {
     source: String,
 }
 
-#[derive(Serialize, Default)]
+#[derive(Serialize, Deserialize, Default, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectStat {
     cwd: String,
@@ -410,6 +410,10 @@ fn source_of(entrypoint: &str) -> &'static str {
 /// SDK), with cost, time worked and the same per conversation.
 #[tauri::command(async)]
 pub fn project_stats(cache: State<'_, UsageCache>) -> Vec<ProjectStat> {
+    stats_of(&cache)
+}
+
+fn stats_of(cache: &UsageCache) -> Vec<ProjectStat> {
     let Some(base) = claude_dir().map(|d| d.join("projects")) else {
         return Vec::new();
     };
@@ -584,6 +588,80 @@ pub fn usage_history(cache: State<'_, UsageCache>, since: String) -> Vec<History
     rows.into_iter()
         .map(|((cwd, hour, model), (cost, output))| HistoryRow { cwd, hour, model, cost, output })
         .collect()
+}
+
+/// Cost per conversation, hour and model: what another computer is sent,
+/// so a conversation both computers have (a synced project) counts once.
+#[derive(Serialize, Deserialize, Clone)]
+pub struct SessionRow {
+    session: String,
+    cwd: String,
+    hour: String,
+    model: String,
+    cost: f64,
+    output: u64,
+}
+
+fn session_rows(cache: &UsageCache) -> Vec<SessionRow> {
+    let Some(base) = claude_dir().map(|d| d.join("projects")) else {
+        return Vec::new();
+    };
+    let Ok(projects) = fs::read_dir(&base) else {
+        return Vec::new();
+    };
+    let Ok(mut cache) = cache.0.lock() else {
+        return Vec::new();
+    };
+    let mut rows: HashMap<(String, String, String, String), (f64, u64)> = HashMap::new();
+    for project in projects.flatten() {
+        let dir = project.path();
+        if !dir.is_dir() {
+            continue;
+        }
+        let mut files = Vec::new();
+        collect(&dir, 3, &mut files);
+        let mut fallback = String::new();
+        let mut scans = Vec::new();
+        for path in files {
+            let Some(scan) = cached_scan(&mut cache, &path) else { continue };
+            if fallback.is_empty() && !scan.cwd.is_empty() {
+                fallback = scan.cwd.clone();
+            }
+            let id = path
+                .strip_prefix(&dir)
+                .ok()
+                .and_then(|rel| rel.components().next())
+                .map(|c| c.as_os_str().to_string_lossy().trim_end_matches(".jsonl").to_string())
+                .unwrap_or_default();
+            scans.push((id, scan));
+        }
+        for (id, scan) in scans {
+            let cwd = if scan.cwd.is_empty() { fallback.clone() } else { scan.cwd.clone() };
+            for (hour, model, cost, output) in &scan.hours {
+                let slot = rows.entry((id.clone(), cwd.clone(), hour.clone(), model.clone())).or_default();
+                slot.0 += cost;
+                slot.1 += output;
+            }
+        }
+    }
+    rows.into_iter()
+        .map(|((session, cwd, hour, model), (cost, output))| SessionRow { session, cwd, hour, model, cost, output })
+        .collect()
+}
+
+/// Everything this computer has recorded, for the dashboards of the others.
+#[derive(Serialize, Deserialize, Clone, Default)]
+pub struct UsageExport {
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub os: String,
+    pub stats: Vec<ProjectStat>,
+    pub rows: Vec<SessionRow>,
+}
+
+pub(crate) fn export(cache: &UsageCache) -> UsageExport {
+    UsageExport { name: String::new(), os: String::new(), stats: stats_of(cache), rows: session_rows(cache) }
 }
 
 /// Claude Code names a project's folder after its path, with every

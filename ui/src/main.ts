@@ -27,7 +27,7 @@ import { getTheme } from "./themes";
 import { CLAY, studio } from "./themes/studio";
 import { skin } from "./skin";
 import { Studio } from "./studio";
-import { morphOverlay, morphPanels } from "./morph";
+import { morphPanels, overlayAnimator } from "./morph";
 import { Viewer } from "./viewer";
 import { Workspace, type Layout } from "./workspace";
 
@@ -149,7 +149,7 @@ async function main(): Promise<void> {
   {
     const root = document.getElementById("settings");
     const panel = root?.querySelector<HTMLElement>(".settings-panel");
-    if (root && panel) morphOverlay(root, panel, () => document.getElementById("btn-settings"));
+    if (root && panel) settings.animator = overlayAnimator(root, panel, () => document.getElementById("btn-settings"));
   }
   if (isStudio) morphPanels();
   const hud = new Hud(theme, backend, {
@@ -677,6 +677,14 @@ async function main(): Promise<void> {
       if (viewer.panel?.startsWith("dash:")) refreshDash();
     }
   });
+
+  // Conversation live time: counts while the window is on screen, and while
+  // it is hidden in the tray only when Claude is working.
+  let shown = true;
+  window.setInterval(() => {
+    void backend.windowShown().then((v) => (shown = v)).catch(() => {});
+    for (const pane of workspace.panes) pane.model.countLive(shown);
+  }, 1000);
 
   // A dashboard on screen follows new usage, at most every 15 seconds.
   let dashAt = 0;

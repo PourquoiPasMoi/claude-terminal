@@ -671,6 +671,17 @@ button.dash-proj:hover {
   opacity: 0.5;
   cursor: default;
 }
+.dash-proj.gone.elsewhere {
+  opacity: 0.85;
+}
+.dash-where {
+  margin-left: 8px;
+  font-size: 10px;
+  color: var(--dim);
+}
+.dash-computers {
+  margin: 0 0 10px;
+}
 .dash-proj span {
   min-width: 0;
   color: var(--fg);

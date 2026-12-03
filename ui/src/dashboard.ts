@@ -1,4 +1,4 @@
-import type { Backend, HistoryRow, PlanUsage, ProjectStat, SessionInfo, SessionStat } from "./backend";
+import type { Backend, HistoryRow, PeerUsage, PlanUsage, ProjectStat, SessionInfo, SessionStat } from "./backend";
 import { modelLabel } from "./launch";
 
 export interface DashboardHost {
@@ -72,6 +72,66 @@ function resetText(iso: string | null): string {
   return `resets ${at.toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" })}`;
 }
 
+/** A project's row, with the other computers it was also worked on. */
+type Project = ProjectStat & { computers?: string[] };
+
+/**
+ * Add what the other connected computers recorded. Projects are matched by
+ * folder name (the same project sits at a different path on a Mac), and a
+ * conversation both computers have (a synced project) counts once.
+ */
+function combine(
+  rows: HistoryRow[],
+  stats: ProjectStat[],
+  peers: PeerUsage[],
+  since: string,
+): { rows: HistoryRow[]; stats: Project[] } {
+  if (!peers.length) return { rows, stats };
+  const seen = new Set<string>();
+  const byName = new Map<string, Project>();
+  const out: Project[] = stats.map((p) => ({ ...p, sessions: [...p.sessions] }));
+  for (const p of out) {
+    for (const s of p.sessions) seen.add(s.id);
+    if (!byName.has(nameOf(p.cwd).toLowerCase())) byName.set(nameOf(p.cwd).toLowerCase(), p);
+  }
+  const allRows = [...rows];
+  for (const peer of peers) {
+    const fresh = new Set<string>();
+    const place = new Map<string, string>();
+    for (const remote of peer.stats) {
+      const added = remote.sessions.filter((s) => !seen.has(s.id));
+      for (const s of added) fresh.add(s.id);
+      const name = nameOf(remote.cwd).toLowerCase();
+      let target = byName.get(name);
+      place.set(keyOf(remote.cwd), target ? target.cwd : remote.cwd);
+      if (!added.length) continue;
+      if (!target) {
+        target = { ...remote, exists: false, cost: 0, output: 0, active: 0, first: 0, last: 0, desktop: 0, sessions: [], computers: [] };
+        out.push(target);
+        byName.set(name, target);
+        place.set(keyOf(remote.cwd), remote.cwd);
+      }
+      if (!target.computers?.includes(peer.name)) target.computers = [...(target.computers ?? []), peer.name];
+      for (const s of added) {
+        target.sessions.push(s);
+        target.cost += s.cost;
+        target.output += s.output;
+        target.active += s.active;
+        target.first = target.first ? Math.min(target.first, s.first) : s.first;
+        target.last = Math.max(target.last, s.last);
+        if (s.source === "desktop") target.desktop++;
+      }
+    }
+    for (const r of peer.rows) {
+      if (!fresh.has(r.session) || r.hour < since) continue;
+      allRows.push({ cwd: place.get(keyOf(r.cwd)) ?? r.cwd, hour: r.hour, model: r.model, cost: r.cost, output: r.output });
+    }
+    for (const id of fresh) seen.add(id);
+  }
+  out.sort((a, b) => b.last - a.last);
+  return { rows: allRows, stats: out };
+}
+
 /**
  * Usage at a glance: cost per day, totals, plan limits, where the money
  * went (projects and models) and the latest conversations. For every
@@ -81,6 +141,9 @@ export class Dashboard {
   private days = 30;
   private current: { id: string; cwd: string | null; body: HTMLElement } | null = null;
   private refreshing = false;
+  /** The other computers whose figures are counted in. */
+  private peers: PeerUsage[] = [];
+  private peersAt = 0;
 
   constructor(private host: DashboardHost) {
     try {
@@ -134,7 +197,7 @@ export class Dashboard {
     const { backend } = this.host;
     const since = this.days ? new Date(Date.now() - (this.days + 1) * 86_400_000).toISOString().slice(0, 13) : "";
     const folders = cwd ? [cwd] : this.host.projects();
-    const [rows, plan, stats, sessions] = await Promise.all([
+    const [localRows, plan, localStats, sessions, peers] = await Promise.all([
       backend.usageHistory(since).catch(() => [] as HistoryRow[]),
       backend.planUsage().catch(() => null as PlanUsage | null),
       backend.projectStats().catch(() => [] as ProjectStat[]),
@@ -146,8 +209,17 @@ export class Dashboard {
             .catch(() => []),
         ),
       ).then((lists) => lists.flat()),
+      // The other computers are asked again at most every 2 minutes.
+      Date.now() - this.peersAt < 120_000
+        ? Promise.resolve(this.peers)
+        : backend.usagePeers().then((list) => {
+            this.peersAt = Date.now();
+            return list;
+          }).catch(() => this.peers),
     ]);
     if (!this.host.showing(id)) return;
+    const { rows, stats } = combine(localRows, localStats, peers, since);
+    this.peers = peers;
     const mine = cwd ? rows.filter((r) => keyOf(r.cwd) === keyOf(cwd)) : rows;
     const scroller = body.parentElement;
     const scroll = scroller?.scrollTop ?? 0;
@@ -161,7 +233,7 @@ export class Dashboard {
     plan: PlanUsage | null,
     sessions: { cwd: string; session: SessionInfo }[],
     cwd: string | null,
-    projects: ProjectStat[],
+    projects: Project[],
   ): HTMLElement[] {
     const perSession = new Map<string, SessionStat>();
     for (const p of projects) for (const s of p.sessions) perSession.set(s.id, s);
@@ -209,6 +281,16 @@ export class Dashboard {
     const todayCost = days[days.length - 1].cost;
 
     const out: HTMLElement[] = [];
+
+    // ---- which computers are counted
+    const counted = this.peers.filter((p) => p.stats.length);
+    if (counted.length) {
+      const note = node("p", "dash-note dash-computers");
+      const parts = counted.map((p) => (p.online ? p.name : `${p.name} (as of ${ago(p.at)})`));
+      note.textContent = `All your computers: this one, ${parts.join(", ")}`;
+      note.title = "Connected computers send their figures. A computer that is away counts with the last figures it sent.";
+      out.push(note);
+    }
 
     // ---- headline figures
     const tiles = node("div", "dash-tiles");
@@ -298,6 +380,10 @@ export class Dashboard {
         const bar = node("i");
         bar.style.width = `${(p.cost / maxCost) * 100}%`;
         name.append(node("b", "", nameOf(p.cwd)), bar);
+        if (p.computers?.length) {
+          const where = node("small", "dash-where", p.exists ? `+ ${p.computers.join(", ")}` : p.computers.join(", "));
+          name.querySelector("b")?.append(where);
+        }
         row.append(
           name,
           node("span", "", money(p.cost)),
@@ -306,6 +392,7 @@ export class Dashboard {
           node("span", "", ago(p.last)),
         );
         if (p.exists) row.addEventListener("click", () => void this.open(p.cwd));
+        if (!p.exists && p.computers?.length) row.classList.add("elsewhere");
         card.append(row);
       }
       out.push(card);

@@ -486,6 +486,12 @@ export function createBackend(): Backend {
       }
       return rows;
     },
+    async windowShown() {
+      return true;
+    },
+    async usagePeers() {
+      return [];
+    },
     async projectStats() {
       const now = Date.now();
       const hour = 3_600_000;

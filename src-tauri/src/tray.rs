@@ -211,6 +211,12 @@ pub fn restart_app(app: AppHandle) {
     app.restart();
 }
 
+/// Whether the window is on screen (not hidden in the tray).
+#[tauri::command]
+pub fn window_shown(app: AppHandle) -> bool {
+    app.get_webview_window("main").map(|w| w.is_visible().unwrap_or(true)).unwrap_or(true)
+}
+
 /// Hide the window to the tray (used for "close to tray").
 #[tauri::command]
 pub fn hide_to_tray(app: AppHandle) {

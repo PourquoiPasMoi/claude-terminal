@@ -32,6 +32,7 @@ import type {
   StorageInfo,
   SyncReport,
   ToolReport,
+  PeerUsage,
   ProjectStat,
   SearchHit,
   SessionInfo,
@@ -215,6 +216,14 @@ export function createBackend(): Backend {
 
     projectStats() {
       return invoke<ProjectStat[]>("project_stats");
+    },
+
+    windowShown() {
+      return invoke<boolean>("window_shown");
+    },
+
+    usagePeers() {
+      return invoke<PeerUsage[]>("usage_peers");
     },
 
     saveText(name, content, kind) {
