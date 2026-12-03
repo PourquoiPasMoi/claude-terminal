@@ -48,8 +48,22 @@ export class TypingFx {
     input.classList.add("fx");
     input.addEventListener("input", () => this.changed());
     input.addEventListener("scroll", () => (this.mirror.scrollTop = input.scrollTop));
+    // Lay the overlay over the text box's own text area (its scrollbar and
+    // any margin excluded), or the drawn text wraps at another place than the
+    // real text and the caret ends up away from the words.
+    new ResizeObserver(() => this.fit()).observe(input);
     this.last = input.value;
     this.draw();
+  }
+
+  private fit(): void {
+    const m = this.mirror.style;
+    m.inset = "auto";
+    m.left = `${this.input.offsetLeft}px`;
+    m.top = `${this.input.offsetTop}px`;
+    m.width = `${this.input.clientWidth}px`;
+    m.height = `${this.input.clientHeight}px`;
+    this.mirror.scrollTop = this.input.scrollTop;
   }
 
   /** The text was replaced from code (history, sending): no animation. */
@@ -103,6 +117,7 @@ export class TypingFx {
     if (!this.hot.length) {
       // A trailing newline needs a character after it to take up a line.
       this.mirror.textContent = text + "​";
+      this.fit();
       this.mirror.scrollTop = this.input.scrollTop;
       return;
     }
@@ -123,6 +138,7 @@ export class TypingFx {
     }
     parts.push(text.slice(from) + "​");
     this.mirror.replaceChildren(...parts);
+    this.fit();
     this.mirror.scrollTop = this.input.scrollTop;
   }
 }

@@ -225,9 +225,9 @@ export class Pane {
     this.drawRemote();
     const workButton = button(ICONS.work, "Show or hide the work panel (Ctrl+Shift+J)", () => this.toggleWork());
     workButton.classList.add("pane-work-btn");
-    button(ICONS.right, "Split right (Ctrl+Shift+D)", () => this.host.shortcut(this, "split-right"));
-    button(ICONS.down, "Split down (Ctrl+Shift+E)", () => this.host.shortcut(this, "split-down"));
-    button(ICONS.close, "Close terminal (Ctrl+Shift+W)", () => this.host.shortcut(this, "close"));
+    button(ICONS.right, "Split right (Ctrl+Shift+D)", () => this.host.shortcut(this, "split-right")).classList.add("pane-split-right");
+    button(ICONS.down, "Split down (Ctrl+Shift+E)", () => this.host.shortcut(this, "split-down")).classList.add("pane-split-down");
+    button(ICONS.close, "Close terminal (Ctrl+Shift+W)", () => this.host.shortcut(this, "close")).classList.add("pane-close-btn");
 
     const body = document.createElement("div");
     body.className = "pane-body";

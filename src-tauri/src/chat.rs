@@ -95,7 +95,46 @@ fn entry(kind: &'static str, uuid: String, time: &str) -> ChatEntry {
     }
 }
 
+/// A message typed while Claude was still working: Claude Code keeps it as
+/// an attachment line ("queued_command"), not as a user entry.
+fn queued_line(line: &str, out: &mut Vec<ChatEntry>) {
+    let Ok(v) = serde_json::from_str::<Value>(line) else { return };
+    if v.get("isSidechain").and_then(Value::as_bool).unwrap_or(false) {
+        return;
+    }
+    let Some(att) = v.get("attachment") else { return };
+    if att.get("type").and_then(Value::as_str) != Some("queued_command") {
+        return;
+    }
+    if att.get("commandMode").and_then(Value::as_str).is_some_and(|m| m != "prompt") {
+        return;
+    }
+    let text = match att.get("prompt") {
+        Some(Value::String(s)) => s.clone(),
+        Some(Value::Array(parts)) => parts
+            .iter()
+            .filter_map(|p| p.get("text").and_then(Value::as_str))
+            .collect::<Vec<_>>()
+            .join("
+"),
+        _ => return,
+    };
+    let text = text.trim();
+    if text.is_empty() {
+        return;
+    }
+    let uuid = v.get("uuid").and_then(Value::as_str).unwrap_or("").to_string();
+    let time = v.get("timestamp").and_then(Value::as_str).unwrap_or("");
+    let mut e = entry("user", uuid, time);
+    e.text = cut(text, MAX_FIELD);
+    out.push(e);
+}
+
 fn parse_line(line: &str, out: &mut Vec<ChatEntry>) {
+    if line.contains("\"queued_command\"") && line.contains("\"type\":\"attachment\"") {
+        queued_line(line, out);
+        return;
+    }
     let is_user = line.contains("\"type\":\"user\"");
     if !is_user && !line.contains("\"type\":\"assistant\"") {
         return;
@@ -212,6 +251,11 @@ mod tests {
         );
         let kinds: Vec<_> = out.iter().map(|e| e.kind).collect();
         assert_eq!(kinds, ["user", "text", "tool", "result"]);
+        parse_line(
+            r#"{"type":"attachment","uuid":"q1","timestamp":"t","attachment":{"type":"queued_command","prompt":"and this too","commandMode":"prompt"}}"#,
+            &mut out,
+        );
+        assert_eq!(out.last().map(|e| (e.kind, e.text.as_str())), Some(("user", "and this too")));
         assert_eq!(out[3].tool_id, "x");
         assert_eq!(out[3].text, "a.txt");
     }

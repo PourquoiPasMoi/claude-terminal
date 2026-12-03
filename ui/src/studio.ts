@@ -5,6 +5,9 @@
 // Everything here only moves existing elements and adds a few small ones, so
 // every feature keeps working exactly as in the Classic design.
 
+import { mascot } from "./mascot";
+import { closeMenu, menuOpenFrom, showMenuBelow } from "./menu";
+
 export interface StudioHost {
   /** Start a new conversation in the active project. */
   newChat(): void;
@@ -25,6 +28,13 @@ const ICONS: Record<string, string> = {
   settings:
     "M10 7.25a2.75 2.75 0 1 0 0 5.5 2.75 2.75 0 0 0 0-5.5zM10 3v2M10 15v2M3 10h2M15 10h2M5.05 5.05l1.4 1.4M13.55 13.55l1.4 1.4M5.05 14.95l1.4-1.4M13.55 6.45l1.4-1.4",
   send: "M10 15.5v-11M5.5 9 10 4.5 14.5 9",
+  // pane header tools
+  remote: "M7 3.5h6a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1v-11a1 1 0 0 1 1-1zM9 14h2",
+  work: "M4.5 4.5h11a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1zM3.5 11.5h13",
+  splitRight: "M4.5 4.5h11a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1zM10 4.5v11",
+  splitDown: "M4.5 4.5h11a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1zM3.5 10h13",
+  close: "M6 6l8 8M14 6l-8 8",
+  more: "M5 10h.01M10 10h.01M15 10h.01",
 };
 
 function icon(name: string, size = 18): SVGSVGElement {
@@ -336,8 +346,8 @@ export class Studio {
   private retitle(): void {
     const brand = document.querySelector("#titlebar .brand");
     if (!brand) return;
-    const mark = document.createElement("span");
-    mark.className = "st-mark";
+    // The app's own figure (the same pixel Claude as the window icon).
+    const mark = mascot("st-mark");
     mark.setAttribute("aria-hidden", "true");
     const name = document.createElement("span");
     name.className = "st-name";
@@ -422,5 +432,52 @@ export class Studio {
     const tools = document.createElement("span");
     tools.className = "st-head-sep";
     seg.after(tools);
+    // The tools: Remote as a small labelled switch, everything else in one
+    // "more" menu, so the header holds two quiet controls instead of a row
+    // of little pictures. The original buttons stay (hidden) and do the work.
+    const remote = head.querySelector<HTMLElement>(".pane-remote-btn");
+    if (remote) {
+      remote.querySelector("svg")?.remove();
+      const label = remote.querySelector("span");
+      if (label) {
+        label.className = "st-remote-label";
+        label.textContent = "Remote";
+      }
+      const lamp = document.createElement("i");
+      lamp.className = "st-lamp";
+      remote.prepend(lamp);
+      remote.classList.add("st-remote");
+    }
+    const hidden = (selector: string) => head.querySelector<HTMLElement>(selector);
+    const work = hidden(".pane-work-btn");
+    const right = hidden(".pane-split-right");
+    const down = hidden(".pane-split-down");
+    const close = hidden(".pane-close-btn");
+    for (const b of [work, right, down, close]) b?.classList.add("st-tucked");
+    const more = document.createElement("button");
+    more.type = "button";
+    more.className = "pane-btn st-more";
+    more.title = "More";
+    more.setAttribute("aria-label", "More");
+    more.setAttribute("aria-haspopup", "menu");
+    more.append(icon("more", 16));
+    more.addEventListener("click", () => {
+      if (menuOpenFrom(more)) {
+        closeMenu();
+        return;
+      }
+      showMenuBelow(more, [
+        { label: "Split right", hint: "Ctrl+Shift+D", action: () => right?.click() },
+        { label: "Split down", hint: "Ctrl+Shift+E", action: () => down?.click() },
+        { label: "Work panel", hint: "Ctrl+Shift+J", checked: work?.getAttribute("aria-pressed") === "true", action: () => work?.click() },
+        // Only with more than one terminal, as in Classic.
+        ...(document.body.classList.contains("multi")
+          ? (["-", { label: "Close terminal", hint: "Ctrl+Shift+W", danger: true, action: () => close?.click() }] as const)
+          : []),
+      ]);
+    });
+    // Before the close button: the base rules hide a header's last button.
+    if (close) close.before(more);
+    else head.append(more);
   }
 }

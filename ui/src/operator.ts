@@ -3,8 +3,8 @@ import { pref, prefJson, setPref, setPrefJson } from "./prefs";
 
 /**
  * The operator part of the right panel can float: the pixel Claude leaves
- * the panel and sits over the app, where it can be dragged anywhere (it
- * snaps to the nearest side). A click opens a speech bubble with the
+ * the panel and sits over the app, where it can be dragged anywhere and
+ * stays where it is dropped. A click opens a speech bubble with the
  * operator details (status, uptime, prompts, tools, context, plan limits,
  * cost). The panel's own elements are moved, not copied, so everything
  * keeps updating as before.
@@ -14,6 +14,8 @@ export interface OperatorState {
   side: "left" | "right";
   /** Height of the figure's top edge, as a share of the window height. */
   y: number;
+  /** Left edge, as a share of the window width; missing: against `side`. */
+  x?: number;
 }
 
 export interface OperatorHost {
@@ -96,7 +98,7 @@ export class OperatorDock {
   apply(state: OperatorState | undefined): void {
     const next = { ...DEFAULT, ...(state ?? {}) };
     this.state = { ...next, float: this.state.float };
-    setPrefJson("opPos", { side: next.side, y: next.y });
+    setPrefJson("opPos", { side: next.side, y: next.y, x: next.x });
     this.setFloat(next.float);
   }
 
@@ -150,7 +152,7 @@ export class OperatorDock {
 
   private get size(): [number, number] {
     const box = this.mascot.getBoundingClientRect();
-    return [box.width || 116, box.height || 92];
+    return [box.width || 180, box.height || 100];
   }
 
   /** The top of the area the figure may use (under the title bar). */
@@ -161,7 +163,8 @@ export class OperatorDock {
   /** Put the figure at its saved side and height. */
   private place(): void {
     const [w, h] = this.size;
-    this.x = this.state.side === "left" ? EDGE : window.innerWidth - w - EDGE;
+    const edge = this.state.side === "left" ? EDGE : window.innerWidth - w - EDGE;
+    this.x = this.state.x === undefined ? edge : clamp(this.state.x * window.innerWidth, 4, window.innerWidth - w - 4);
     this.y = clamp(this.state.y * window.innerHeight, this.minY, window.innerHeight - h - EDGE);
     this.moveTo(this.x, this.y);
   }
@@ -219,14 +222,12 @@ export class OperatorDock {
         return;
       }
       this.root.classList.remove("dragging");
-      // Snap to the nearer side, keep the height.
+      // It stays where it was dropped (only kept inside the window).
       const [w] = this.size;
       const side = this.x + w / 2 < window.innerWidth / 2 ? "left" : "right";
-      this.state = { ...this.state, side, y: this.y / window.innerHeight };
-      setPrefJson("opPos", { side, y: this.state.y });
-      this.root.classList.add("snapping");
+      this.state = { ...this.state, side, x: this.x / window.innerWidth, y: this.y / window.innerHeight };
+      setPrefJson("opPos", { side, x: this.state.x, y: this.state.y });
       this.place();
-      window.setTimeout(() => this.root.classList.remove("snapping"), 420);
     };
     this.mascot.addEventListener("pointermove", move);
     this.mascot.addEventListener("pointerup", up);

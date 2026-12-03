@@ -1984,8 +1984,9 @@ body.op-float.hud-no-tabs #hud-divider {
   left: 0;
   top: 0;
   z-index: 19;
-  width: 116px;
-  height: 92px;
+  /* the size of the drawn figure, so all of it can be grabbed */
+  width: 180px;
+  height: 100px;
   will-change: transform;
 }
 #op-float[hidden] {
@@ -2010,7 +2011,7 @@ body.op-float.hud-no-tabs #hud-divider {
   /* drawn at the panel's size, shown smaller */
   width: 192px !important;
   height: 152px !important;
-  margin: -32px 0 0 -38px;
+  margin: -47px 0 0 -6px;
   pointer-events: none;
   filter: drop-shadow(0 6px 10px rgba(0, 0, 0, 0.55));
   transition: transform 220ms var(--op-spring);

@@ -2657,3 +2657,79 @@ body.skin-studio .attach.folded .attach-label {
   flex: 1;
   color: #a1a1a6;
 }
+
+/* The brand mark: the app's own pixel Claude, still (no walk, no glow). */
+body.skin-studio svg.st-mark {
+  flex: none;
+  width: 18px;
+  height: 10px;
+  border-radius: 0;
+  background: none;
+  mask: none;
+  -webkit-mask: none;
+  fill: var(--clay);
+  filter: none;
+  overflow: visible;
+}
+body.skin-studio svg.st-mark .mascot-body,
+body.skin-studio svg.st-mark .mascot-leg,
+body.skin-studio svg.st-mark .mascot-lid {
+  animation: none;
+}
+body.skin-studio svg.st-mark .mascot-lid {
+  fill: transparent;
+}
+
+/* Pane header tools: plain line icons, same weight as the rail. */
+body.skin-studio .pane-btn svg {
+  width: 16px !important;
+  height: 16px !important;
+}
+body.skin-studio .pane-remote-btn.on {
+  color: var(--clay);
+}
+
+/* Pane header tools: a labelled Remote switch and one "more" menu. */
+body.skin-studio .pane-btn.st-tucked {
+  display: none !important;
+}
+body.skin-studio .pane-btn.st-more svg {
+  stroke-width: 2.6;
+}
+body.skin-studio .pane-btn.st-remote {
+  width: auto !important;
+  gap: 7px;
+  padding: 0 10px !important;
+  border: 1px solid var(--s-line-strong) !important;
+  border-radius: 999px !important;
+  color: var(--s-dim, #a1a1a6);
+}
+body.skin-studio .pane-btn.st-remote > span.st-remote-label {
+  display: inline !important;
+  font: 500 12px/1 var(--font);
+  letter-spacing: 0;
+}
+body.skin-studio .st-lamp {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: rgba(237, 237, 237, 0.28);
+  transition: background 160ms var(--s-ease);
+}
+body.skin-studio .pane-btn.st-remote:hover {
+  color: var(--s-text);
+  background: rgba(237, 237, 237, 0.06);
+}
+body.skin-studio .pane-btn.st-remote.on {
+  color: var(--s-text);
+  border-color: rgba(217, 119, 87, 0.45) !important;
+}
+body.skin-studio .pane-btn.st-remote.on .st-lamp {
+  background: var(--clay);
+}
+
+/* The floating Claude: the figure sits inside its button, so it can be
+   grabbed anywhere on it (Studio's #entity margin must not move it). */
+body.skin-studio #op-mascot canvas {
+  margin: -47px 0 0 -6px;
+}
