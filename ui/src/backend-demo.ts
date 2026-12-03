@@ -486,6 +486,9 @@ export function createBackend(): Backend {
       }
       return rows;
     },
+    async sessionTime() {
+      return 0;
+    },
     async windowShown() {
       return true;
     },

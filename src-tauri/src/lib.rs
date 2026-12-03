@@ -134,6 +134,7 @@ pub fn run() {
             chat::chat_since,
             chat::vision_since,
             usage::usage_history,
+            usage::session_time,
             usage::project_stats,
             sessions::list_dir,
             sessions::list_sessions,

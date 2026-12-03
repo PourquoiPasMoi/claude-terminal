@@ -663,6 +663,8 @@ export interface Backend {
   usagePeers(): Promise<PeerUsage[]>;
   /** The window is on screen, not hidden in the tray. */
   windowShown(): Promise<boolean>;
+  /** Time worked in one conversation, ms, read from its log. */
+  sessionTime(transcript: string): Promise<number>;
   /** Ask where to save a text file; null when cancelled. */
   saveText(name: string, content: string, kind: "md" | "html"): Promise<string | null>;
   /** Flash the taskbar button and, with `toast`, show a Windows notification. */

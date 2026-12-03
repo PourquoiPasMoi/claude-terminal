@@ -174,6 +174,17 @@ export class PaneModel {
     this.onChange("log");
   }
 
+  /**
+   * The time worked read from the conversation's log: the counter never
+   * shows less (older conversations, time from before it was kept).
+   */
+  seedLive(transcript: string, ms: number): void {
+    if (transcript !== this.transcript || ms <= this.liveMs) return;
+    this.liveMs = ms;
+    this.saveLive();
+    this.onChange("stats");
+  }
+
   /** Advance the live time; `shown` = the window is on screen. */
   countLive(shown: boolean): void {
     const now = Date.now();

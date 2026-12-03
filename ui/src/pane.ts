@@ -917,7 +917,15 @@ Thinking effort: ${effort}
 
   handleHook(event: HookEvent): void {
     if (event.event === "SessionStart") this.sessionStarted = true;
+    const before = this.model.transcript;
     this.model.handle(event);
+    const transcript = this.model.transcript;
+    if (transcript && transcript !== before) {
+      void this.host.backend
+        .sessionTime(transcript)
+        .then((ms) => this.model.seedLive(transcript, ms))
+        .catch(() => {});
+    }
     this.chat.hook(event);
     this.work.handle(event);
     this.map?.activity(event);

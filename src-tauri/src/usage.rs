@@ -413,6 +413,14 @@ pub fn project_stats(cache: State<'_, UsageCache>) -> Vec<ProjectStat> {
     stats_of(&cache)
 }
 
+/// Time worked in one conversation, ms, read from its log: the gaps of up
+/// to 5 minutes between entries, summed (sub-agents not included).
+#[tauri::command(async)]
+pub fn session_time(cache: State<'_, UsageCache>, transcript: String) -> i64 {
+    let Ok(mut cache) = cache.0.lock() else { return 0 };
+    cached_scan(&mut cache, Path::new(&transcript)).map(|s| s.active).unwrap_or(0)
+}
+
 fn stats_of(cache: &UsageCache) -> Vec<ProjectStat> {
     let Some(base) = claude_dir().map(|d| d.join("projects")) else {
         return Vec::new();

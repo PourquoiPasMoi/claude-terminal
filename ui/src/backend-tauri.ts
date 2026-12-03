@@ -218,6 +218,10 @@ export function createBackend(): Backend {
       return invoke<ProjectStat[]>("project_stats");
     },
 
+    sessionTime(transcript) {
+      return invoke<number>("session_time", { transcript });
+    },
+
     windowShown() {
       return invoke<boolean>("window_shown");
     },
