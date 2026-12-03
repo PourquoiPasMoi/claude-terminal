@@ -15,6 +15,10 @@ use crate::usage::claude_dir;
 
 const DEFAULT_ORIGIN: &str = "http://127.0.0.1:8787";
 
+/// What bili is sold as holding: a billion tokens. bili does not report this
+/// number; it is its nominal capacity, shown as a fixed label.
+pub const NOMINAL_CAPACITY: u64 = 1_000_000_000;
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BiliStatus {
@@ -24,6 +28,8 @@ pub struct BiliStatus {
     folded: u64,
     /// Number of folded blocks.
     blocks: u64,
+    /// bili's nominal capacity (a constant, not read from bili).
+    capacity: u64,
     /// Where it was read from, for the tooltip.
     origin: String,
 }
@@ -61,6 +67,7 @@ fn pick(list: &Value, session: &str, origin: &str) -> Option<BiliStatus> {
         window: count(entry, "contextWindow"),
         folded: count(entry, "tokensSaved"),
         blocks: count(entry, "blocks"),
+        capacity: NOMINAL_CAPACITY,
         origin: origin.to_string(),
     })
 }
@@ -98,6 +105,7 @@ mod tests {
         .unwrap();
         let s = pick(&list, "a", "o").unwrap();
         assert_eq!((s.window, s.folded, s.blocks), (200000, 5000, 2));
+        assert_eq!(s.capacity, 1_000_000_000);
         assert!(pick(&list, "b", "o").is_none());
     }
 }

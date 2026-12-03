@@ -100,6 +100,8 @@ export interface BiliStatus {
   /** Tokens bili has folded out of the live context. */
   folded: number;
   blocks: number;
+  /** bili's nominal capacity in tokens: a fixed label, not reported by bili. */
+  capacity: number;
   origin: string;
 }
 

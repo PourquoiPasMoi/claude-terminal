@@ -93,6 +93,8 @@ export class Hud {
   private ctxFill = el("ctx-fill");
   private ctxText = el("ctx-text");
   private ctxRow = el("ctx");
+  private ctxBili = el("ctx-bili");
+  private ctxBiliRow = el("ctx-bili-row");
   private costSession = el("cost-session");
   private costProject = el("cost-project");
   private tabCtx = el("tab-ctx");
@@ -316,6 +318,7 @@ export class Hud {
     if (!usage) {
       this.ctxFill.style.width = "0%";
       this.ctxText.textContent = "--";
+      this.ctxBiliRow.hidden = true;
       this.costSession.textContent = "--";
       this.costProject.textContent = "--";
       return;
@@ -325,12 +328,12 @@ export class Hud {
       const share = Math.min(1, usage.contextTokens / limit);
       this.ctxFill.style.width = `${(share * 100).toFixed(1)}%`;
       this.ctxFill.classList.toggle("high", share > 0.8);
-      this.ctxText.textContent =
-        `${Math.round(share * 100)}%  ${tokens(usage.contextTokens)} / ${tokens(limit)}` + this.biliSuffix();
+      this.ctxText.textContent = `${Math.round(share * 100)}%  ${tokens(usage.contextTokens)} / ${tokens(limit)}`;
     } else {
       this.ctxFill.style.width = "0%";
       this.ctxText.textContent = "after first reply";
     }
+    this.renderBili(usage.contextTokens);
     this.ctxRow.title =
       `Context used by this conversation, measured against ` +
       `${this.limitChoice ? "a fixed" : "the model's"} window of ${tokens(limit || 0)} tokens.\n` +
@@ -349,11 +352,12 @@ export class Hud {
       `${tokens(usage.project.cacheRead)} read from cache.${note}`;
   }
 
-  /** " · bili +2.4M" after the context figures when bili has folded part of the conversation. */
-  private biliSuffix(): string {
+  /** Second line under the bar, only when bili is in use: tokens held (live + folded) / bili's capacity. */
+  private renderBili(live: number): void {
     const bili = this.model?.bili;
-    if (!bili) return "";
-    return bili.folded ? `  \u00b7  bili +${tokens(bili.folded)}` : "  \u00b7  bili";
+    this.ctxBiliRow.hidden = !bili;
+    if (!bili) return;
+    this.ctxBili.textContent = `${tokens(live + bili.folded)} / ${tokens(bili.capacity)}`;
   }
 
   private biliNote(): string {
@@ -365,7 +369,12 @@ export class Hud {
         `with the live ${tokens(used)} the conversation holds ${tokens(used + bili.folded)}.`
       : `\nbili is keeping this conversation; nothing folded yet.`;
     const window = bili.window ? ` bili compresses against a window of ${tokens(bili.window)}.` : "";
-    return held + window;
+    return (
+      held +
+      window +
+      `\nThe BILI line is the tokens held (live + folded) against ${tokens(bili.capacity)}, bili's nominal ` +
+      `capacity. That figure is not reported by bili.`
+    );
   }
 
   private renderList(): void {

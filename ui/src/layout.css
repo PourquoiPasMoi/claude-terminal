@@ -715,6 +715,17 @@ body[data-activity="waiting"] #status {
   justify-content: space-between;
   align-items: baseline;
 }
+#ctx .row[hidden] {
+  display: none;
+}
+#ctx-bili-row {
+  margin-top: 4px;
+  font-size: 11px;
+}
+#ctx-bili {
+  color: var(--dim);
+  font-variant-numeric: tabular-nums;
+}
 #ctx-text {
   color: var(--bright);
   font-variant-numeric: tabular-nums;
