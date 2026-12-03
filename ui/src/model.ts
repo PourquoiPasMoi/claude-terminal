@@ -160,7 +160,10 @@ export class PaneModel {
    * from zero. `transcript` is its .jsonl file, used for the cost figures.
    */
   restore(transcript: string, history: { prompts: number; tools: number; log: LogEntry[]; files: FileEntry[] }): void {
-    this.transcript ??= transcript;
+    if (this.transcript === null) {
+      this.transcript = transcript;
+      this.liveMs += liveTime(transcript);
+    }
     this.prompts += history.prompts;
     this.tools += history.tools;
     for (const file of history.files) {
@@ -179,7 +182,7 @@ export class PaneModel {
    * shows less (older conversations, time from before it was kept).
    */
   seedLive(transcript: string, ms: number): void {
-    if (transcript !== this.transcript || ms <= this.liveMs) return;
+    if (!this.transcript || conversationKey(transcript) !== conversationKey(this.transcript) || ms <= this.liveMs) return;
     this.liveMs = ms;
     this.saveLive();
     this.onChange("stats");
@@ -234,7 +237,7 @@ export class PaneModel {
     const words = this.theme.words;
     const detail = this.relative(event.detail ?? "");
     this.revertAt = 0;
-    if (event.transcript && event.transcript !== this.transcript) {
+    if (event.transcript && (!this.transcript || conversationKey(event.transcript) !== conversationKey(this.transcript))) {
       const fresh = this.transcript === null;
       this.saveLive();
       this.transcript = event.transcript;

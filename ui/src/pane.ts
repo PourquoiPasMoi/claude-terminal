@@ -920,12 +920,7 @@ Thinking effort: ${effort}
     const before = this.model.transcript;
     this.model.handle(event);
     const transcript = this.model.transcript;
-    if (transcript && transcript !== before) {
-      void this.host.backend
-        .sessionTime(transcript)
-        .then((ms) => this.model.seedLive(transcript, ms))
-        .catch(() => {});
-    }
+    if (transcript && transcript !== before) this.seedTime(transcript);
     this.chat.hook(event);
     this.work.handle(event);
     this.map?.activity(event);
@@ -934,6 +929,14 @@ Thinking effort: ${effort}
     if (event.event === "Stop" || event.event === "PostToolUse") {
       void this.refreshUsage(event.event === "Stop");
     }
+  }
+
+  /** Start the timer from the time worked recorded in the conversation's log. */
+  private seedTime(transcript: string): void {
+    void this.host.backend
+      .sessionTime(transcript)
+      .then((ms) => this.model.seedLive(transcript, ms))
+      .catch(() => {});
   }
 
   /** Bring back the counters, log and files of a reopened conversation. */
@@ -978,6 +981,7 @@ Thinking effort: ${effort}
         }
       }
       this.model.restore(session.path, { prompts, tools, log: log.slice(0, 60), files: [...files.values()] });
+      this.seedTime(session.path);
     } catch (err) {
       console.error("restore history", err);
     }
