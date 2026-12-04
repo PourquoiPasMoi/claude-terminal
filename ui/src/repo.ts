@@ -1,3 +1,4 @@
+import { glyphHTML, hasGlyph } from "./icons";
 import "github-markdown-css/github-markdown-dark.css";
 import "./repo.css";
 import type { Backend, GhEntry, GhRepo, LocalEntry, LocalOverview } from "./backend";
@@ -88,7 +89,8 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls = "", text = ""):
 
 function svg(name: keyof typeof SVG): HTMLElement {
   const i = el("i", "repo-ico");
-  i.innerHTML = SVG[name];
+  const key = name === "folder" ? "local" : name;
+  i.innerHTML = hasGlyph(key) ? glyphHTML(key, 16) : SVG[name];
   return i;
 }
 

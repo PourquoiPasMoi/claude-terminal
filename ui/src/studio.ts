@@ -13,6 +13,8 @@ export interface StudioHost {
   newChat(): void;
 }
 
+import { bellIcon, gearIcon, limitsIcon, setLimits, setUpdate, syncCalm, updateIcon, watchBell, glyph, hasGlyph, heatIcons } from "./icons";
+
 const NS = "http://www.w3.org/2000/svg";
 
 /** Line icons, drawn on a 20 x 20 grid. */
@@ -39,6 +41,11 @@ const ICONS: Record<string, string> = {
 };
 
 function icon(name: string, size = 18): SVGSVGElement {
+  if (hasGlyph(name)) {
+    const g = glyph(name, size);
+    g.classList.add("st-icon");
+    return g;
+  }
   const svg = document.createElementNS(NS, "svg");
   svg.setAttribute("viewBox", "0 0 20 20");
   svg.setAttribute("width", String(size));
@@ -151,12 +158,12 @@ export class Studio {
     fresh.addEventListener("click", () => this.host.newChat());
     top.append(fresh);
 
-    const move = (id: string, name: string, label: string, group: HTMLElement) => {
+    const move = (id: string, name: string | SVGSVGElement, label: string, group: HTMLElement) => {
       const button = document.getElementById(id);
       if (!button) return;
       // Keep any live parts (the bell's count), swap the words for an icon.
       const keep = [...button.children].filter((child) => child.tagName === "SPAN");
-      button.replaceChildren(icon(name), ...keep);
+      button.replaceChildren(typeof name === "string" ? icon(name) : name, ...keep);
       button.classList.add("rail-btn");
       button.setAttribute("aria-label", label);
       if (!button.title) button.title = label;
@@ -167,8 +174,14 @@ export class Studio {
 
     const bottom = document.createElement("div");
     bottom.className = "rail-group rail-end";
-    move("btn-bell", "bell", "Notifications", bottom);
-    move("btn-settings", "settings", "Settings", bottom);
+    move("btn-bell", bellIcon(), "Notifications", bottom);
+    move("btn-settings", gearIcon(), "Settings", bottom);
+    const bell = document.getElementById("btn-bell");
+    const count = document.getElementById("bell-n");
+    if (bell && count) watchBell(bell, count);
+    syncCalm();
+    heatIcons();
+    document.getElementById("set-fx")?.addEventListener("change", () => window.setTimeout(syncCalm, 0));
 
     rail.append(top, bottom);
     stage.prepend(rail);
@@ -193,8 +206,8 @@ export class Studio {
     btn.type = "button";
     btn.className = "rail-btn st-usage-btn";
     btn.setAttribute("aria-expanded", "false");
-    btn.innerHTML =
-      '<svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><circle cx="10" cy="10" r="7" pathLength="100"/><circle class="fill" cx="10" cy="10" r="7" pathLength="100"/></svg>';
+    const ring = limitsIcon();
+    btn.append(ring);
     const card = document.createElement("div");
     card.id = "st-usage";
     card.hidden = true;
@@ -205,7 +218,7 @@ export class Studio {
     const sync = () => {
       const used = [...limits.querySelectorAll(".limit .row > b")].map((b) => parseInt(b.textContent ?? "", 10)).filter((n) => !Number.isNaN(n));
       const top = used.length ? Math.max(...used) : 0;
-      btn.querySelector<SVGCircleElement>(".fill")!.style.strokeDasharray = `${Math.min(100, top)} 100`;
+      setLimits(ring, top);
       btn.classList.toggle("high", top >= 80);
       btn.title = used.length ? `Plan limits: ${top}% of the tightest one used` : "Plan limits";
     };
@@ -247,7 +260,8 @@ export class Studio {
     btn.id = "st-update";
     btn.className = "rail-btn";
     btn.hidden = true;
-    btn.append(icon("download", 18));
+    const glyph = updateIcon();
+    btn.append(glyph);
     const tip = document.createElement("span");
     tip.className = "st-tip";
     tip.textContent = "Update available";
@@ -262,9 +276,38 @@ export class Studio {
       btn.hidden = !settings.classList.contains("has-update");
       const busy = install.disabled;
       btn.classList.toggle("busy", busy);
-      tip.textContent = busy ? "Downloading the update…" : "Update available";
+      const width = parseFloat(fill?.style.width ?? "") || 0;
+      const installing = busy && /install/i.test(statusEl?.textContent ?? "");
+      setUpdate(glyph, installing ? "done" : busy ? "down" : "idle", width / 100);
+      tip.textContent = installing ? "Installing, the app will restart…" : busy ? `Downloading the update… ${Math.round(width)}%` : "Update available";
     };
+    const fill = document.getElementById("set-progress-fill");
+    const statusEl = document.getElementById("set-update-status");
+    if (fill) new MutationObserver(sync).observe(fill, { attributes: true, attributeFilter: ["style"] });
+    if (statusEl) new MutationObserver(sync).observe(statusEl, { childList: true, characterData: true, subtree: true });
     new MutationObserver(sync).observe(settings, { attributes: true, attributeFilter: ["class"] });
+    if (import.meta.env.DEV) {
+      // Test build only: Ctrl+Alt+U plays a pretend update (waiting, downloading, installing).
+      document.addEventListener("keydown", (event) => {
+        if (!(event.ctrlKey && event.altKey && event.key.toLowerCase() === "u")) return;
+        btn.hidden = false;
+        setUpdate(glyph, "idle");
+        let share = 0;
+        window.setTimeout(() => {
+          const timer = window.setInterval(() => {
+            share = Math.min(1, share + 0.02 + Math.random() * 0.03);
+            setUpdate(glyph, "down", share);
+            tip.textContent = `Downloading the update… ${Math.round(share * 100)}%`;
+            if (share >= 1) {
+              window.clearInterval(timer);
+              setUpdate(glyph, "done");
+              tip.textContent = "Installing, the app will restart…";
+              window.setTimeout(() => setUpdate(glyph, "idle"), 2500);
+            }
+          }, 120);
+        }, 2000);
+      });
+    }
     new MutationObserver(sync).observe(install, { attributes: true, attributeFilter: ["disabled"] });
     sync();
   }
@@ -486,7 +529,10 @@ export class Studio {
     seg.setAttribute("role", "group");
     seg.setAttribute("aria-label", "View");
     modes[0].before(seg);
+    const keys = ["chat", "terminal", "map", "plan", "local", "github"];
     modes.forEach((b, i) => {
+      const old = b.querySelector("svg");
+      if (old && keys[i]) old.replaceWith(glyph(keys[i], 15));
       const label = b.querySelector("span");
       if (label) {
         label.className = "st-seg-label";
