@@ -365,6 +365,8 @@ export interface ChatChunk {
   entries: ChatEntry[];
   offset: number;
   skipped: boolean;
+  /** Where the first line read starts: older lines lie before it. */
+  start: number;
 }
 
 /** An image Claude saw (a tool's screenshot or image) or one you pasted. */
@@ -718,6 +720,8 @@ export interface Backend {
   visionSince(path: string, offset: number): Promise<VisionChunk>;
   /** What was added to a conversation file since byte `offset`. */
   chatSince(path: string, offset: number): Promise<ChatChunk>;
+  /** About 2 MB of the conversation's lines just before `before`. */
+  chatBefore(path: string, before: number): Promise<ChatChunk>;
   /** Delete a past conversation's files for good. */
   deleteSession(cwd: string, id: string): Promise<void>;
   revealFile(path: string): Promise<void>;

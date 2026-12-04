@@ -135,6 +135,9 @@ export function createBackend(): Backend {
     chatSince(path, offset) {
       return invoke<ChatChunk>("chat_since", { path, offset });
     },
+    chatBefore(path, before) {
+      return invoke<ChatChunk>("chat_before", { path, before });
+    },
 
     readSession(path) {
       return invoke<Conversation>("read_session", { path });

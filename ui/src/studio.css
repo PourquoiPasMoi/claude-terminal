@@ -652,6 +652,16 @@ body.skin-studio .ch-task b {
 body.skin-studio .ch-note {
   color: var(--s-faint);
 }
+body.skin-studio .ch-older {
+  border-radius: 999px;
+  border: 1px solid var(--s-line-strong);
+  color: var(--s-soft);
+  background: var(--s-raised, transparent);
+}
+body.skin-studio .ch-older:hover:not(:disabled) {
+  color: var(--s-text);
+  border-color: var(--clay);
+}
 body.skin-studio .ch-option {
   border-radius: var(--r-md);
   border-color: var(--s-line-strong);

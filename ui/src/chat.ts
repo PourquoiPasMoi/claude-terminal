@@ -23,6 +23,8 @@ export interface ChatHost {
   /** Save a pasted image and return its path. */
   pasteImage(file: File): Promise<string | null>;
   readChat(path: string, offset: number): Promise<ChatChunk>;
+  /** About 2 MB of the conversation's lines just before byte `before`. */
+  readOlder(path: string, before: number): Promise<ChatChunk>;
   /** Glyphs of the theme, for the scramble effects. */
   glyphs(): string;
   /** The toggle shortcuts (Ctrl+Shift+T etc.) pressed in the prompt box. */
@@ -63,6 +65,8 @@ const INTERACTIVE = new Set([
 const MAX_ENTRIES = 1500;
 /** A long history is drawn in slices of this many entries, a frame apart, so typing stays smooth. */
 const SLICE = 80;
+/** Rows one "load older messages" step adds. */
+const OLDER_ROWS = 150;
 
 /** Show tool details (commands, diffs, output) unfolded (Settings). */
 function detailsShown(): boolean {
@@ -278,10 +282,10 @@ export function markdown(source: string): HTMLElement {
  * Where to start drawing a long history: the oldest entry whose row can
  * still fit once MAX_ENTRIES rows are counted from the end (results add no row).
  */
-function firstWorthShowing(entries: ChatEntry[]): number {
+function firstWorthShowing(entries: ChatEntry[], most = MAX_ENTRIES): number {
   let rows = 0;
   for (let i = entries.length - 1; i >= 0; i--) {
-    if (entries[i].kind !== "result" && ++rows > MAX_ENTRIES) return i + 1;
+    if (entries[i].kind !== "result" && ++rows > most) return i + 1;
   }
   return 0;
 }
@@ -315,6 +319,14 @@ export class ChatView {
   private rows: { el: HTMLElement; toolId?: string }[] = [];
   /** Step groups whose summary line needs drawing again (done once per batch, not per step). */
   private dirtySteps = new Set<HTMLElement>();
+  /** Older entries read but not drawn yet, oldest first. */
+  private older: ChatEntry[] = [];
+  /** Byte where the oldest line read starts: 0 once the start is reached. */
+  private olderStart = 0;
+  /** Rows loaded on purpose, kept on top of MAX_ENTRIES. */
+  private olderRows = 0;
+  private olderBar: HTMLButtonElement | null = null;
+  private loadingOlder = false;
   private reading = false;
   private follow = true;
   private history: string[] = [];
@@ -355,6 +367,7 @@ export class ChatView {
       const bottom = this.list.scrollHeight - this.list.scrollTop - this.list.clientHeight < 40;
       this.follow = bottom;
       this.followButton.hidden = bottom;
+      if (this.list.scrollTop < 150 && this.olderBar) void this.loadOlder();
     });
     this.followButton = el("button", "ch-follow", "↓ LATEST");
     this.followButton.type = "button";
@@ -414,6 +427,10 @@ export class ChatView {
     this.tools.clear();
     this.rows = [];
     this.dirtySteps.clear();
+    this.older = [];
+    this.olderStart = 0;
+    this.olderRows = 0;
+    this.olderBar = null;
     this.list.replaceChildren();
     this.empty();
     void this.poll();
@@ -432,8 +449,12 @@ export class ChatView {
       // Only the newest MAX_ENTRIES rows could stay on screen anyway: do not build the rest.
       if (first) {
         const from = firstWorthShowing(entries);
-        if (from > 0) entries = entries.slice(from);
-        if (chunk.skipped || from > 0) this.list.append(el("div", "ch-note", "Older messages are not shown."));
+        if (from > 0) {
+          this.older = entries.slice(0, from);
+          entries = entries.slice(from);
+        }
+        this.olderStart = chunk.skipped ? chunk.start : 0;
+        this.drawOlderBar();
       }
       this.offset = chunk.offset;
       if (entries.length) {
@@ -462,6 +483,77 @@ export class ChatView {
       /* the file may not exist yet */
     } finally {
       this.reading = false;
+    }
+  }
+
+  /** The button at the top that brings back older messages, or none at the start. */
+  private drawOlderBar(): void {
+    const more = this.older.length > 0 || this.olderStart > 0;
+    if (!more) {
+      this.olderBar?.remove();
+      this.olderBar = null;
+      return;
+    }
+    if (!this.olderBar) {
+      const bar = el("button", "ch-older", "");
+      bar.type = "button";
+      bar.title = "Show the messages before these (also loads when you scroll to the top)";
+      bar.addEventListener("click", () => void this.loadOlder());
+      this.olderBar = bar;
+    }
+    this.olderBar.textContent = this.loadingOlder ? "Loading older messages…" : "↑ Load older messages";
+    this.olderBar.disabled = this.loadingOlder;
+    if (this.list.firstChild !== this.olderBar) this.list.prepend(this.olderBar);
+  }
+
+  /** Draw the next OLDER_ROWS older rows above the oldest one shown. */
+  private async loadOlder(): Promise<void> {
+    const path = this.path;
+    if (!path || this.loadingOlder || !this.olderBar) return;
+    this.loadingOlder = true;
+    this.drawOlderBar();
+    try {
+      // Read more of the file until there is a full step to draw.
+      while (this.olderStart > 0 && this.older.filter((e) => e.kind !== "result").length < OLDER_ROWS) {
+        const chunk = await this.host.readOlder(path, this.olderStart);
+        if (path !== this.path) return;
+        if (chunk.start >= this.olderStart) break;
+        this.older = chunk.entries.concat(this.older);
+        this.olderStart = chunk.start;
+      }
+      const from = firstWorthShowing(this.older, OLDER_ROWS);
+      const batch = this.older.slice(from);
+      this.older = this.older.slice(0, from);
+      if (batch.length) {
+        // Build the rows off screen with their own bookkeeping, then put them on top.
+        const shown = this.list;
+        const rows = this.rows;
+        const box = el("div", "");
+        this.list = box;
+        this.rows = [];
+        try {
+          for (const entry of batch) this.add(entry, false);
+          this.flushSteps();
+        } finally {
+          this.list = shown;
+        }
+        const added = this.rows;
+        this.rows = added.concat(rows);
+        this.olderRows += added.length;
+        const height = shown.scrollHeight;
+        const top = shown.scrollTop;
+        const after = this.olderBar?.nextSibling ?? shown.firstChild;
+        const pieces = document.createDocumentFragment();
+        pieces.append(...Array.from(box.childNodes));
+        shown.insertBefore(pieces, after);
+        // Stay on the message that was being read.
+        shown.scrollTop = top + (shown.scrollHeight - height);
+      }
+    } catch {
+      /* leave the button to try again */
+    } finally {
+      this.loadingOlder = false;
+      if (path === this.path) this.drawOlderBar();
     }
   }
 
@@ -653,7 +745,7 @@ export class ChatView {
 
   /** Drop the oldest rows beyond MAX_ENTRIES, and what the view remembers about them. */
   private trim(): void {
-    const extra = this.rows.length - MAX_ENTRIES;
+    const extra = this.rows.length - MAX_ENTRIES - this.olderRows;
     if (extra > 0) {
       const groups = new Set<HTMLElement>();
       for (const row of this.rows.splice(0, extra)) {
@@ -667,6 +759,10 @@ export class ChatView {
         else group.remove();
       }
       this.flushSteps();
+      // What lay above the dropped rows can no longer join up with what is shown.
+      this.older = [];
+      this.olderStart = 0;
+      this.drawOlderBar();
     }
     // Ids only guard against showing an entry twice; the newest are enough.
     if (this.seen.size > MAX_ENTRIES * 8) {

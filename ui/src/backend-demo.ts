@@ -379,14 +379,18 @@ export function createBackend(): Backend {
         ],
       };
     },
+    async chatBefore(_path, before) {
+      return { entries: [], offset: before, skipped: false, start: 0 };
+    },
     async chatSince(_path, offset) {
-      if (offset > 0) return { entries: [], offset, skipped: false };
+      if (offset > 0) return { entries: [], offset, skipped: false, start: offset };
       const e = (kind: "user" | "text" | "tool" | "result", uuid: string, extra: object) => ({
         kind, uuid, time: "", text: "", name: "", toolId: "", input: null, error: false, ...extra,
       });
       return {
         offset: 1,
         skipped: false,
+        start: 0,
         entries: [
           e("user", "1", { text: "fix the failing login test" }),
           e("text", "2", { text: "I'll look at the test first, then the **session** check in `session.ts`." }),

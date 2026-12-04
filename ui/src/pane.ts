@@ -293,6 +293,7 @@ export class Pane {
       relative: (path) => this.model.relative(path),
       pasteImage: (file) => this.saveImage(file),
       readChat: (path, offset) => this.host.backend.chatSince(path, offset),
+      readOlder: (path, before) => this.host.backend.chatBefore(path, before),
       glyphs: () => this.host.theme.rain.glyphs,
       shortcut: (event) => this.chatShortcut(event),
       taskDone: (id, status, label, live) => this.model.endBackground(id, status, label, live),

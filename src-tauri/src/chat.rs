@@ -43,6 +43,8 @@ pub struct ChatChunk {
     offset: u64,
     /// The first read skipped the start of a very long conversation.
     skipped: bool,
+    /// Where the first line read starts: older lines lie before it.
+    start: u64,
 }
 
 fn cut(text: &str, max: usize) -> String {
@@ -205,7 +207,7 @@ pub fn chat_since(path: String, offset: u64) -> Result<ChatChunk, String> {
     let mut file = File::open(&path).map_err(|e| format!("Cannot open the conversation: {e}"))?;
     let len = file.metadata().map_err(|e| e.to_string())?.len();
     if offset >= len {
-        return Ok(ChatChunk { entries: Vec::new(), offset: offset.min(len), skipped: false });
+        return Ok(ChatChunk { entries: Vec::new(), offset: offset.min(len), skipped: false, start: offset.min(len) });
     }
     let mut start = offset;
     let mut skipped = false;
@@ -223,19 +225,81 @@ pub fn chat_since(path: String, offset: u64) -> Result<ChatChunk, String> {
     }
     let end = bytes.iter().rposition(|&b| b == b'\n').map(|p| p + 1).unwrap_or(0);
     if end <= from {
-        return Ok(ChatChunk { entries: Vec::new(), offset: start + from as u64, skipped });
+        return Ok(ChatChunk { entries: Vec::new(), offset: start + from as u64, skipped, start: start + from as u64 });
     }
     let text = String::from_utf8_lossy(&bytes[from..end]);
     let mut entries = Vec::new();
     for line in text.lines() {
         parse_line(line, &mut entries);
     }
-    Ok(ChatChunk { entries, offset: start + end as u64, skipped })
+    Ok(ChatChunk { entries, offset: start + end as u64, skipped, start: start + from as u64 })
+}
+
+/// How much of the file one "older messages" step reads.
+const OLDER_READ: u64 = 2 * 1024 * 1024;
+
+/// The lines just before `before` (a line start), about OLDER_READ bytes of
+/// them, for showing older messages a piece at a time. `start` says where
+/// they begin; 0 means the conversation's start is reached.
+#[tauri::command(async)]
+pub fn chat_before(path: String, before: u64) -> Result<ChatChunk, String> {
+    let mut file = File::open(&path).map_err(|e| format!("Cannot open the conversation: {e}"))?;
+    let len = file.metadata().map_err(|e| e.to_string())?.len();
+    let before = before.min(len);
+    let start = before.saturating_sub(OLDER_READ);
+    file.seek(SeekFrom::Start(start)).map_err(|e| e.to_string())?;
+    let mut bytes = Vec::with_capacity((before - start) as usize);
+    file.take(before - start).read_to_end(&mut bytes).map_err(|e| e.to_string())?;
+    // Unless at the file's start, the first line is cut: it is read next time.
+    let from = if start == 0 {
+        0
+    } else {
+        bytes.iter().position(|&b| b == b'\n').map(|p| p + 1).unwrap_or(bytes.len())
+    };
+    let first = start + from as u64;
+    let mut entries = Vec::new();
+    if from < bytes.len() {
+        for line in String::from_utf8_lossy(&bytes[from..]).lines() {
+            parse_line(line, &mut entries);
+        }
+    }
+    Ok(ChatChunk { entries, offset: before, skipped: first > 0, start: first })
 }
 
 #[cfg(test)]
 mod tests {
     use super::parse_line;
+
+    /// Reading older pieces back to the start gives every line once, in order.
+    #[test]
+    fn older_pieces_cover_the_file() {
+        let path = std::env::temp_dir().join(format!("ct-chat-older-{}.jsonl", std::process::id()));
+        let mut text = String::new();
+        let pad = "x".repeat(3000);
+        for i in 0..3000 {
+            text.push_str(&format!(
+                "{{\"type\":\"assistant\",\"uuid\":\"u{i}\",\"message\":{{\"content\":[{{\"type\":\"text\",\"text\":\"{i} {pad}\"}}]}}}}
+"
+            ));
+        }
+        std::fs::write(&path, &text).unwrap();
+        let p = path.to_string_lossy().to_string();
+        let first = super::chat_since(p.clone(), 0).unwrap();
+        assert!(first.skipped);
+        let mut seen: Vec<String> = first.entries.iter().map(|e| e.uuid.clone()).collect();
+        let mut before = first.start;
+        while before > 0 {
+            let chunk = super::chat_before(p.clone(), before).unwrap();
+            assert!(chunk.start < before);
+            let mut older: Vec<String> = chunk.entries.iter().map(|e| e.uuid.clone()).collect();
+            older.append(&mut seen);
+            seen = older;
+            before = chunk.start;
+        }
+        std::fs::remove_file(&path).ok();
+        let want: Vec<String> = (0..3000).map(|i| format!("u{i}:0")).collect();
+        assert_eq!(seen, want);
+    }
 
     #[test]
     fn lines() {

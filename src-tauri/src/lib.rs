@@ -134,6 +134,7 @@ pub fn run() {
             notify::attention,
             sessions::search_sessions,
             chat::chat_since,
+            chat::chat_before,
             chat::vision_since,
             usage::usage_history,
             usage::session_time,
