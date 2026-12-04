@@ -1,0 +1,66 @@
+/* The Claude that pulls the sidebar in and out (see puller.ts). */
+.pl-layer {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 9000;
+  --pl-c: var(--clay, var(--fg));
+}
+.pl-body {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 44px;
+  height: 24px;
+  transform-origin: 50% 100%;
+  will-change: transform;
+  filter: drop-shadow(0 3px 3px rgb(0 0 0 / 0.5));
+}
+.pl-body .pl-mascot {
+  position: absolute;
+  inset: 0;
+  width: 44px;
+  height: 24px;
+  fill: var(--pl-c);
+  filter: none;
+}
+.pl-body .pl-mascot .mascot-lid {
+  fill: rgb(0 0 0 / 0.55);
+  animation: none;
+}
+.pl-body:not(.walking) .mascot-leg,
+.pl-body:not(.walking) .mascot-body {
+  animation-play-state: paused;
+}
+.pl-body.walking .mascot-leg {
+  animation-duration: 0.16s;
+}
+.pl-arms {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.pl-arms path {
+  fill: none;
+  stroke: var(--pl-c);
+  stroke-width: 3;
+  stroke-linecap: round;
+}
+.pl-hand {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  background: var(--pl-c);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.5);
+  transition: border-radius 80ms ease;
+}
+/* Closed hands while it holds on. */
+.pl-grip .pl-hand {
+  border-radius: 4px 1px 1px 4px;
+  width: 7px;
+}

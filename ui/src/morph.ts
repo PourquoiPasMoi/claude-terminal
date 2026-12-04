@@ -3,6 +3,7 @@
 // Transform and opacity only, so they stay smooth.
 
 import { animationsOn } from "./scramble";
+import { pullPanel } from "./puller";
 
 const SPRING = "cubic-bezier(0.32, 1.25, 0.5, 1)";
 const EASE_IN = "cubic-bezier(0.55, 0, 0.75, 0.2)";
@@ -86,6 +87,10 @@ export function morphPanels(): void {
       if (!document.body.classList.contains("st-ready") || !animationsOn()) continue;
       const panel = document.getElementById(id);
       if (!panel) continue;
+      if (!document.body.classList.contains("dragging-x")) {
+        pullPanel(panel, on, edge);
+        continue;
+      }
       const push = edge === "left" ? "-24px" : "24px";
       const frames: Keyframe[] = [
         { opacity: 0, transform: `translateX(${push}) scale(0.97)` },

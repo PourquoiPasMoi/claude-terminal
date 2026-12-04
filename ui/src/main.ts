@@ -27,7 +27,8 @@ import { getTheme } from "./themes";
 import { CLAY, studio } from "./themes/studio";
 import { skin } from "./skin";
 import { Studio } from "./studio";
-import { morphPanels, overlayAnimator } from "./morph";
+import { morphPanels } from "./morph";
+import { constructAnimator } from "./construct";
 import { Viewer } from "./viewer";
 import { Workspace, type Layout } from "./workspace";
 
@@ -149,7 +150,7 @@ async function main(): Promise<void> {
   {
     const root = document.getElementById("settings");
     const panel = root?.querySelector<HTMLElement>(".settings-panel");
-    if (root && panel) settings.animator = overlayAnimator(root, panel, () => document.getElementById("btn-settings"));
+    if (root && panel) settings.animator = constructAnimator(root, panel, () => document.getElementById("btn-settings"));
   }
   if (isStudio) morphPanels();
   const hud = new Hud(theme, backend, {

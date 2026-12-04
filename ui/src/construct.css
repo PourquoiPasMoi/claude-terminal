@@ -1,0 +1,192 @@
+/* Settings built by a swarm of pixel Claudes (construct.ts). The layer never
+   takes a click: everything under it stays usable. */
+.cx-layer {
+  --cx-ink: var(--clay, #d97757);
+  --cx-survey: var(--cx-ink);
+  --cx-build: #e8b44f;
+  --cx-write: var(--s-text, #ece7df);
+  --cx-link: #7fb2ff;
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 10000;
+  overflow: hidden;
+}
+.cx-wait {
+  opacity: 0 !important;
+}
+
+/* The scaffolding of one part: its outline and its block. */
+.cx-plate {
+  position: fixed;
+  border-radius: 6px;
+  transition: opacity 220ms ease;
+}
+.cx-plate.cx-out {
+  opacity: 0;
+}
+.cx-fill {
+  position: absolute;
+  inset: 0;
+  border-radius: 6px;
+  background:
+    repeating-linear-gradient(0deg, transparent 0 12px, color-mix(in srgb, var(--cx-build) 10%, transparent) 12px 13px),
+    color-mix(in srgb, var(--cx-build) 7%, transparent);
+  transform-origin: bottom;
+  transform: scaleY(0);
+}
+.cx-edge {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.cx-edge rect {
+  fill: none;
+  stroke: color-mix(in srgb, var(--cx-survey) 75%, transparent);
+  stroke-width: 1;
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+}
+
+/* The threads the linkers tie between parts. */
+.cx-threads {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.cx-thread {
+  fill: none;
+  stroke: var(--cx-link);
+  stroke-width: 1.2;
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  opacity: 0.8;
+  filter: drop-shadow(0 0 3px color-mix(in srgb, var(--cx-link) 80%, transparent));
+  transition: opacity 300ms ease;
+}
+.cx-thread.cx-fade {
+  opacity: 0;
+}
+
+/* Dust: bricks from builders, ink from writers. */
+.cx-bit {
+  position: fixed;
+  width: 3px;
+  height: 3px;
+}
+.cx-brick {
+  background: var(--cx-build);
+}
+.cx-ink {
+  width: 2px;
+  height: 2px;
+  background: var(--cx-write);
+  box-shadow: 0 0 4px var(--cx-write);
+}
+
+/* A worker: the pixel Claude, a hat for its trade. */
+.cx-worker {
+  --c: var(--cx-ink);
+  position: fixed;
+  left: 0;
+  top: 0;
+  width: 22px;
+  height: 12px;
+  transform-origin: 11px 10px;
+  will-change: transform;
+  filter: drop-shadow(0 2px 2px rgb(0 0 0 / 0.45));
+  transition: opacity 160ms ease;
+}
+.cx-survey { --c: var(--cx-survey); }
+.cx-build { --c: var(--cx-build); }
+.cx-write { --c: var(--cx-write); }
+.cx-link { --c: var(--cx-link); }
+.cx-worker .cx-mascot {
+  position: absolute;
+  inset: 0;
+  width: 22px;
+  height: 12px;
+  fill: var(--c);
+}
+.cx-worker .cx-mascot .mascot-lid {
+  fill: rgb(0 0 0 / 0.55);
+  animation: none;
+}
+/* Legs only move while it goes somewhere or works. */
+.cx-worker:not(.cx-move, .cx-busy) .mascot-leg,
+.cx-worker:not(.cx-move, .cx-busy) .mascot-body {
+  animation-play-state: paused;
+}
+.cx-hat {
+  position: absolute;
+  pointer-events: none;
+}
+/* Surveyor: an antenna with a blinking light. */
+.cx-survey .cx-hat {
+  left: 10px;
+  top: -5px;
+  width: 2px;
+  height: 5px;
+  background: var(--c);
+}
+.cx-survey .cx-hat::after {
+  content: "";
+  position: absolute;
+  left: -1px;
+  top: -3px;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 0 6px var(--c);
+  animation: cx-blink 0.8s steps(1) infinite;
+}
+/* Builder: a hard hat. */
+.cx-build .cx-hat {
+  left: 4px;
+  top: -3px;
+  width: 14px;
+  height: 3px;
+  border-radius: 3px 3px 0 0;
+  background: #ffd36b;
+  box-shadow: 0 1px 0 #9c6b14;
+}
+/* Writer: a little cap with a tassel. */
+.cx-write .cx-hat {
+  left: 6px;
+  top: -3px;
+  width: 10px;
+  height: 3px;
+  background: #2a2a2a;
+}
+.cx-write .cx-hat::after {
+  content: "";
+  position: absolute;
+  right: -2px;
+  top: 1px;
+  width: 1px;
+  height: 5px;
+  background: var(--cx-ink);
+}
+/* Linker: trails a glow of its thread. */
+.cx-link .cx-hat {
+  left: 9px;
+  top: -4px;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  border: 1px solid var(--c);
+  box-shadow: 0 0 5px var(--c);
+}
+.cx-worker.cx-busy .cx-mascot {
+  filter: drop-shadow(0 0 3px color-mix(in srgb, var(--c) 70%, transparent));
+}
+@keyframes cx-blink {
+  50% {
+    opacity: 0.2;
+  }
+}

@@ -240,7 +240,7 @@ export class Settings {
   }
 
   /** Optional open/close animation (morph.ts). `close` must call `done` once. */
-  animator: { open(): void; close(done: () => void): void; stop(): void } | null = null;
+  animator: { open(): void; close(done: () => void): void; stop(): void; tab?(): void } | null = null;
   private closing = false;
 
   get isOpen(): boolean {
@@ -661,6 +661,7 @@ export class Settings {
     }
     this.filter();
     el("set-main").scrollTop = 0;
+    if (this.isOpen) this.animator?.tab?.();
   }
 
   /** Show the chosen tab, or every setting that matches the search. */
