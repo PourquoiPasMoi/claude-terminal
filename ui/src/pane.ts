@@ -11,6 +11,7 @@ import { WorkPanel } from "./work";
 import { ProjectMap } from "./map";
 import { enterMapFull, exitMapFull, isMapFull } from "./mapfull";
 import { PlanView } from "./plan";
+import { type RepoMode, RepoView } from "./repo";
 
 export interface PaneHost {
   backend: Backend;
@@ -25,6 +26,8 @@ export interface PaneHost {
   openFile(pane: Pane, path: string): void;
   /** Show a pasted image full size. */
   openImage(src: string, title: string, path: string): void;
+  /** Show text that is not a file here (a file as it is on GitHub). */
+  showText(title: string, path: string, text: string, meta: string): void;
 }
 
 const IMAGE_FILE = /\.(png|jpe?g|gif|webp|bmp)$/i;
@@ -62,6 +65,10 @@ const ICONS = {
   down: '<svg viewBox="0 0 14 12"><path d="M1.5 1.5h11v9h-11zM1.5 6h11"/><path class="fill" d="M2.5 7h9v2.5h-9z"/></svg><span>SPLIT DOWN</span>',
   close: '<svg viewBox="0 0 14 12"><path d="M4 2.5l6 7M10 2.5l-6 7"/></svg><span>CLOSE</span>',
   map: '<svg viewBox="0 0 14 12"><path d="M1 1.5h4v3H1zM9 1.5h4v3H9zM5 7.5h4v3H5zM5 3h4M3 4.5l3 3M11 4.5l-3 3"/></svg><span>MAP</span>',
+  local:
+    '<svg viewBox="0 0 14 12"><path d="M1.5 2.5h4l1 1h6v6.5h-11z"/><path d="M4 7h6"/></svg><span>LOCAL</span>',
+  github:
+    '<svg viewBox="0 0 14 12"><path d="M7 0.8a5.4 5.4 0 0 0-1.7 10.5c.3 0 .4-.1.4-.3v-1c-1.5.3-1.8-.7-1.8-.7-.3-.6-.6-.8-.6-.8-.5-.3 0-.3 0-.3.5 0 .8.6.8.6.5.8 1.3.6 1.6.4 0-.3.2-.6.4-.7-1.2-.1-2.4-.6-2.4-2.6 0-.6.2-1 .5-1.4 0-.1-.2-.7.1-1.4 0 0 .4-.1 1.5.5a5 5 0 0 1 2.7 0c1-.6 1.5-.5 1.5-.5.3.7.1 1.3 0 1.4.4.4.6.8.6 1.4 0 2-1.3 2.5-2.4 2.6.2.2.4.5.4 1v1.5c0 .2.1.3.4.3A5.4 5.4 0 0 0 7 .8z"/></svg><span>GITHUB</span>',
   plan: '<svg viewBox="0 0 14 12"><path d="M1.5 1.5h2v2h-2zM1.5 5h2v2h-2zM1.5 8.5h2v2h-2zM5.5 2.5h7M5.5 6h7M5.5 9.5h5"/></svg><span>PLAN</span>',
 };
 
@@ -131,6 +138,9 @@ export class Pane {
   private planButton!: HTMLButtonElement;
   /** This project's plans at full height, made the first time PLAN is pressed. */
   private plan: { view: PlanView; el: HTMLOListElement } | null = null;
+  private localButton!: HTMLButtonElement;
+  private githubButton!: HTMLButtonElement;
+  private repo: RepoView | null = null;
   private body!: HTMLElement;
   private chatTimer = 0;
   private remoteButton!: HTMLButtonElement;
@@ -220,6 +230,10 @@ export class Pane {
     this.termButton.classList.add("pane-mode-btn");
     this.mapButton.classList.add("pane-mode-btn");
     this.planButton.classList.add("pane-mode-btn");
+    this.localButton = button(ICONS.local, "Local: this project's repository on your drive", () => this.showRepo("local"));
+    this.githubButton = button(ICONS.github, "GitHub: the real repository online, as GitHub shows it", () => this.showRepo("github"));
+    this.localButton.classList.add("pane-mode-btn");
+    this.githubButton.classList.add("pane-mode-btn");
     this.remoteButton = button(ICONS.remote, "Remote Control", () => this.toggleRemote());
     this.remoteButton.classList.add("pane-remote-btn");
     this.drawRemote();
@@ -378,7 +392,9 @@ export class Pane {
     if (isMapFull(this.el)) this.leaveMapFull();
     this.autoTerminal = false;
     this.answeredTicks = 0;
-    this.el.classList.remove("map-on", "plan-on");
+    this.el.classList.remove("map-on", "plan-on", "repo-on");
+    this.repo?.hide();
+    this.pressRepo(null);
     this.mapButton.setAttribute("aria-pressed", "false");
     this.planButton.setAttribute("aria-pressed", "false");
     this.el.classList.toggle("chat-on", on);
@@ -423,7 +439,9 @@ export class Pane {
       this.body.insertBefore(this.map.el, this.tray);
     }
     this.autoTerminal = false;
-    this.el.classList.remove("plan-on");
+    this.el.classList.remove("plan-on", "repo-on");
+    this.repo?.hide();
+    this.pressRepo(null);
     this.el.classList.add("map-on");
     this.chatButton.setAttribute("aria-pressed", "false");
     this.termButton.setAttribute("aria-pressed", "false");
@@ -455,7 +473,9 @@ export class Pane {
       });
     }
     this.autoTerminal = false;
-    this.el.classList.remove("map-on");
+    this.el.classList.remove("map-on", "repo-on");
+    this.repo?.hide();
+    this.pressRepo(null);
     this.el.classList.add("plan-on");
     this.chatButton.setAttribute("aria-pressed", "false");
     this.termButton.setAttribute("aria-pressed", "false");
@@ -463,6 +483,33 @@ export class Pane {
     this.planButton.setAttribute("aria-pressed", "true");
     this.plan.view.refresh(this.cwd);
     this.drawPlan();
+  }
+
+  /** The LOCAL or GITHUB view of this project's repository. */
+  showRepo(mode: RepoMode): void {
+    if (isMapFull(this.el)) this.leaveMapFull();
+    if (!this.repo) {
+      this.repo = new RepoView({
+        backend: this.host.backend,
+        openFile: (path) => this.host.openFile(this, path),
+        showText: (title, path, text, meta) => this.host.showText(title, path, text, meta),
+      });
+      this.body.insertBefore(this.repo.el, this.tray);
+    }
+    this.autoTerminal = false;
+    this.el.classList.remove("map-on", "plan-on");
+    this.el.classList.add("repo-on");
+    this.chatButton.setAttribute("aria-pressed", "false");
+    this.termButton.setAttribute("aria-pressed", "false");
+    this.mapButton.setAttribute("aria-pressed", "false");
+    this.planButton.setAttribute("aria-pressed", "false");
+    this.pressRepo(mode);
+    this.repo.open(this.cwd, mode);
+  }
+
+  private pressRepo(mode: RepoMode | null): void {
+    this.localButton?.setAttribute("aria-pressed", String(mode === "local"));
+    this.githubButton?.setAttribute("aria-pressed", String(mode === "github"));
   }
 
   private drawPlan(): void {
@@ -536,6 +583,7 @@ export class Pane {
   focus(): void {
     if (this.el.classList.contains("map-on")) this.map?.focus();
     else if (this.el.classList.contains("plan-on")) this.plan?.el.focus();
+    else if (this.el.classList.contains("repo-on")) this.repo?.el.focus();
     else if (this.el.classList.contains("chat-on")) this.chat.focus();
     else this.view.term.focus();
   }

@@ -234,3 +234,203 @@ mod tests {
         assert_eq!((b.as_str(), u), ("dev", None));
     }
 }
+
+// ---- the Local repository view --------------------------------------------------------
+
+#[derive(Serialize)]
+pub struct LocalEntry {
+    name: String,
+    /// Path relative to the repository root, with forward slashes.
+    path: String,
+    full: String,
+    /// "dir" or "file"
+    kind: String,
+    message: String,
+    /// Commit time, Unix seconds (0 = never committed).
+    date: i64,
+    /// "new", "changed" or "" (nothing waiting to be committed).
+    state: String,
+}
+
+fn repo_root(cwd: &str) -> Result<String, String> {
+    git(cwd, &["rev-parse", "--show-toplevel"]).map(|r| r.trim().to_string())
+}
+
+/// One folder of the working copy as git sees it (ignored files left out,
+/// as on GitHub), with each entry's last commit and whether it has changes.
+#[tauri::command(async)]
+pub fn git_tree(cwd: String, path: String) -> Result<Vec<LocalEntry>, String> {
+    let root = repo_root(&cwd)?;
+    let dir = path.trim_matches('/').to_string();
+    let prefix = if dir.is_empty() { String::new() } else { format!("{dir}/") };
+    let spec = if dir.is_empty() { ".".to_string() } else { dir.clone() };
+    let listed = git(&root, &["ls-files", "-co", "--exclude-standard", "-z", "--", &spec])?;
+    // child name -> is a folder
+    let mut children: std::collections::BTreeMap<String, bool> = std::collections::BTreeMap::new();
+    for file in listed.split('\0').filter(|f| !f.is_empty()) {
+        let Some(rest) = file.strip_prefix(&prefix) else { continue };
+        match rest.split_once('/') {
+            Some((folder, _)) => {
+                children.insert(folder.to_string(), true);
+            }
+            None => {
+                children.entry(rest.to_string()).or_insert(false);
+            }
+        }
+        if children.len() > 3000 {
+            break;
+        }
+    }
+    // Changes waiting to be committed, by child.
+    let mut states: std::collections::HashMap<String, &str> = std::collections::HashMap::new();
+    if let Ok(out) = git(&root, &["status", "--porcelain=v1", "-z", "--untracked-files=all", "--", &spec]) {
+        let mut parts = out.split('\0').filter(|p| p.len() > 3);
+        while let Some(entry) = parts.next() {
+            let code = &entry[..2];
+            let file = &entry[3..];
+            if code.starts_with('R') || code.starts_with('C') {
+                parts.next();
+            }
+            let Some(rest) = file.strip_prefix(&prefix) else { continue };
+            let child = rest.split('/').next().unwrap_or(rest).to_string();
+            let state = if code == "??" || code.starts_with('A') { "new" } else { "changed" };
+            let slot = states.entry(child).or_insert(state);
+            if *slot == "new" && state == "changed" {
+                *slot = "changed";
+            }
+        }
+    }
+    // The last commit that touched each child: one walk down the history.
+    let mut last: std::collections::HashMap<String, (String, i64)> = std::collections::HashMap::new();
+    if let Ok(log) = git(&root, &["log", "-n", "4000", "--format=%x01%s%x1f%ct", "--name-only", "--", &spec]) {
+        let mut current: Option<(String, i64)> = None;
+        for line in log.lines() {
+            if let Some(head) = line.strip_prefix('\u{1}') {
+                let (subject, time) = head.split_once('\u{1f}').unwrap_or((head, "0"));
+                current = Some((subject.to_string(), time.trim().parse().unwrap_or(0)));
+                continue;
+            }
+            let Some(rest) = line.strip_prefix(&prefix) else { continue };
+            if rest.is_empty() {
+                continue;
+            }
+            let child = rest.split('/').next().unwrap_or(rest);
+            if !last.contains_key(child) {
+                if let Some(c) = &current {
+                    last.insert(child.to_string(), c.clone());
+                }
+            }
+            if last.len() >= children.len() {
+                break;
+            }
+        }
+    }
+    let mut out: Vec<LocalEntry> = children
+        .into_iter()
+        .map(|(name, folder)| {
+            let rel = format!("{prefix}{name}");
+            let (message, date) = last.get(&name).cloned().unwrap_or_default();
+            LocalEntry {
+                full: crate::files::native(&Path::new(&root).join(&rel).to_string_lossy()),
+                state: states.get(&name).copied().unwrap_or("").to_string(),
+                name,
+                path: rel,
+                kind: if folder { "dir".into() } else { "file".into() },
+                message,
+                date,
+            }
+        })
+        .collect();
+    out.sort_by(|a, b| (a.kind != "dir").cmp(&(b.kind != "dir")).then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase())));
+    Ok(out)
+}
+
+#[derive(Serialize)]
+pub struct LocalCommit {
+    sha: String,
+    message: String,
+    author: String,
+    date: i64,
+    /// Not on the upstream branch yet.
+    unpushed: bool,
+}
+
+#[derive(Serialize)]
+pub struct LocalOverview {
+    root: String,
+    name: String,
+    branch: String,
+    upstream: Option<String>,
+    ahead: u32,
+    behind: u32,
+    remote: String,
+    commits: u64,
+    branches: u64,
+    tags: u64,
+    changed: usize,
+    recent: Vec<LocalCommit>,
+    /// The README's full path, if there is one at the root.
+    readme: Option<String>,
+}
+
+/// What the Local view shows around the file list.
+#[tauri::command(async)]
+pub fn git_overview(cwd: String) -> Result<LocalOverview, String> {
+    let status = git_status(cwd.clone())?;
+    if !status.repo {
+        return Err("not-a-repo".into());
+    }
+    let root = status.root.clone();
+    let lines = |args: &[&str]| git(&root, args).map(|o| o.lines().filter(|l| !l.trim().is_empty()).count() as u64).unwrap_or(0);
+    let commits = git(&root, &["rev-list", "--count", "HEAD"]).ok().and_then(|n| n.trim().parse().ok()).unwrap_or(0);
+    let branches = lines(&["branch", "--format=%(refname:short)"]);
+    let tags = lines(&["tag"]);
+    let remote = git(&root, &["remote", "get-url", "origin"]).map(|r| r.trim().to_string()).unwrap_or_default();
+    let unpushed: std::collections::HashSet<String> = match &status.upstream {
+        Some(up) => git(&root, &["rev-list", "--abbrev-commit", &format!("{up}..HEAD")])
+            .map(|o| o.lines().map(|l| l.trim().to_string()).collect())
+            .unwrap_or_default(),
+        None => Default::default(),
+    };
+    let recent = git(&root, &["log", "-n", "12", "--format=%h%x1f%s%x1f%an%x1f%ct"])
+        .unwrap_or_default()
+        .lines()
+        .filter_map(|l| {
+            let mut p = l.split('\u{1f}');
+            let sha = p.next()?.to_string();
+            Some(LocalCommit {
+                unpushed: status.upstream.is_none() || unpushed.contains(&sha),
+                sha,
+                message: p.next().unwrap_or("").to_string(),
+                author: p.next().unwrap_or("").to_string(),
+                date: p.next().and_then(|t| t.trim().parse().ok()).unwrap_or(0),
+            })
+        })
+        .collect();
+    let readme = std::fs::read_dir(&root).ok().and_then(|dir| {
+        dir.flatten()
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .filter(|n| {
+                let l = n.to_lowercase();
+                l == "readme.md" || l == "readme.markdown" || l == "readme"
+            })
+            .min_by_key(|n| n.to_lowercase() != "readme.md")
+            .map(|n| crate::files::native(&Path::new(&root).join(n).to_string_lossy()))
+    });
+    let name = Path::new(&root).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    Ok(LocalOverview {
+        name,
+        branch: status.branch,
+        upstream: status.upstream,
+        ahead: status.ahead,
+        behind: status.behind,
+        remote,
+        commits,
+        branches,
+        tags,
+        changed: status.files.len(),
+        recent,
+        readme,
+        root,
+    })
+}

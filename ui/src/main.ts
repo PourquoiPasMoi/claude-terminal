@@ -293,6 +293,7 @@ async function main(): Promise<void> {
         void viewer.open(file);
       },
       openImage: (src, title, path) => viewer.openImage(src, title, path),
+      showText: (title, path, text, meta) => viewer.openDiff(title, path, text, meta),
       appShortcut: (which) => {
         if (which === "prompts") palette.toggle();
         else if (which === "search") {

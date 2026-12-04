@@ -222,6 +222,102 @@ export interface GitFile {
   work: string;
 }
 
+export interface GhAccount {
+  login: string;
+  active: boolean;
+  signed_in: boolean;
+}
+
+export interface RepoCommit {
+  sha: string;
+  message: string;
+  date: string;
+  author: string | null;
+  avatar: string | null;
+  url: string;
+}
+
+export interface RepoRun {
+  name: string;
+  title: string;
+  status: string;
+  conclusion: string | null;
+  branch: string;
+  event: string;
+  created: string;
+  updated: string;
+  url: string;
+}
+
+/** A repository as GitHub shows it (github_repo). */
+export interface GhRepo {
+  owner: string;
+  name: string;
+  /** The signed-in account it was read with (null: read without one). */
+  account: string | null;
+  repo: {
+    full_name: string;
+    description: string | null;
+    homepage: string | null;
+    topics: string[] | null;
+    private: boolean;
+    visibility: string;
+    fork: boolean;
+    archived: boolean;
+    html_url: string;
+    default_branch: string;
+    stargazers_count: number;
+    forks_count: number;
+    subscribers_count: number;
+    open_issues_count: number;
+    pushed_at: string;
+    license: { name: string; spdx_id: string } | null;
+  };
+  ownerAvatar: string;
+  latest: RepoCommit | null;
+  counts: { commits: number; branches: number; tags: number; releases: number };
+  release: { name: string | null; tag_name: string; published_at: string; html_url: string; prerelease: boolean } | null;
+  languages: Record<string, number>;
+  contributors: { login: string; avatar_url: string; contributions: number; html_url: string }[];
+  runs: RepoRun[];
+}
+
+export interface GhEntry {
+  name: string;
+  path: string;
+  kind: "dir" | "file" | "symlink" | "submodule";
+  size: number;
+  message: string;
+  date: string;
+}
+
+export interface LocalEntry {
+  name: string;
+  path: string;
+  full: string;
+  kind: "dir" | "file";
+  message: string;
+  /** Unix seconds, 0 = never committed. */
+  date: number;
+  state: "" | "new" | "changed";
+}
+
+export interface LocalOverview {
+  root: string;
+  name: string;
+  branch: string;
+  upstream: string | null;
+  ahead: number;
+  behind: number;
+  remote: string;
+  commits: number;
+  branches: number;
+  tags: number;
+  changed: number;
+  recent: { sha: string; message: string; author: string; date: number; unpushed: boolean }[];
+  readme: string | null;
+}
+
 export interface GitStatus {
   repo: boolean;
   root: string;
@@ -665,6 +761,19 @@ export interface Backend {
   windowShown(): Promise<boolean>;
   /** Time worked in one conversation, ms, read from its log. */
   sessionTime(transcript: string): Promise<number>;
+  /** GitHub accounts signed in with the GitHub CLI. */
+  githubAccounts(): Promise<GhAccount[]>;
+  /** The folder's repository on GitHub ("local-only" error when it has none). */
+  githubRepo(cwd: string, again?: boolean): Promise<GhRepo>;
+  githubTree(cwd: string, path: string): Promise<GhEntry[]>;
+  githubFile(cwd: string, path: string): Promise<string>;
+  /** The README as GitHub draws it (HTML, "" when there is none). */
+  githubReadme(cwd: string): Promise<string>;
+  /** Markdown drawn by GitHub's renderer. */
+  githubRender(cwd: string, text: string): Promise<string>;
+  openUrl(url: string): Promise<void>;
+  gitTree(cwd: string, path: string): Promise<LocalEntry[]>;
+  gitOverview(cwd: string): Promise<LocalOverview>;
   /** Ask where to save a text file; null when cancelled. */
   saveText(name: string, content: string, kind: "md" | "html"): Promise<string | null>;
   /** Flash the taskbar button and, with `toast`, show a Windows notification. */

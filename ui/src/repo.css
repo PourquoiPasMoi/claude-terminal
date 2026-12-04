@@ -1,0 +1,126 @@
+/* LOCAL and GITHUB views of a pane: the repository laid out like github.com. */
+.repo-page { display: none; }
+.pane.repo-on .repo-page {
+  display: block; flex: 1 1 0; min-height: 60px; overflow: auto; outline: none;
+  color: #e6edf3; background: #0d1117; font: 14px/1.5 -apple-system, "Segoe UI", system-ui, sans-serif;
+  animation: plan-page-in 220ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+.pane.repo-on .term-box { position: absolute; inset: 0; opacity: 0; pointer-events: none; z-index: -1; }
+.pane.repo-on .chat, .pane.repo-on .attach, .pane.repo-on .work,
+.pane.repo-on .work-divider, .pane.repo-on .pane-work-btn { display: none !important; }
+.repo-page.repo-loading .repo-btn.icon .repo-ico { animation: repo-spin 900ms linear infinite; }
+@keyframes repo-spin { to { transform: rotate(360deg); } }
+.repo-wrap { max-width: 1280px; margin: 0 auto; padding: 18px 24px 40px; }
+.repo-ico { display: inline-flex; width: 16px; height: 16px; flex: none; color: #9198a1; }
+.repo-ico svg { width: 16px; height: 16px; fill: currentColor; }
+.repo-ico svg .line { fill: none; stroke: currentColor; stroke-width: 1.3; stroke-linecap: round; stroke-linejoin: round; }
+.repo-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+  padding-bottom: 16px; margin-bottom: 18px; border-bottom: 1px solid #3d444d; }
+.repo-title { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 20px; }
+.repo-owner { color: #9198a1; font-weight: 400; }
+.repo-name b { font-weight: 600; }
+.repo-avatar { width: 24px; height: 24px; border-radius: 50%; flex: none; }
+.repo-avatar.sm { width: 20px; height: 20px; }
+.repo-pill { font-size: 12px; padding: 0 7px; border: 1px solid #3d444d; border-radius: 2em; color: #9198a1; line-height: 18px; }
+.repo-pill.warn { color: #d29922; border-color: #9e6a03; }
+.repo-head-right { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.repo-account { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; padding: 3px 10px;
+  border-radius: 2em; background: rgba(56, 139, 253, 0.12); color: #4493f8; }
+.repo-account .repo-ico { color: currentColor; width: 14px; height: 14px; }
+.repo-account.none { background: rgba(145, 152, 161, 0.12); color: #9198a1; }
+.repo-stat, .repo-btn { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; font-size: 12px; font-weight: 500;
+  color: #f0f6fc; background: #212830; border: 1px solid #3d444d; border-radius: 6px; }
+.repo-stat b { background: #2f3742; border-radius: 2em; padding: 0 6px; font-size: 11px; }
+.repo-btn { cursor: pointer; font: inherit; font-size: 12px; }
+.repo-btn:hover { background: #262c36; border-color: #656c76; }
+.repo-btn.icon { width: 28px; padding: 0; justify-content: center; }
+.repo-grid { display: grid; grid-template-columns: minmax(0, 1fr) 296px; gap: 24px; }
+@container (max-width: 860px) { .repo-grid { grid-template-columns: minmax(0, 1fr); } }
+.pane.repo-on .repo-page { container-type: inline-size; }
+.repo-bar { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin-bottom: 14px; font-size: 13px; }
+.repo-branch { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; font-weight: 600;
+  background: #212830; border: 1px solid #3d444d; border-radius: 6px; }
+.repo-meta { display: inline-flex; align-items: center; gap: 4px; color: #9198a1; }
+.repo-meta b { color: #f0f6fc; }
+.repo-crumbs { color: #9198a1; }
+.repo-crumb { background: none; border: 0; padding: 0; font: inherit; color: #4493f8; cursor: pointer; }
+.repo-crumb:disabled { color: #f0f6fc; font-weight: 600; cursor: default; }
+.repo-sync { margin-left: auto; display: inline-flex; gap: 10px; color: #3fb950; font-size: 12px; }
+.repo-ahead, .repo-behind { display: inline-flex; align-items: center; gap: 4px; color: #d29922; }
+.repo-ahead .repo-ico, .repo-behind .repo-ico { color: currentColor; }
+.repo-files { border: 1px solid #3d444d; border-radius: 6px; overflow: hidden; margin-bottom: 24px; }
+.repo-commit { display: flex; align-items: center; gap: 8px; padding: 12px 16px; background: #151b23; border-bottom: 1px solid #3d444d; font-size: 13px; min-width: 0; }
+.repo-commit.link { cursor: pointer; }
+.repo-commit-msg { color: #9198a1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.repo-commit-right { margin-left: auto; display: flex; align-items: center; gap: 12px; color: #9198a1; font-size: 12px; white-space: nowrap; }
+.repo-commit code { font: 12px ui-monospace, Consolas, monospace; }
+.repo-row { display: grid; grid-template-columns: 16px minmax(120px, 1fr) minmax(0, 1.6fr) 110px; align-items: center; gap: 10px;
+  width: 100%; padding: 8px 16px; border: 0; border-top: 1px solid #3d444d; background: none; color: inherit; font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
+.repo-commit + .repo-row { border-top: 0; }
+.repo-row:hover { background: #151b23; }
+.repo-row.dir .repo-ico { color: #9198a1; }
+.repo-row-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.repo-row:hover .repo-row-name { color: #4493f8; text-decoration: underline; }
+.repo-row-msg { color: #9198a1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.repo-row-when { color: #9198a1; text-align: right; white-space: nowrap; font-size: 12px; }
+@container (max-width: 640px) { .repo-row { grid-template-columns: 16px minmax(0, 1fr) 90px; } .repo-row-msg { display: none; } }
+.repo-state { margin-left: 8px; font-size: 11px; padding: 0 6px; border-radius: 2em; text-decoration: none; display: inline-block; }
+.repo-state.new { color: #3fb950; background: rgba(46, 160, 67, 0.15); }
+.repo-state.changed { color: #d29922; background: rgba(187, 128, 9, 0.15); }
+.repo-empty, .repo-dim { color: #9198a1; font-size: 13px; }
+.repo-empty { padding: 16px; }
+.repo-readme { border: 1px solid #3d444d; border-radius: 6px; overflow: hidden; }
+.repo-readme-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 0 16px; height: 48px;
+  border-bottom: 1px solid #3d444d; position: sticky; top: 0; background: #0d1117; z-index: 1; }
+.repo-readme-tab { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; height: 100%;
+  border-bottom: 2px solid #f78166; }
+.repo-seg { display: inline-flex; border: 1px solid #3d444d; border-radius: 6px; overflow: hidden; }
+.repo-seg button { background: none; border: 0; color: #9198a1; font: inherit; font-size: 12px; padding: 4px 12px; cursor: pointer; }
+.repo-seg button + button { border-left: 1px solid #3d444d; }
+.repo-seg button[aria-pressed="true"] { background: #212830; color: #f0f6fc; font-weight: 600; }
+.markdown-body.repo-md { padding: 32px; background: transparent; font-size: 16px; }
+@container (max-width: 640px) { .markdown-body.repo-md { padding: 16px; } }
+.repo-side { display: flex; flex-direction: column; }
+.repo-card { padding: 0 0 18px; margin-bottom: 18px; border-bottom: 1px solid #3d444d; font-size: 14px; }
+.repo-card:last-child { border-bottom: 0; }
+.repo-card h3 { display: flex; align-items: center; gap: 8px; margin: 0 0 12px; font-size: 16px; font-weight: 600; }
+.repo-count { font-size: 12px; font-weight: 500; padding: 0 6px; border-radius: 2em; background: #2f3742; }
+.repo-about { margin: 0 0 12px; font-size: 15px; }
+.repo-link { display: inline-flex; align-items: center; gap: 6px; background: none; border: 0; padding: 0; margin-bottom: 10px;
+  color: #4493f8; font: inherit; font-weight: 600; cursor: pointer; }
+.repo-link .repo-ico { color: currentColor; }
+.repo-topics { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+.repo-topic { font-size: 12px; font-weight: 500; padding: 0 10px; line-height: 22px; border-radius: 2em; color: #4493f8; background: rgba(56, 139, 253, 0.1); }
+.repo-facts { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; color: #9198a1; font-size: 13px; }
+.repo-facts li { display: flex; align-items: center; gap: 8px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.repo-facts li.ok { color: #3fb950; }
+.repo-facts li.warn { color: #d29922; }
+.repo-release, .repo-run, .repo-person { display: flex; align-items: center; gap: 8px; width: 100%; background: none; border: 0; padding: 4px 0;
+  color: inherit; font: inherit; text-align: left; cursor: pointer; flex-wrap: wrap; }
+.repo-release .repo-ico { color: #3fb950; }
+.repo-release b:hover, .repo-run b:hover { color: #4493f8; }
+.repo-release small { flex-basis: 100%; padding-left: 24px; color: #9198a1; font-size: 12px; }
+.repo-latest { font-size: 12px; color: #3fb950; border: 1px solid #238636; border-radius: 2em; padding: 0 7px; }
+.repo-run { flex-wrap: nowrap; align-items: flex-start; padding: 6px 0; }
+.repo-run-dot { width: 10px; height: 10px; border-radius: 50%; margin-top: 5px; flex: none; background: #9198a1; }
+.repo-run-dot.ok { background: #3fb950; }
+.repo-run-dot.bad { background: #f85149; }
+.repo-run-dot.running { background: #d29922; animation: repo-pulse 1.2s ease-in-out infinite; }
+@keyframes repo-pulse { 50% { opacity: 0.35; } }
+.repo-run-text { display: flex; flex-direction: column; min-width: 0; }
+.repo-run-text b { font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.repo-run-text small { color: #9198a1; font-size: 12px; }
+.repo-langbar { display: flex; height: 8px; border-radius: 6px; overflow: hidden; gap: 2px; margin-bottom: 10px; }
+.repo-langs { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 12px; }
+.repo-langs li { display: inline-flex; align-items: center; gap: 6px; }
+.repo-langs i { width: 8px; height: 8px; border-radius: 50%; }
+.repo-langs span { color: #9198a1; }
+.repo-people { display: flex; flex-wrap: wrap; gap: 6px; }
+.repo-person { width: auto; padding: 0; font-weight: 600; }
+.repo-person .repo-avatar { width: 32px; height: 32px; }
+.repo-commits { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; font-size: 13px; }
+.repo-commits li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 8px; align-items: baseline; }
+.repo-commits code { font: 12px ui-monospace, Consolas, monospace; color: #9198a1; }
+.repo-commits code.unpushed { color: #d29922; }
+.repo-commits span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.repo-commits small { color: #9198a1; font-size: 12px; white-space: nowrap; }

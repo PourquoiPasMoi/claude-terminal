@@ -9,6 +9,7 @@ mod commands;
 mod files;
 mod filesync;
 mod git;
+mod github;
 mod hooks;
 mod netsync;
 mod notices;
@@ -64,6 +65,7 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(pty::PtyState::default())
         .manage(usage::UsageCache::default())
+        .manage(github::GitHubState::default())
         .manage(sessions::SessionCache::default())
         .manage(sessions::SearchCache::default())
         .manage(netsync::NetSync::default())
@@ -135,6 +137,15 @@ pub fn run() {
             chat::vision_since,
             usage::usage_history,
             usage::session_time,
+            github::github_accounts,
+            github::github_repo,
+            github::github_tree,
+            github::github_file,
+            github::github_readme,
+            github::github_render,
+            github::open_url,
+            git::git_tree,
+            git::git_overview,
             usage::project_stats,
             sessions::list_dir,
             sessions::list_sessions,

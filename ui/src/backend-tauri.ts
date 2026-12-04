@@ -218,6 +218,34 @@ export function createBackend(): Backend {
       return invoke<ProjectStat[]>("project_stats");
     },
 
+    githubAccounts() {
+      return invoke("github_accounts");
+    },
+    githubRepo(cwd, again = false) {
+      return invoke("github_repo", { cwd, again });
+    },
+    githubTree(cwd, path) {
+      return invoke("github_tree", { cwd, path });
+    },
+    githubFile(cwd, path) {
+      return invoke("github_file", { cwd, path });
+    },
+    githubReadme(cwd) {
+      return invoke("github_readme", { cwd });
+    },
+    githubRender(cwd, text) {
+      return invoke("github_render", { cwd, text });
+    },
+    openUrl(url) {
+      return invoke("open_url", { url });
+    },
+    gitTree(cwd, path) {
+      return invoke("git_tree", { cwd, path });
+    },
+    gitOverview(cwd) {
+      return invoke("git_overview", { cwd });
+    },
+
     sessionTime(transcript) {
       return invoke<number>("session_time", { transcript });
     },

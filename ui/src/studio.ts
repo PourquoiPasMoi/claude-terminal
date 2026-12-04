@@ -480,7 +480,7 @@ export class Studio {
     if (!head || head.querySelector(".st-seg")) return;
     const modes = [...head.querySelectorAll<HTMLElement>(".pane-mode-btn")];
     if (!modes.length) return;
-    const names = ["Chat", "Terminal", "Map", "Plan"];
+    const names = ["Chat", "Terminal", "Map", "Plan", "Local", "GitHub"];
     const seg = document.createElement("div");
     seg.className = "st-seg";
     seg.setAttribute("role", "group");

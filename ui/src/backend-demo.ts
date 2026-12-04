@@ -486,6 +486,31 @@ export function createBackend(): Backend {
       }
       return rows;
     },
+    async githubAccounts() {
+      return [];
+    },
+    async githubRepo(): Promise<never> {
+      throw "local-only";
+    },
+    async githubTree() {
+      return [];
+    },
+    async githubFile() {
+      return "";
+    },
+    async githubReadme() {
+      return "";
+    },
+    async githubRender(_cwd: string, text: string) {
+      return `<pre>${text.replace(/</g, "&lt;")}</pre>`;
+    },
+    async openUrl() {},
+    async gitTree() {
+      return [];
+    },
+    async gitOverview(): Promise<never> {
+      throw "not-a-repo";
+    },
     async sessionTime() {
       return 0;
     },
