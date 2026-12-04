@@ -8,11 +8,71 @@ use serde::Serialize;
 
 const MAX_DIFF: usize = 400 * 1024;
 
+/// The repository a folder stands for: the folder's own (it may sit deeper in
+/// one), or else the repository inside it, for a project folder that only
+/// holds the real repo one or two levels down (like `Project/App/.git`).
+/// When several are inside, the one on GitHub wins, then the one used last.
+pub(crate) fn repo_dir(cwd: &str) -> String {
+    use std::collections::HashMap;
+    use std::sync::{Mutex, OnceLock};
+    use std::time::{Duration, Instant};
+    static FOUND: OnceLock<Mutex<HashMap<String, (String, Instant)>>> = OnceLock::new();
+    let cache = FOUND.get_or_init(|| Mutex::new(HashMap::new()));
+    if let Some((dir, at)) = cache.lock().ok().and_then(|c| c.get(cwd).cloned()) {
+        if at.elapsed() < Duration::from_secs(20) {
+            return dir;
+        }
+    }
+    let dir = find_repo(Path::new(cwd)).map(|p| p.to_string_lossy().into_owned()).unwrap_or_else(|| cwd.to_string());
+    if let Ok(mut c) = cache.lock() {
+        c.insert(cwd.to_string(), (dir.clone(), Instant::now()));
+    }
+    dir
+}
+
+fn find_repo(cwd: &Path) -> Option<PathBuf> {
+    if cwd.ancestors().any(|a| a.join(".git").exists()) {
+        return None;
+    }
+    let mut found: Vec<PathBuf> = Vec::new();
+    let skip = |name: &str| {
+        name.starts_with('.') || matches!(name, "node_modules" | "target" | "dist" | "build" | "venv" | "vendor")
+    };
+    let children = |dir: &Path| -> Vec<PathBuf> {
+        let Ok(read) = std::fs::read_dir(dir) else { return Vec::new() };
+        read.flatten()
+            .filter(|e| e.file_type().map(|t| t.is_dir()).unwrap_or(false))
+            .filter(|e| !skip(&e.file_name().to_string_lossy()))
+            .map(|e| e.path())
+            .take(200)
+            .collect()
+    };
+    for child in children(cwd) {
+        if child.join(".git").exists() {
+            found.push(child);
+            continue;
+        }
+        found.extend(children(&child).into_iter().filter(|g| g.join(".git").exists()));
+    }
+    let on_github = |p: &PathBuf| {
+        std::fs::read_to_string(p.join(".git").join("config")).map(|c| c.contains("github.com")).unwrap_or(false)
+    };
+    let used = |p: &PathBuf| {
+        let g = p.join(".git");
+        ["index", "HEAD", "FETCH_HEAD"]
+            .iter()
+            .filter_map(|f| std::fs::metadata(g.join(f)).and_then(|m| m.modified()).ok())
+            .max()
+            .unwrap_or(std::time::UNIX_EPOCH)
+    };
+    found.into_iter().max_by_key(|p| (on_github(p), used(p)))
+}
+
 fn git(cwd: &str, args: &[&str]) -> Result<String, String> {
     let mut command = Command::new("git");
     command
         .arg("-C")
-        .arg(cwd)
+        .arg(repo_dir(cwd))
         .args(["-c", "core.quotepath=false", "-c", "color.ui=never"])
         .args(args)
         .env("GIT_TERMINAL_PROMPT", "0")
@@ -225,6 +285,22 @@ pub fn git_discard(root: String, path: String, kind: String) -> Result<(), Strin
 #[cfg(test)]
 mod tests {
     use super::parse_branch;
+
+    /// A project folder holding its repository one level down is read as that repository.
+    #[test]
+    fn repo_inside_the_folder() {
+        let base = std::env::temp_dir().join(format!("ct-repo-dir-{}", std::process::id()));
+        let app = base.join("App");
+        let old = base.join("Old");
+        std::fs::create_dir_all(app.join(".git")).unwrap();
+        std::fs::create_dir_all(old.join(".git")).unwrap();
+        std::fs::write(app.join(".git").join("config"), "[remote \"origin\"]\n\turl = https://github.com/o/app.git\n").unwrap();
+        std::fs::create_dir_all(base.join("node_modules").join("x").join(".git")).unwrap();
+        assert_eq!(super::find_repo(&base), Some(app.clone()));
+        // A folder inside a repository stays itself.
+        assert_eq!(super::find_repo(&app.join("src")), None);
+        std::fs::remove_dir_all(&base).ok();
+    }
 
     #[test]
     fn branch_line() {

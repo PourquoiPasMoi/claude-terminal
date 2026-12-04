@@ -260,7 +260,7 @@ fn last_page(link: &str) -> Option<u64> {
 
 fn git(cwd: &str, args: &[&str]) -> Option<String> {
     let mut command = Command::new("git");
-    command.arg("-C").arg(cwd).args(args).env("GIT_TERMINAL_PROMPT", "0");
+    command.arg("-C").arg(crate::git::repo_dir(cwd)).args(args).env("GIT_TERMINAL_PROMPT", "0");
     hidden(&mut command);
     let out = command.output().ok()?;
     out.status.success().then(|| String::from_utf8_lossy(&out.stdout).trim().to_string())
