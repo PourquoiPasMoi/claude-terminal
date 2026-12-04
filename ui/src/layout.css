@@ -133,7 +133,7 @@ body.multi .pane.active {
 .pane-btn:hover svg {
   stroke: var(--bright);
 }
-body:not(.multi) .pane-btn:last-child {
+body:not(.multi) .pane-close-btn {
   display: none; /* the only terminal cannot be closed */
 }
 .pane-body {
