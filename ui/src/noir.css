@@ -1,0 +1,731 @@
+/* ==========================================================================
+   Noir: the third design. It is Studio's layout (rail, sessions, inset chat
+   card, Claude card) in near-black neutrals with violet kept to small
+   details. Everything is scoped to body.skin-noir.skin-studio, so Classic
+   and Studio are untouched. Loaded after studio.css; the extra class gives
+   these rules the weight to win over Studio's !important in places.
+   ========================================================================== */
+
+@property --nr-a {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 0.42;
+}
+
+/* ---- tokens ------------------------------------------------------------ */
+body.skin-noir.skin-studio {
+  --font: "Inter", "SF Pro Text", -apple-system, "Segoe UI", system-ui, sans-serif;
+
+  /* surfaces, darkest to lightest */
+  --s-window: #09090a;
+  --s-deep: #09090a;
+  --s-page: #111113;
+  --s-card: #151517;
+  --s-raised: #1c1c1f;
+  --nr-well: #0b0b0d;
+  --s-hover: rgba(255, 255, 255, 0.05);
+  --s-active: rgba(255, 255, 255, 0.08);
+
+  /* text */
+  --s-text: #ededee;
+  --s-soft: #a2a2a8;
+  --s-faint: #76767d;
+
+  /* hairlines */
+  --s-line: rgba(255, 255, 255, 0.07);
+  --s-line-strong: rgba(255, 255, 255, 0.12);
+  --nr-dash: rgba(255, 255, 255, 0.18);
+
+  /* violet: the only accent (Studio's "clay" variables point at it) */
+  --nr-violet: #a78bfa;
+  --nr-violet-hi: #c4b5fd;
+  --clay: var(--nr-violet);
+  --clay-hi: var(--nr-violet-hi);
+  --clay-rgb: 167, 139, 250;
+
+  /* composer border: four soft colours around one hairline */
+  --nr-ring-a: 0.34;
+  --nr-ring-green: 74 222 128;
+  --nr-ring-violet: 167 139 250;
+  --nr-ring-orange: 251 146 60;
+  --nr-ring-blue: 96 165 250;
+
+  /* shape */
+  --r-lg: 20px;
+  --r-md: 12px;
+  --r-sm: 10px;
+  --nr-send: #ffffff;
+  --nr-send-ink: #0a0a0b;
+  --nr-ok: #7bc08a;
+  --nr-timeline: rgba(255, 255, 255, 0.3);
+  --nr-clock: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Cpath d='M12 7v5l3 2'/%3E%3C/svg%3E");
+  --nr-bad: #e5736f;
+
+  letter-spacing: -0.005em;
+}
+body.skin-noir.skin-studio ::selection {
+  background: rgba(var(--clay-rgb), 0.3);
+}
+
+/* ---- window, rail, main card ------------------------------------------- */
+/* Studio's last pass is a flat edge-to-edge workbench; Noir insets the work
+   area and the Claude card as rounded surfaces on the deepest layer. */
+body.skin-noir.skin-studio #stage {
+  padding: 0 10px 10px 0 !important;
+}
+body.skin-noir.skin-studio #work,
+body.skin-noir.skin-studio #hud {
+  border: 1px solid var(--s-line) !important;
+  border-radius: 20px !important;
+  overflow: hidden;
+}
+body.skin-noir.skin-studio #work {
+  background: var(--s-page);
+}
+body.skin-noir.skin-studio #side-divider,
+body.skin-noir.skin-studio #hud-divider {
+  width: 6px;
+  margin: 0;
+}
+body.skin-noir.skin-studio .rail-btn {
+  border-radius: 12px;
+}
+body.skin-noir.skin-studio .rail-btn:hover {
+  background: var(--s-hover);
+}
+body.skin-noir.skin-studio .rail-new {
+  color: var(--nr-send-ink);
+  background: var(--nr-send);
+  border-radius: 12px;
+}
+body.skin-noir.skin-studio .rail-new:hover {
+  background: #e6e6e8;
+}
+body.skin-noir.skin-studio .pane-head {
+  height: 48px;
+  border-bottom: 1px solid var(--s-line);
+}
+/* the running clock: quiet mono text with a small clock, no box */
+body.skin-noir.skin-studio .pane-head .pane-up {
+  gap: 5px;
+  height: auto;
+  margin-left: 2px;
+  padding: 0 4px;
+  border: 0;
+  font-size: 11.5px;
+  color: var(--s-faint);
+}
+body.skin-noir.skin-studio .pane-head .pane-up::before {
+  content: "";
+  width: 12px;
+  height: 12px;
+  background: currentColor;
+  -webkit-mask: var(--nr-clock) center / contain no-repeat;
+  mask: var(--nr-clock) center / contain no-repeat;
+}
+body.skin-noir.skin-studio .pane-head .pane-up:empty {
+  display: none;
+}
+body.skin-noir.skin-studio .pane-head .pane-cwd {
+  flex: 0 1 auto;
+  min-width: 56px;
+  max-width: 150px;
+}
+
+/* ---- sidebar: shortcut rows, small-caps section headers ---------------- */
+body.skin-noir.skin-studio .nr-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 4px 4px 14px;
+}
+body.skin-noir.skin-studio .nr-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  height: 34px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  font: 500 13.5px var(--font);
+  color: var(--s-soft);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 140ms var(--s-ease), color 140ms var(--s-ease);
+}
+body.skin-noir.skin-studio .nr-row svg {
+  flex: none;
+  color: var(--s-faint);
+  transition: color 140ms var(--s-ease);
+}
+body.skin-noir.skin-studio .nr-row:hover {
+  color: var(--s-text);
+  background: var(--s-hover);
+}
+body.skin-noir.skin-studio .nr-row:hover svg {
+  color: var(--s-soft);
+}
+body.skin-noir.skin-studio .nr-row-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+body.skin-noir.skin-studio .nr-kbd {
+  flex: none;
+  margin-left: auto;
+  padding: 0;
+  border: 0;
+  font: 400 11.5px var(--font);
+  color: var(--s-faint);
+  background: none;
+}
+
+body.skin-noir.skin-studio .side-head > span,
+body.skin-noir.skin-studio .remote-head,
+body.skin-noir.skin-studio .older-head,
+body.skin-noir.skin-studio .layouts-title {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.09em !important;
+  text-transform: uppercase;
+  color: var(--s-faint);
+}
+body.skin-noir.skin-studio .side-head > span::first-letter {
+  text-transform: uppercase;
+}
+body.skin-noir.skin-studio .side-search {
+  height: 34px;
+  border-radius: 12px;
+  background-color: rgba(255, 255, 255, 0.035);
+}
+body.skin-noir.skin-studio .side-search input {
+  border: 0;
+  background: transparent;
+}
+body.skin-noir.skin-studio .proj-row,
+body.skin-noir.skin-studio .sess {
+  border-radius: 10px;
+}
+body.skin-noir.skin-studio .proj-row .proj-name b {
+  font-weight: 500;
+  color: var(--s-text);
+}
+body.skin-noir.skin-studio .sess.current,
+body.skin-noir.skin-studio .sess.active {
+  background: var(--s-active);
+}
+body.skin-noir.skin-studio .sess.live i {
+  background: var(--nr-violet);
+}
+
+/* ---- conversation: type and your messages ------------------------------ */
+body.skin-noir.skin-studio .ch-list {
+  font: 15px/1.72 var(--font);
+  color: var(--s-text);
+}
+body.skin-noir.skin-studio .ch-text {
+  color: #dcdce0;
+}
+body.skin-noir.skin-studio .md strong {
+  font-weight: 600;
+  color: #fff;
+}
+body.skin-noir.skin-studio .md code {
+  padding: 1px 6px;
+  border: 1px solid var(--s-line);
+  border-radius: 6px;
+  font-size: 0.88em;
+  color: var(--s-text);
+  background: rgba(255, 255, 255, 0.06);
+}
+body.skin-noir.skin-studio .md a,
+body.skin-noir.skin-studio .ch-link {
+  color: var(--nr-violet-hi);
+}
+
+body.skin-noir.skin-studio .ch-user {
+  position: relative;
+  max-width: min(78%, 620px);
+  margin: 30px 0 14px auto;
+  padding: 11px 18px;
+  border: 1px solid var(--s-line);
+  border-radius: 22px 22px 6px 22px !important;
+  background: var(--s-raised);
+}
+/* long messages: cut short with a fade, a button opens the rest */
+body.skin-noir.skin-studio .ch-user.nr-clipped:not(.nr-open) {
+  max-height: 168px;
+  overflow: hidden;
+}
+body.skin-noir.skin-studio .ch-user.nr-clipped:not(.nr-open)::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0 0;
+  height: 84px;
+  background: linear-gradient(to bottom, transparent, var(--s-raised) 78%);
+  pointer-events: none;
+}
+body.skin-noir.skin-studio .nr-more {
+  display: block;
+  margin: 10px 0 0 auto;
+  padding: 3px 12px;
+  border: 1px solid var(--s-line-strong);
+  border-radius: 999px;
+  font: 500 12px var(--font);
+  color: var(--s-soft);
+  background: var(--s-card);
+  cursor: pointer;
+  transition: color 140ms var(--s-ease), background-color 140ms var(--s-ease);
+}
+body.skin-noir.skin-studio .ch-user.nr-clipped:not(.nr-open) .nr-more {
+  position: absolute;
+  left: 50%;
+  bottom: 10px;
+  z-index: 1;
+  margin: 0;
+  transform: translateX(-50%);
+}
+body.skin-noir.skin-studio .nr-more:hover {
+  color: var(--s-text);
+  background: var(--s-raised);
+}
+
+/* ---- reply content: dividers, numbered steps, code --------------------- */
+body.skin-noir.skin-studio .md-h {
+  margin: 28px 0 10px;
+  padding-top: 20px;
+  border-top: 1px dashed var(--nr-dash);
+  font-weight: 650;
+  letter-spacing: -0.02em !important;
+  text-transform: none;
+  color: #fff;
+}
+body.skin-noir.skin-studio .ch-text > .md > .md-h:first-child,
+body.skin-noir.skin-studio .md > .md-h:first-child {
+  margin-top: 6px;
+  padding-top: 0;
+  border-top: 0;
+}
+body.skin-noir.skin-studio .md-h1 {
+  font-size: 1.45em;
+}
+body.skin-noir.skin-studio .md-h2 {
+  font-size: 1.25em;
+}
+body.skin-noir.skin-studio .md-h3,
+body.skin-noir.skin-studio .md-h4 {
+  font-size: 1.05em;
+}
+body.skin-noir.skin-studio .md hr {
+  margin: 22px 0;
+  border-top: 1px dashed var(--nr-dash);
+}
+body.skin-noir.skin-studio .md blockquote {
+  border-left-color: var(--s-line-strong);
+}
+
+body.skin-noir.skin-studio .md ol {
+  padding-left: 0;
+  list-style: none;
+  counter-reset: nr-step;
+}
+body.skin-noir.skin-studio .md ol > li {
+  position: relative;
+  margin: 14px 0;
+  padding-left: 40px;
+  min-height: 26px;
+  counter-increment: nr-step;
+}
+body.skin-noir.skin-studio .md ol > li::before {
+  content: counter(nr-step);
+  position: absolute;
+  left: 0;
+  top: 0.18em;
+  display: grid;
+  place-items: center;
+  width: 25px;
+  height: 25px;
+  border: 1px solid var(--s-line-strong);
+  border-radius: 8px;
+  font: 600 12px var(--font);
+  color: var(--s-soft);
+  background: var(--s-raised);
+}
+body.skin-noir.skin-studio .md ul li::marker {
+  color: var(--s-faint);
+}
+
+body.skin-noir.skin-studio .md-code,
+body.skin-noir.skin-studio .md-table {
+  position: relative;
+  margin: 14px 0;
+  padding: 14px 16px;
+  border: 1px solid var(--s-line);
+  border-left: 1px solid var(--s-line);
+  border-radius: 14px;
+  font-size: 12.5px;
+  line-height: 1.65;
+  background: var(--nr-well) !important;
+}
+body.skin-noir.skin-studio .md-code[data-lang] {
+  padding-top: 50px;
+}
+body.skin-noir.skin-studio .md-code[data-lang]::before {
+  content: attr(data-lang);
+  position: absolute;
+  inset: 0 0 auto 0;
+  display: block;
+  height: 38px;
+  margin: 0;
+  padding: 0 16px;
+  border-bottom: 1px solid var(--s-line);
+  font: 500 12px/38px var(--font);
+  letter-spacing: 0 !important;
+  text-transform: none;
+  color: var(--s-faint);
+}
+body.skin-noir.skin-studio .nr-lines {
+  float: left;
+  position: sticky;
+  left: 0;
+  margin: 0 16px 0 0;
+  padding-right: 14px;
+  border-right: 1px solid var(--s-line);
+  font: inherit;
+  text-align: right;
+  white-space: pre;
+  color: var(--s-faint);
+  opacity: 0.7;
+  background: var(--nr-well);
+  user-select: none;
+  -webkit-user-select: none;
+}
+body.skin-noir.skin-studio .nr-copy {
+  position: absolute;
+  top: 6px;
+  right: 8px;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  color: var(--s-faint);
+  background: none;
+  cursor: pointer;
+  transition: color 140ms var(--s-ease), background-color 140ms var(--s-ease);
+}
+body.skin-noir.skin-studio .nr-copy:hover {
+  color: var(--s-text);
+  background: var(--s-hover);
+}
+
+/* ---- agent steps: a timeline with inset cards -------------------------- */
+body.skin-noir.skin-studio .ch-steps {
+  margin: 10px 0;
+}
+body.skin-noir.skin-studio .ch-steps-head {
+  padding: 5px 12px 5px 10px;
+  border: 1px solid var(--s-line);
+  border-radius: 999px;
+  font-size: 12.5px;
+  background: rgba(255, 255, 255, 0.03);
+  transition: background-color 140ms var(--s-ease);
+}
+body.skin-noir.skin-studio .ch-steps-head:hover {
+  background: var(--s-hover);
+}
+body.skin-noir.skin-studio .ch-steps-body {
+  position: relative;
+  margin: 8px 0 0 12px;
+  padding-left: 24px;
+  border-left: 0;
+}
+/* the line itself: one continuous stroke from the first dot to the last */
+body.skin-noir.skin-studio .ch-steps-body::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 14px;
+  bottom: 14px;
+  width: 2px;
+  border-radius: 2px;
+  background: var(--nr-timeline);
+}
+body.skin-noir.skin-studio .ch-steps-body > .ch-tool {
+  position: relative;
+  margin: 2px 0 10px;
+}
+body.skin-noir.skin-studio .ch-steps-body > .ch-tool::before {
+  content: "";
+  position: absolute;
+  left: -28px;
+  top: 8px;
+  width: 9px;
+  height: 9px;
+  border: 2px solid var(--s-soft);
+  border-radius: 50%;
+  background: var(--s-page);
+}
+body.skin-noir.skin-studio .ch-steps-body > .ch-tool.done::before {
+  background: var(--s-soft);
+}
+body.skin-noir.skin-studio .ch-steps-body > .ch-tool.failed::before {
+  border-color: var(--nr-bad);
+  background: var(--nr-bad);
+}
+body.skin-noir.skin-studio .ch-tool-head {
+  min-height: 26px;
+  align-items: center;
+  font-size: 13px;
+  color: var(--s-soft);
+}
+body.skin-noir.skin-studio .ch-tool.done .ch-tool-dot {
+  color: var(--s-faint);
+}
+body.skin-noir.skin-studio .ch-tool-body {
+  margin: 6px 0 4px;
+  padding: 10px 12px;
+  border: 1px solid var(--s-line);
+  border-radius: 14px;
+  background: var(--nr-well);
+}
+body.skin-noir.skin-studio .ch-out,
+body.skin-noir.skin-studio .ch-diff,
+body.skin-noir.skin-studio .ch-cmd,
+body.skin-noir.skin-studio .ch-code {
+  border-color: var(--s-line);
+  background: transparent;
+  color: var(--s-soft);
+}
+
+/* ---- composer ----------------------------------------------------------- */
+body.skin-noir.skin-studio .ch-input {
+  --nr-a: var(--nr-ring-a);
+  gap: 6px;
+  padding: 16px 12px 12px 22px;
+  border: 1px solid transparent !important;
+  border-radius: 28px !important;
+  background:
+    linear-gradient(var(--s-card), var(--s-card)) padding-box,
+    linear-gradient(
+        115deg,
+        rgb(var(--nr-ring-green) / var(--nr-a)),
+        rgb(var(--nr-ring-violet) / var(--nr-a)) 38%,
+        rgb(var(--nr-ring-orange) / var(--nr-a)) 68%,
+        rgb(var(--nr-ring-blue) / var(--nr-a))
+      )
+      border-box !important;
+  transition: --nr-a 200ms var(--s-ease);
+}
+body.skin-noir.skin-studio .ch-input:focus-within {
+  --nr-a: 0.75;
+  border-color: transparent !important;
+}
+body.skin-noir.skin-studio .ch-input textarea {
+  min-height: 48px;
+  font-size: 15px;
+  caret-color: var(--nr-violet);
+}
+body.skin-noir.skin-studio .st-bar {
+  min-height: 42px;
+  gap: 6px;
+}
+/* + | tools, on the left of the bottom row */
+body.skin-noir.skin-studio .nr-tools {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+body.skin-noir.skin-studio .nr-tool {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  color: var(--s-faint);
+  background: none;
+  cursor: pointer;
+  transition: color 140ms var(--s-ease), background-color 140ms var(--s-ease);
+}
+body.skin-noir.skin-studio .nr-tool:hover {
+  color: var(--s-text);
+  background: var(--s-hover);
+}
+body.skin-noir.skin-studio .nr-tool:focus-visible,
+body.skin-noir.skin-studio .nr-avatar:focus-visible {
+  outline: 2px solid rgba(var(--clay-rgb), 0.75);
+  outline-offset: 2px;
+}
+body.skin-noir.skin-studio .nr-tool:first-child {
+  border: 1px solid var(--s-line-strong);
+  border-radius: 50%;
+  width: 30px;
+  height: 30px;
+  margin-right: 4px;
+}
+body.skin-noir.skin-studio .nr-tools-sep {
+  width: 1px;
+  height: 18px;
+  margin: 0 6px 0 2px;
+  background: var(--s-line-strong);
+}
+/* the model sits in a chip above the composer */
+body.skin-noir.skin-studio .ch-input {
+  position: relative;
+  margin-top: 46px;
+}
+body.skin-noir.skin-studio .st-pick-slot {
+  position: absolute;
+  left: 4px;
+  bottom: calc(100% + 8px);
+}
+body.skin-noir.skin-studio .st-pick-slot .pane-pick {
+  height: 30px;
+  padding: 0 12px;
+  border: 1px solid var(--s-line);
+  border-radius: 999px;
+  font-size: 12.5px;
+  color: var(--s-soft);
+  background: rgba(255, 255, 255, 0.04);
+}
+body.skin-noir.skin-studio .st-pick-slot .pane-pick:hover {
+  color: var(--s-text);
+  background: var(--s-hover);
+}
+body.skin-noir.skin-studio .st-send {
+  width: 40px;
+  height: 40px;
+  border-radius: 14px;
+  color: var(--s-faint);
+  background: rgba(255, 255, 255, 0.1);
+}
+body.skin-noir.skin-studio .st-send.ready {
+  color: var(--nr-send-ink);
+  background: var(--nr-send);
+}
+body.skin-noir.skin-studio .st-send.ready:hover {
+  background: #e6e6e8;
+}
+body.skin-noir.skin-studio .ch-status {
+  color: var(--s-faint);
+}
+
+/* the round "scroll to bottom" button above the composer */
+body.skin-noir.skin-studio .ch-follow {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  padding: 0;
+  border: 1px solid var(--s-line-strong);
+  border-radius: 50% !important;
+  font-size: 0;
+  color: var(--s-text);
+  background: var(--s-raised);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  right: auto;
+  left: 50%;
+  transform: translateX(-50%);
+}
+body.skin-noir.skin-studio .ch-follow::before {
+  content: "\2193";
+  font: 500 17px/1 var(--font);
+}
+body.skin-noir.skin-studio .ch-follow[hidden] {
+  display: none;
+}
+body.skin-noir.skin-studio .ch-follow:hover {
+  background: var(--s-active);
+}
+
+/* ---- section ticks at the right edge ----------------------------------- */
+body.skin-noir.skin-studio .pane.chat-on .chat {
+  position: relative;
+}
+body.skin-noir.skin-studio .nr-ticks {
+  position: absolute;
+  top: 50%;
+  right: 6px;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 9px;
+  transform: translateY(-60%);
+}
+body.skin-noir.skin-studio .nr-tick {
+  position: relative;
+  width: 12px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--s-line-strong);
+  cursor: pointer;
+  transition: width 160ms var(--s-ease), background-color 160ms var(--s-ease);
+}
+body.skin-noir.skin-studio .nr-tick::after {
+  content: "";
+  position: absolute;
+  inset: -6px -5px;
+}
+body.skin-noir.skin-studio .nr-tick:hover {
+  background: var(--s-soft);
+}
+body.skin-noir.skin-studio .nr-tick.on {
+  width: 16px;
+  background: var(--s-text);
+}
+
+/* ---- account avatar at the foot of the rail ----------------------------- */
+body.skin-noir.skin-studio .nr-avatar {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  margin: 6px 0 4px;
+  padding: 0;
+  border: 1px solid var(--s-line-strong);
+  border-radius: 50%;
+  font: 600 13px var(--font);
+  color: var(--s-soft);
+  background: var(--s-raised);
+  cursor: pointer;
+  transition: border-color 140ms var(--s-ease), color 140ms var(--s-ease);
+}
+body.skin-noir.skin-studio .nr-avatar:hover {
+  color: var(--s-text);
+  border-color: var(--nr-violet);
+}
+body.skin-noir.skin-studio .nr-initial {
+  color: var(--nr-violet-hi);
+}
+
+/* ---- keyboard focus and reduced motion --------------------------------- */
+body.skin-noir.skin-studio .nr-row:focus-visible,
+body.skin-noir.skin-studio .nr-more:focus-visible,
+body.skin-noir.skin-studio .nr-copy:focus-visible,
+body.skin-noir.skin-studio .ch-follow:focus-visible,
+body.skin-noir.skin-studio .st-send:focus-visible {
+  outline: 2px solid rgba(var(--clay-rgb), 0.75);
+  outline-offset: 2px;
+}
+@media (prefers-reduced-motion: reduce) {
+  body.skin-noir.skin-studio .nr-tool,
+  body.skin-noir.skin-studio .nr-avatar,
+  body.skin-noir.skin-studio .nr-row,
+  body.skin-noir.skin-studio .nr-row svg,
+  body.skin-noir.skin-studio .nr-more,
+  body.skin-noir.skin-studio .nr-copy,
+  body.skin-noir.skin-studio .nr-tick,
+  body.skin-noir.skin-studio .ch-input,
+  body.skin-noir.skin-studio .ch-steps-head {
+    transition: none;
+  }
+}

@@ -1123,6 +1123,16 @@ Thinking effort: ${effort}
     void clipImage(event).then((image) => image && this.pasteImage(image));
   }
 
+  /** An image chosen with a file picker: attached like a pasted one (chat) or typed as a path (terminal). */
+  async attachImageFile(file: File): Promise<void> {
+    if (!this.el.classList.contains("chat-on")) {
+      await this.pasteImage(file);
+      return;
+    }
+    const path = await this.saveImage(file);
+    if (path) this.chat.attach([path]);
+  }
+
   private async pasteImage(file: File): Promise<void> {
     const path = await this.saveImage(file);
     if (path) this.view.term.paste(quote(path));

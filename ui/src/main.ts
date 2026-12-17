@@ -24,9 +24,11 @@ import { Settings } from "./settings";
 import { Sidebar } from "./sidebar";
 import { applyTheme, type Theme } from "./theme";
 import { getTheme } from "./themes";
+import { VIOLET, noir } from "./themes/noir";
 import { CLAY, studio } from "./themes/studio";
 import { skin } from "./skin";
 import { Studio } from "./studio";
+import { Noir } from "./noir";
 import { morphPanels } from "./morph";
 import { constructAnimator } from "./construct";
 import { Viewer } from "./viewer";
@@ -82,9 +84,13 @@ async function main(): Promise<void> {
   // overwrites its values, so everything that holds it picks up the change.
   // The design (Settings > Appearance) is fixed for the whole run: switching
   // it restarts the app. Studio has its own colours and ignores the theme.
-  const isStudio = skin() === "studio";
+  // Noir is built on Studio: same layout code, its own colours and stylesheet.
+  const design = skin();
+  const isStudio = design !== "classic";
+  const isNoir = design === "noir";
   if (isStudio) document.body.classList.add("skin-studio");
-  const theme: Theme = structuredClone(isStudio ? studio : getTheme(load("theme")));
+  if (isNoir) document.body.classList.add("skin-noir");
+  const theme: Theme = structuredClone(isNoir ? noir : isStudio ? studio : getTheme(load("theme")));
   applyTheme(theme);
 
   const backend = await loadBackend();
@@ -94,10 +100,14 @@ async function main(): Promise<void> {
   // The operator figure: the pixel Claude acting out what it does, or the
   // glyph orb (Settings > Appearance). Both get every event; one is drawn.
   const orb = new Entity(el<HTMLCanvasElement>("entity"), theme);
-  // In Studio the pixel Claude keeps its clay orange.
+  // In Studio the pixel Claude keeps its clay orange (violet in Noir).
   const character = new Character(
     el<HTMLCanvasElement>("entity"),
-    isStudio ? { ...theme, colors: { ...theme.colors, fg: CLAY, bright: "#f2a888", dim: "#7a4a3a" } } : theme,
+    isNoir
+      ? { ...theme, colors: { ...theme.colors, fg: VIOLET, bright: "#c8b3f8", dim: "#4f4570" } }
+      : isStudio
+        ? { ...theme, colors: { ...theme.colors, fg: CLAY, bright: "#f2a888", dim: "#7a4a3a" } }
+        : theme,
   );
   // Its eyes follow the mouse over the window.
   const figure = el<HTMLCanvasElement>("entity");
@@ -981,6 +991,13 @@ async function main(): Promise<void> {
         workspace.openSession(workspace.active?.cwd ?? cwd);
       },
     });
+    if (isNoir) {
+      new Noir({
+        backend,
+        attachImage: (file) => void workspace.active?.attachImageFile(file),
+        openPrompts: () => palette.toggle(),
+      });
+    }
   } else await playBoot(theme, first.cwd);
   for (const pane of workspace.panes) pane.fit();
   first.focus();
