@@ -696,6 +696,23 @@ async function main(): Promise<void> {
     window.setTimeout(() => void dashboard.refresh(), 1500);
   }
 
+  // An image pasted while no text box has focus goes to the active pane.
+  document.addEventListener("paste", (event) => {
+    if (event.defaultPrevented) return;
+    const target = event.target as HTMLElement | null;
+    if (target?.closest("input, textarea, [contenteditable], .xterm")) return;
+    workspace.active.pasteAnywhere(event);
+  });
+
+  // Files dragged over the window: the pane they would land in lights up.
+  let dropTarget: HTMLElement | null = null;
+  backend.onFileDrag((at) => {
+    const pane = at ? (workspace.paneAt(at.x, at.y) ?? workspace.active).el : null;
+    if (pane === dropTarget) return;
+    dropTarget?.classList.remove("drop-target");
+    pane?.classList.add("drop-target");
+    dropTarget = pane;
+  });
   backend.onFileDrop((paths, x, y) => {
     (workspace.paneAt(x, y) ?? workspace.active).pasteFiles(paths);
   });

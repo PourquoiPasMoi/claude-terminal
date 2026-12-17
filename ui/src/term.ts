@@ -1,3 +1,4 @@
+import { clipImage, mayHoldImage } from "./clipimage";
 import { FitAddon } from "@xterm/addon-fit";
 import { WebglAddon } from "@xterm/addon-webgl";
 import { Terminal } from "@xterm/xterm";
@@ -280,12 +281,10 @@ export function createTerminal(host: HTMLElement, theme: Theme, handlers: TermHa
   host.addEventListener(
     "paste",
     (event) => {
-      const image = Array.from(event.clipboardData?.files ?? []).find((f) => f.type.startsWith("image/"));
-      if (image) {
-        event.preventDefault();
-        event.stopPropagation();
-        handlers.image(image);
-      }
+      if (!mayHoldImage(event)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      void clipImage(event).then((image) => image && handlers.image(image));
     },
     true,
   );

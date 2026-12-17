@@ -89,6 +89,20 @@ export function createBackend(): Backend {
         .catch(report("drag-drop"));
     },
 
+    onFileDrag(listener) {
+      getCurrentWebview()
+        .onDragDropEvent((event) => {
+          const scale = window.devicePixelRatio || 1;
+          if (event.payload.type === "enter" || event.payload.type === "over") {
+            const { x, y } = event.payload.position;
+            listener({ x: x / scale, y: y / scale });
+          } else {
+            listener(null);
+          }
+        })
+        .catch(report("drag-hover"));
+    },
+
     defaultCwd() {
       return invoke<string>("default_cwd");
     },

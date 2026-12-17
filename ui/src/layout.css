@@ -230,6 +230,97 @@ body:not(.multi) .pane-close-btn {
 .attach-clear:hover {
   color: var(--bright);
 }
+/* One attachment: its preview (or file name) and a button to take it off. */
+.attach-item {
+  position: relative;
+  flex: none;
+  display: flex;
+}
+.attach-file {
+  width: auto;
+  max-width: 180px;
+  display: flex;
+  align-items: center;
+  padding: 0 22px 0 8px;
+}
+.attach-file::before {
+  content: "▤";
+  flex: none;
+  margin-right: 6px;
+  color: var(--dim);
+}
+.attach-thumb.attach-file span {
+  position: static;
+  min-width: 0;
+  padding: 0;
+  overflow: hidden;
+  font-size: 11px;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--fg);
+  background: none;
+}
+.attach-remove {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: 18px;
+  height: 18px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  font-size: 13px;
+  line-height: 1;
+  color: var(--bright);
+  background: color-mix(in srgb, var(--bg) 78%, transparent);
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  opacity: 0.8;
+  transition: opacity 0.12s, transform 0.12s, background-color 0.12s;
+}
+.attach-item:hover .attach-remove,
+.attach-remove:focus-visible {
+  opacity: 1;
+}
+.attach-remove:hover {
+  color: var(--bg);
+  background: var(--bright);
+  transform: scale(1.08);
+}
+.attach-remove:active {
+  transform: scale(0.92);
+}
+/* Files dragged over a pane: it shows where they will land. */
+.pane {
+  position: relative;
+}
+.pane.drop-target::after {
+  content: "DROP TO ATTACH";
+  position: absolute;
+  inset: 6px;
+  z-index: 40;
+  display: grid;
+  place-items: center;
+  font-size: 12px;
+  letter-spacing: 0.2em;
+  color: var(--bright);
+  background: color-mix(in srgb, var(--bg) 55%, transparent);
+  border: 2px dashed var(--fg);
+  pointer-events: none;
+  animation: drop-in 0.14s ease-out;
+}
+@keyframes drop-in {
+  from {
+    opacity: 0;
+    transform: scale(0.985);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pane.drop-target::after {
+    animation: none;
+  }
+}
 
 /* ---- work panel: what Claude is doing in this terminal ------------------ */
 .work-divider {

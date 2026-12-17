@@ -10,6 +10,7 @@ import type { Theme } from "./theme";
 import { WorkPanel } from "./work";
 import { ProjectMap } from "./map";
 import { enterMapFull, exitMapFull, isMapFull } from "./mapfull";
+import { clipImage, mayHoldImage } from "./clipimage";
 import { PlanView } from "./plan";
 import { type RepoMode, RepoView } from "./repo";
 
@@ -75,6 +76,22 @@ const ICONS = {
 // Escape sequences and control characters, removed before counting text.
 const NOISE = /\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b\[[0-9;?<>=]*[ -/]*[@-~]|\x1b.|[\x00-\x1f\x7f\s]/g;
 
+/** One attachment in the tray. `url` is the preview (null for a file, or while an image loads). */
+interface Attachment {
+  path: string;
+  url: string | null;
+  /** The preview is a blob URL of ours, to revoke when it goes. */
+  own: boolean;
+  image: boolean;
+  el: HTMLElement;
+  label: HTMLElement;
+}
+
+/** The last part of a path, on Windows or macOS. */
+function fileName(path: string): string {
+  return path.split(/[\\/]/).filter(Boolean).pop() ?? path;
+}
+
 function quote(path: string): string {
   return /\s/.test(path) ? `"${path}"` : path;
 }
@@ -99,7 +116,8 @@ export class Pane {
   private trayLabel!: HTMLElement;
   private trayToggle!: HTMLButtonElement;
   private trayList: HTMLElement;
-  private images: { url: string; path: string; own: boolean }[] = [];
+  /** What is attached to the next prompt, in the tray: images (with a preview) and other files. */
+  private images: Attachment[] = [];
   private cwdLabel: HTMLElement;
   /** Studio: what this conversation cost, next to the project's name. */
   private costChip!: HTMLButtonElement;
@@ -266,7 +284,7 @@ export class Pane {
     trayClear.type = "button";
     trayClear.className = "attach-clear";
     trayClear.textContent = "HIDE";
-    trayClear.title = "Hide these previews (the images stay in your prompt)";
+    trayClear.title = "Hide these previews (they stay attached)";
     trayClear.addEventListener("click", () => this.foldTray(!this.tray.classList.contains("folded")));
     this.trayLabel = trayLabel;
     this.trayToggle = trayClear;
@@ -1066,27 +1084,43 @@ Thinking effort: ${effort}
     void this.start();
   }
 
-  /** Type file paths into the prompt (used for dropped files). */
+  /** Dropped files: attached to the next chat message, or typed into the terminal as paths. */
   pasteFiles(paths: string[]): void {
-    if (!this.running || !paths.length) return;
-    if (this.el.classList.contains("chat-on")) {
-      // Images become attachments; other files are typed in as paths.
-      const images = paths.filter((p) => IMAGE_FILE.test(p));
-      const others = paths.filter((p) => !IMAGE_FILE.test(p));
-      if (images.length) this.chat.attach(images);
-      if (others.length) this.chat.insertText(others.map(quote).join(" ") + " ");
+    const chatOn = this.el.classList.contains("chat-on");
+    if (!chatOn && !this.running) return;
+    const fresh = paths.filter((p) => !this.images.some((a) => a.path === p));
+    if (!fresh.length) return;
+    if (chatOn) {
+      this.chat.attach(fresh);
     } else {
-      this.view.term.paste(paths.map(quote).join(" "));
+      this.view.term.paste(fresh.map(quote).join(" "));
       this.focus();
     }
-    for (const path of paths.filter((p) => IMAGE_FILE.test(p))) {
+    for (const path of fresh) {
+      if (!IMAGE_FILE.test(path)) {
+        // In the terminal a file is just its path in the prompt; in the chat it gets a chip.
+        if (chatOn) this.addAttachment(path, null, false, false);
+        continue;
+      }
+      const item = this.addAttachment(path, null, false, true);
       this.host.backend
         .readFile(path)
         .then((view) => {
-          if (view.kind === "image") this.addImage(view.data, path, false);
+          if (view.kind === "image") this.showPreview(item, view.data);
         })
         .catch(() => {});
     }
+  }
+
+  /** A paste that landed outside any text box (the conversation, a button): attach its image here. */
+  pasteAnywhere(event: ClipboardEvent): void {
+    if (this.el.classList.contains("chat-on")) {
+      void this.chat.paste(event);
+      return;
+    }
+    if (!mayHoldImage(event)) return;
+    event.preventDefault();
+    void clipImage(event).then((image) => image && this.pasteImage(image));
   }
 
   private async pasteImage(file: File): Promise<void> {
@@ -1096,12 +1130,12 @@ Thinking effort: ${effort}
 
   /** Store a pasted image in a temp file, show its thumbnail, return its path. */
   private async saveImage(file: File): Promise<string | null> {
-    if (!this.running) return null;
     try {
       const bytes = new Uint8Array(await file.arrayBuffer());
       const extension = (file.type.split("/")[1] || "png").replace("jpeg", "jpg").replace("+xml", "");
       const path = await this.host.backend.saveImage(bytes, extension);
-      this.addImage(URL.createObjectURL(file), path, true);
+      const item = this.addAttachment(path, null, true, true);
+      this.showPreview(item, URL.createObjectURL(file));
       return path;
     } catch (err) {
       console.error("paste image", err);
@@ -1109,42 +1143,103 @@ Thinking effort: ${effort}
     }
   }
 
-  /** Add a thumbnail to the tray under the terminal. */
-  private addImage(url: string, path: string, own: boolean): void {
-    const index = this.images.length + 1;
-    this.images.push({ url, path, own });
-    const title = `Image ${index}`;
+  /** Add an image or a file to the tray under the prompt, with a button to take it off again. */
+  private addAttachment(path: string, url: string | null, own: boolean, image: boolean): Attachment {
+    const item = document.createElement("div");
+    item.className = "attach-item";
     const thumb = document.createElement("button");
     thumb.type = "button";
-    thumb.className = "attach-thumb";
-    thumb.title = `${title}\n${path}\nClick to view`;
-    const img = document.createElement("img");
-    img.src = url;
-    img.alt = title;
+    thumb.className = image ? "attach-thumb" : "attach-thumb attach-file";
     const label = document.createElement("span");
-    label.textContent = `IMG ${index}`;
-    thumb.append(img, label);
-    thumb.addEventListener("click", () => this.host.openImage(url, title, path));
-    this.trayList.append(thumb);
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.className = "attach-remove";
+    remove.textContent = "×";
+    // In the terminal the path is already typed into Claude's prompt: only the preview can go.
+    remove.title = this.el.classList.contains("chat-on") ? "Remove" : "Remove the preview (delete the path from the prompt yourself)";
+    remove.setAttribute("aria-label", `Remove ${fileName(path)}`);
+    item.append(thumb, remove);
+    const entry: Attachment = { path, url, own, image, el: item, label };
+    if (image) {
+      thumb.append(document.createElement("img"), label);
+      thumb.addEventListener("click", () => {
+        if (entry.url) this.host.openImage(entry.url, this.attachmentTitle(entry), path);
+      });
+    } else {
+      label.textContent = fileName(path);
+      thumb.title = `${path}\nClick to show it in the folder`;
+      thumb.append(label);
+      thumb.addEventListener("click", () => void this.host.backend.revealFile(path).catch(() => {}));
+    }
+    remove.addEventListener("click", () => this.removeAttachment(entry));
+    this.images.push(entry);
+    this.trayList.append(item);
     this.tray.hidden = false;
-    // A new image brings the earlier ones back into view with it.
+    this.labelAttachments();
+    // A new attachment brings the earlier ones back into view with it.
     this.foldTray(false);
+    return entry;
+  }
+
+  /** Show an image attachment's preview once it is read. */
+  private showPreview(entry: Attachment, url: string): void {
+    if (!this.images.includes(entry)) {
+      if (entry.own) URL.revokeObjectURL(url);
+      return;
+    }
+    entry.url = url;
+    const img = entry.el.querySelector("img");
+    if (img) img.src = url;
+  }
+
+  private attachmentTitle(entry: Attachment): string {
+    return `Image ${this.images.filter((a) => a.image).indexOf(entry) + 1}`;
+  }
+
+  /** Number the images (IMG 1, IMG 2...) in the order they are in the tray. */
+  private labelAttachments(): void {
+    for (const entry of this.images) {
+      if (!entry.image) continue;
+      const title = this.attachmentTitle(entry);
+      entry.label.textContent = title.replace("Image", "IMG");
+      entry.el.querySelector("img")?.setAttribute("alt", title);
+      (entry.el.firstElementChild as HTMLElement).title = `${title}\n${entry.path}\nClick to view`;
+    }
+  }
+
+  /** Take one attachment off the next prompt (added by mistake). */
+  private removeAttachment(entry: Attachment): void {
+    this.images = this.images.filter((a) => a !== entry);
+    entry.el.remove();
+    this.chat.detach(entry.path);
+    const url = entry.url;
+    if (entry.own && url) window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    if (!this.images.length) {
+      this.tray.hidden = true;
+      this.tray.classList.remove("folded");
+      this.fit();
+      if (this.el.classList.contains("chat-on")) this.chat.focus();
+      return;
+    }
+    this.labelAttachments();
+    this.foldTray(this.tray.classList.contains("folded"));
   }
 
   /** Fold the previews down to one line, or show them again: the images stay attached either way. */
   private foldTray(folded: boolean): void {
     this.tray.classList.toggle("folded", folded);
     const n = this.images.length;
-    this.trayLabel.textContent = folded ? `${n} ${n === 1 ? "IMAGE" : "IMAGES"} ATTACHED` : "ATTACHED";
+    const kind = this.images.every((a) => a.image) ? "IMAGE" : "FILE";
+    this.trayLabel.textContent = folded ? `${n} ${kind}${n === 1 ? "" : "S"} ATTACHED` : "ATTACHED";
     this.trayToggle.textContent = folded ? "SHOW" : "HIDE";
-    this.trayToggle.title = folded ? "Show the previews again" : "Hide these previews (the images stay in your prompt)";
+    this.trayToggle.title = folded ? "Show the previews again" : "Hide these previews (they stay attached)";
     this.fit();
   }
 
   private clearImages(): void {
     if (!this.images.length) return;
     // Pasted images use blob URLs; the viewer may still show one, so wait a moment.
-    const urls = this.images.filter((i) => i.own).map((i) => i.url);
+    const urls = this.images.flatMap((i) => (i.own && i.url ? [i.url] : []));
     window.setTimeout(() => urls.forEach((u) => URL.revokeObjectURL(u)), 60_000);
     this.images = [];
     this.trayList.replaceChildren();

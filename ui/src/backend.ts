@@ -699,6 +699,8 @@ export interface Backend {
   onHook(listener: (event: HookEvent) => void): void;
   /** Files dropped on the window; x/y are CSS pixels. */
   onFileDrop(listener: (paths: string[], x: number, y: number) => void): void;
+  /** Files dragged over the window (x/y in CSS pixels), or null when the drag leaves or ends. */
+  onFileDrag(listener: (at: { x: number; y: number } | null) => void): void;
   defaultCwd(): Promise<string>;
   pickFolder(start: string): Promise<string | null>;
   usage(cwd: string, transcript: string | null): Promise<UsageReport>;

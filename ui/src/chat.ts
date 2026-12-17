@@ -1,3 +1,4 @@
+import { clipImage, mayHoldImage } from "./clipimage";
 import { showMenu } from "./menu";
 import type { ChatChunk, ChatEntry, HookEvent } from "./backend";
 import { mascot } from "./mascot";
@@ -334,7 +335,7 @@ export class ChatView {
   private lastHook: HookEvent | null = null;
   private workStart = 0;
   private fx: TypingFx;
-  /** Images pasted or dropped since the last prompt: sent with it, not shown as text. */
+  /** Images and files pasted or dropped since the last prompt: sent with it, not shown as text. */
   private attached: string[] = [];
   /** Replies being typed out, one after another. */
   private typing = new TypeQueue();
@@ -644,10 +645,20 @@ export class ChatView {
     }
   }
 
-  /** Attach image files to the next prompt (their thumbnails show under the chat). */
+  /** Attach images or files to the next prompt (they show under the chat, each with a remove button). */
   attach(paths: string[]): void {
-    this.attached.push(...paths);
+    this.attached = [...this.attached, ...paths.filter((p) => !this.attached.includes(p))];
     this.focus();
+  }
+
+  /** Take an attachment back off the next prompt. */
+  detach(path: string): void {
+    this.attached = this.attached.filter((p) => p !== path);
+  }
+
+  /** Whether this path is already attached to the next prompt. */
+  isAttached(path: string): boolean {
+    return this.attached.includes(path);
   }
 
   /** Type text (file paths) into the prompt box at the cursor. */
@@ -681,10 +692,11 @@ export class ChatView {
     if (command && INTERACTIVE.has(command)) window.setTimeout(() => this.host.showTerminal(), 250);
   }
 
-  private async paste(event: ClipboardEvent): Promise<void> {
-    const image = Array.from(event.clipboardData?.files ?? []).find((f) => f.type.startsWith("image/"));
-    if (!image) return;
+  async paste(event: ClipboardEvent): Promise<void> {
+    if (!mayHoldImage(event)) return;
     event.preventDefault();
+    const image = await clipImage(event);
+    if (!image) return;
     const path = await this.host.pasteImage(image);
     if (path) this.attach([path]);
   }

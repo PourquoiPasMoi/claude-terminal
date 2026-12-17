@@ -274,6 +274,7 @@ export function createBackend(): Backend {
       hookListener = listener;
     },
     onFileDrop() {},
+    onFileDrag() {},
     async defaultCwd() {
       return root;
     },
