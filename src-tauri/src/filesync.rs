@@ -183,8 +183,6 @@ struct Store {
     announced: HashMap<String, (String, u64)>,
     /// How a pair stood at the last round, and since when it has stood so: "key|peer id".
     states: HashMap<String, (String, u64)>,
-    /// Files moved by background rounds since the last "sync finished" entry, per project.
-    quiet_moved: HashMap<String, (usize, usize, usize, u64)>,
     /// A computer that said no (it syncs only on request, or lacks the project):
     /// not asked again until then, as "key|peer id" -> (when, how many times, what to say).
     backoff: Backoff,
@@ -1250,10 +1248,6 @@ pub fn filesync_backups(path: String) -> String {
     dir.to_string_lossy().into_owned()
 }
 
-/// What a project's last background round did, for "sync finished" entries
-/// that are not said every few seconds: counts add up and are said at most
-/// every five minutes.
-const QUIET_NOTICE_EVERY: u64 = 5 * 60_000;
 /// A pair that stays behind this long in automatic mode is worth an entry.
 const BEHIND_GRACE: u64 = 2 * 60_000;
 
@@ -1294,7 +1288,7 @@ pub(crate) fn size_text(n: u64) -> String {
 /// Keep what a round did in the project's status, and say what the owner
 /// should know (conflicts kept, deletions waiting, files that failed).
 /// Returns the problem to show, if any.
-fn record_round(flag: &Flag, peer_name: &str, round: &Round, background: bool) -> String {
+fn record_round(flag: &Flag, peer_name: &str, round: &Round) -> String {
     note(&flag.key, |s| {
         s.pulled += round.pulled;
         s.pushed += round.pushed;
@@ -1338,41 +1332,18 @@ fn record_round(flag: &Flag, peer_name: &str, round: &Round, background: bool) -
     } else if is_new(&fail_tag, &problem) {
         crate::notices::say("failed", &format!("{name}: some files did not come over"), &problem, &flag.path, "project", &fail_tag);
     }
-    if background {
-        background_done(flag, round.pulled, round.pushed, round.removed);
-    }
     problem
-}
-
-/// Add files moved by a background round, and say so now and then.
-fn background_done(flag: &Flag, pulled: usize, pushed: usize, removed: usize) {
-    if pulled + pushed + removed == 0 {
-        return;
-    }
-    let due = with_store(|s| {
-        let entry = s.quiet_moved.entry(flag.key.clone()).or_default();
-        entry.0 += pulled;
-        entry.1 += pushed;
-        entry.2 += removed;
-        let now = now_ms();
-        if now.saturating_sub(entry.3) < QUIET_NOTICE_EVERY {
-            return None;
-        }
-        let counts = (entry.0, entry.1, entry.2);
-        *entry = (0, 0, 0, now);
-        Some(counts)
-    })
-    .flatten();
-    if let Some((pulled, pushed, removed)) = due {
-        let parts: Vec<String> = [(pulled, "received"), (pushed, "sent"), (removed, "removed")].iter().filter(|(n, _)| *n > 0).map(|(n, what)| format!("{} {what}", plural(*n, "file", "files"))).collect();
-        crate::notices::say("sync-done", &format!("{} synced", project_name(&flag.path)), &parts.join(", "), &flag.path, "project", &format!("done:{}", flag.key));
-    }
 }
 
 /// Say it when a pair has been behind for a while (at once when sync is on request).
 fn announce(flag: &Flag, state: &PeerState, now: u64) {
     let pair = format!("{}|{}", flag.key, state.id);
-    let word = if state.online && state.has && !state.older { state.behind.clone() } else { String::new() };
+    // Away or not heard from: what was said is kept, so a computer that keeps
+    // sleeping and waking is not announced again each time.
+    if !(state.online && state.has && !state.older) {
+        return;
+    }
+    let word = state.behind.clone();
     let (due, first) = with_store(|s| {
         let entry = s.states.entry(pair.clone()).or_insert_with(|| (String::new(), now));
         if entry.0 != word {
@@ -1543,7 +1514,7 @@ async fn tend(known: &Known<'_>, flag: &Flag, only_look: bool) {
                                 if let Some(round) = done {
                                     touched = true;
                                     round_settled = !round.held;
-                                    let p = record_round(flag, peer_name, &round, true);
+                                    let p = record_round(flag, peer_name, &round);
                                     if !p.is_empty() {
                                         problem = p;
                                     }
@@ -1611,7 +1582,7 @@ async fn tend(known: &Known<'_>, flag: &Flag, only_look: bool) {
                                 with.push(peer_name.clone());
                                 if let Some(round) = done {
                                     touched = true;
-                                    let p = record_round(flag, peer_name, &round, true);
+                                    let p = record_round(flag, peer_name, &round);
                                     if !p.is_empty() {
                                         problem = p;
                                     }
@@ -1843,7 +1814,7 @@ async fn now_with(app: &AppHandle, link: &Arc<Link>, dir: &Path, flag: &Flag, pe
         out.conflicts = r.conflicts.clone();
         out.held = r.held;
         out.problems.extend(r.problems.iter().cloned());
-        record_round(flag, peer_name, &r, false);
+        record_round(flag, peer_name, &r);
     }
     progress(app, &flag.key, peer_name, "chats");
     let chats = crate::chatsync::chats_with(link, peer_id, dirs, Some(&flag.key), true).await;
@@ -1891,14 +1862,15 @@ fn say_done(path: &str, report: &NowReport) {
     for off in &report.offline {
         lines.push(format!("{off}: not reachable, not synced."));
     }
+    // A sync that went through says nothing here: the project's card shows it.
     let title = if report.computers.is_empty() {
         format!("{name}: nobody to sync with")
     } else if trouble {
         format!("{name}: sync finished, with something to look at")
     } else {
-        format!("{name} synced")
+        return;
     };
-    crate::notices::say(if trouble || report.computers.is_empty() { "failed" } else { "sync-done" }, &title, &lines.join("\n"), path, "project", "");
+    crate::notices::say("failed", &title, &lines.join("\n"), path, "project", "");
 }
 
 /// The SYNC button: one complete round for one project now with every
@@ -1964,7 +1936,7 @@ pub(crate) async fn serve_now(link: &Arc<Link>, peer: &str, path: &str) -> Reply
     match sync_pair(link, &dir, &flag, peer, allowed, None).await {
         Ok(done) => {
             let round = done.unwrap_or_default();
-            record_round(&flag, "the other computer", &round, true);
+            record_round(&flag, "the other computer", &round);
             link.emit("filesync-changed", Value::Null);
             Reply::ok(serde_json::to_vec(&round).unwrap_or_default())
         }
@@ -2229,8 +2201,8 @@ mod tests {
             assert!(held.held);
             assert_eq!((held.removed, held.waiting), (0, 40));
             // The card can say how many wait; a conflict stays until it is dismissed.
-            assert!(record_round(&flag_a, "beta", &held, false).is_empty());
-            record_round(&flag_a, "beta", &Round { conflicts: names(&["x.txt"]), ..Default::default() }, false);
+            assert!(record_round(&flag_a, "beta", &held).is_empty());
+            record_round(&flag_a, "beta", &Round { conflicts: names(&["x.txt"]), ..Default::default() });
             let status = || with_store(|s| s.status.get("sidea").cloned()).flatten().unwrap();
             assert_eq!((status().waiting, status().conflicts), (40, names(&["x.txt"])));
             filesync_dismiss("sidea".into());

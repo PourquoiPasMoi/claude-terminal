@@ -1,5 +1,5 @@
-// Open/close animations: Settings grows out of the button that opened it and
-// shrinks back into it; Studio's side panels ease in and out from their edge.
+// Open/close animations: Settings fades in and out; Studio's side panels ease
+// in and out from their edge.
 // Transform and opacity only, so they stay smooth.
 
 import { animationsOn } from "./scramble";
@@ -17,47 +17,39 @@ function origin(panel: HTMLElement, from: HTMLElement | null): string {
 }
 
 /**
- * Animator for Settings (see Settings.animator): grows from `button` on open
- * and shrinks back into it on close. Only transform and opacity move, so the
- * GPU does the work and it stays smooth on a big window.
+ * Settings (see Settings.animator): the page is there at once and only fades
+ * in with a small slide; a tab switched to does the same. Opacity and
+ * transform only.
  */
-export function overlayAnimator(root: HTMLElement, panel: HTMLElement, button: () => HTMLElement | null) {
+export function settingsAnimator(root: HTMLElement, panel: HTMLElement) {
   let running: Animation[] = [];
   const stop = () => {
     for (const a of running) a.cancel();
     running = [];
   };
+  const rise: Keyframe[] = [
+    { opacity: 0, transform: "translateY(4px)" },
+    { opacity: 1, transform: "none" },
+  ];
   return {
     stop,
     open(): void {
       stop();
       if (!animationsOn()) return;
-      panel.style.transformOrigin = origin(panel, button());
       running = [
-        root.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 200, easing: "ease-out" }),
-        panel.animate(
-          [
-            { transform: "scale(0.08)", opacity: 0, borderRadius: "40px" },
-            { transform: "scale(1.015)", opacity: 1, offset: 0.7 },
-            { transform: "scale(1)", opacity: 1 },
-          ],
-          { duration: 380, easing: SPRING },
-        ),
+        root.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 150, easing: "ease-out" }),
+        panel.animate(rise, { duration: 150, easing: "ease-out" }),
       ];
+    },
+    tab(): void {
+      if (!animationsOn()) return;
+      panel.querySelector<HTMLElement>(".set-pane:not([hidden])")?.animate(rise, { duration: 150, easing: "ease-out" });
     },
     close(done: () => void): void {
       stop();
       if (!animationsOn()) return done();
-      panel.style.transformOrigin = origin(panel, button());
-      const a = panel.animate(
-        [
-          { transform: "scale(1)", opacity: 1 },
-          { transform: "scale(0.08)", opacity: 0, borderRadius: "40px" },
-        ],
-        { duration: 220, easing: EASE_IN, fill: "forwards" },
-      );
-      const b = root.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 220, easing: "ease-in", fill: "forwards" });
-      running = [a, b];
+      const a = root.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 120, easing: "ease-out", fill: "forwards" });
+      running = [a];
       a.onfinish = () => {
         if (running[0] !== a) return;
         done();
@@ -65,6 +57,23 @@ export function overlayAnimator(root: HTMLElement, panel: HTMLElement, button: (
       };
     },
   };
+}
+
+/**
+ * A small list opening out of the button beside it, or going back into it
+ * (`done` is called when it is gone).
+ */
+export function popFrom(panel: HTMLElement, button: HTMLElement, done?: () => void): void {
+  if (!animationsOn()) return done?.();
+  panel.style.transformOrigin = origin(panel, button);
+  const frames: Keyframe[] = [
+    { opacity: 0, transform: "scale(0.92)" },
+    { opacity: 1, transform: "none" },
+  ];
+  const a = done
+    ? panel.animate(frames.reverse(), { duration: 150, easing: "ease-in", fill: "forwards" })
+    : panel.animate(frames, { duration: 180, easing: "cubic-bezier(0.2, 0.8, 0.2, 1)" });
+  if (done) a.onfinish = done;
 }
 
 /**

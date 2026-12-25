@@ -1,0 +1,35 @@
+/* The game's own window: a strip to drag it by, the game under it. */
+html,
+body {
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+  background: var(--bg);
+  user-select: none;
+}
+body {
+  display: flex;
+  flex-direction: column;
+}
+header {
+  flex: none;
+  height: 22px;
+  padding: 0 8px;
+  font: 11px/22px Consolas, Menlo, monospace;
+  color: var(--dim);
+  cursor: move;
+}
+main {
+  flex: 1;
+  min-height: 0;
+}
+main > .runner {
+  height: 100%;
+  box-sizing: border-box;
+}
+/* The close button sits in the strip above the game. */
+main > .runner .runner-close {
+  position: fixed;
+  top: 1px;
+  right: 3px;
+}

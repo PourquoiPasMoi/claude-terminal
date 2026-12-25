@@ -96,9 +96,6 @@ const CHATS_QUIET = 20_000;
 const INDEX_EVERY = 60_000;
 /** After something moved, the quick pace goes on this long. */
 const HEAT = 120_000;
-/** A computer that stays away this long is worth an entry in the notification centre. */
-const AWAY_AFTER = 20_000;
-
 /** How often the shared memory is synced. */
 const BRAIN_EVERY = 30_000;
 
@@ -144,9 +141,6 @@ export class Network {
   readonly syncingNow = new Map<string, { peer: string; stage: string }>();
   /** The last result of each project's SYNC. */
   readonly lastNow = new Map<string, NowReport>();
-  /** Computers that were reachable at the last look, to notice one that comes or goes. */
-  private reachable: Set<string> | null = null;
-  private awayTimers = new Map<string, number>();
   /** Why connecting could not be turned on, if it could not. */
   startError = "";
   /** The dialogs for connecting two computers. */
@@ -545,7 +539,6 @@ export class Network {
       const key = (list: Peer[]) => list.map((p) => `${p.id}${p.paired}${p.known}`).join();
       const changed = key(peers) !== key(this.peers);
       this.peers = peers;
-      this.noticeComings(peers);
       if (changed) {
         // Drop what was known about computers that left or were disconnected.
         for (const id of [...this.indexes.keys()]) if (!peers.some((p) => p.id === id && p.paired)) this.indexes.delete(id);
@@ -557,37 +550,6 @@ export class Network {
       this.onChange();
     } catch {
       /* try again */
-    }
-  }
-
-  /** An entry in the notification centre when a connected computer comes or goes (a short absence is not worth one). */
-  private noticeComings(peers: Peer[]): void {
-    const now = new Set(peers.filter((p) => p.known && p.paired).map((p) => p.id));
-    const before = this.reachable;
-    this.reachable = now;
-    if (!before) return;
-    const post = (kind: string, title: string, body: string) => void this.host.backend.noticesPost({ kind, title, body, action: "settings" }).catch(() => {});
-    for (const p of peers.filter((x) => x.known)) {
-      const was = before.has(p.id);
-      const is = now.has(p.id);
-      if (was && !is && !this.awayTimers.has(p.id)) {
-        this.awayTimers.set(
-          p.id,
-          window.setTimeout(() => {
-            this.awayTimers.delete(p.id);
-            if (!this.reachable?.has(p.id)) post("offline", `${p.name} went offline`, "Its projects catch up when it is back.");
-          }, AWAY_AFTER),
-        );
-      } else if (!was && is) {
-        const timer = this.awayTimers.get(p.id);
-        if (timer !== undefined) {
-          // Back before it was missed: nothing to say.
-          window.clearTimeout(timer);
-          this.awayTimers.delete(p.id);
-        } else {
-          post("online", `${p.name} is connected`, p.route === "lan" ? "On this network." : "Over the internet.");
-        }
-      }
     }
   }
 

@@ -1,0 +1,158 @@
+/* The question before a connected agent starts, above the conversation that
+   asked. Colours come from the Studio and Noir tokens when a design sets them,
+   else from the theme. */
+
+.ask-stack {
+  --ask-text: var(--s-text, var(--bright));
+  --ask-soft: var(--s-soft, var(--fg));
+  --ask-faint: var(--s-faint, var(--dim));
+  --ask-line: var(--s-line-strong, var(--line));
+  --ask-hover: var(--s-hover, rgba(var(--fg-rgb), 0.08));
+  --ask-ground: var(--s-raised, rgba(var(--fg-rgb), 0.05));
+  --ask-warn: var(--nr-bad, var(--alert));
+  --ask-ring: var(--clay, var(--fg));
+  --ask-ease: var(--s-ease, ease-out);
+  display: flex;
+  flex: 0 1 auto;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 70%;
+  min-height: 0;
+  overflow: auto;
+  padding: 8px 10px;
+}
+.ask-stack [hidden] {
+  display: none !important;
+}
+.ask {
+  flex: none;
+  width: 100%;
+  max-width: 812px;
+  margin: 0 auto;
+  padding: 12px 14px;
+  border: 1px solid var(--ask-line);
+  border-radius: 6px;
+  color: var(--ask-text);
+  background: var(--ask-ground);
+  animation: ask-in 160ms var(--ask-ease);
+}
+@keyframes ask-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+.ask-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.ask-title {
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 20px;
+}
+.ask-mode,
+.ask-away {
+  margin: 2px 0 0 24px;
+  font-size: 12px;
+  line-height: 18px;
+  overflow-wrap: anywhere;
+  color: var(--ask-faint);
+}
+.ask-mode.edit {
+  color: var(--ask-warn);
+}
+.ask-prompt {
+  max-height: 72px;
+  margin-top: 8px;
+  padding: 0 0 0 10px;
+  overflow: hidden;
+  border-left: 1px solid var(--ask-line);
+  font-size: 12.5px;
+  line-height: 18px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--ask-soft);
+  user-select: text;
+}
+.ask-prompt.open {
+  max-height: 216px;
+  overflow: auto;
+}
+.ask-stack .ask-more {
+  margin: 4px 0 0 11px;
+  padding: 0;
+  border: 0;
+  font: inherit;
+  font-size: 11.5px;
+  color: var(--ask-faint);
+  background: none;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.ask-stack .ask-more:hover {
+  color: var(--ask-text);
+}
+.ask-problem {
+  margin: 8px 0 0;
+  font-size: 12px;
+  line-height: 18px;
+  overflow-wrap: anywhere;
+  color: var(--ask-warn);
+}
+.ask-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+.ask-stack .ask-btn {
+  height: 28px;
+  padding: 0 14px;
+  border: 1px solid var(--ask-line);
+  border-radius: 4px;
+  font: inherit;
+  font-size: 12px;
+  color: var(--ask-text);
+  background: none;
+  cursor: pointer;
+  transition:
+    background-color 140ms var(--ask-ease),
+    opacity 140ms var(--ask-ease);
+}
+.ask-stack .ask-btn:hover:not(:disabled) {
+  background: var(--ask-hover);
+}
+.ask-stack .ask-allow {
+  border-color: var(--ask-text);
+  color: var(--bg);
+  background: var(--ask-text);
+}
+.ask-stack .ask-allow:hover:not(:disabled) {
+  background: var(--ask-text);
+  opacity: 0.88;
+}
+.ask-stack .ask-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.ask-stack .ask-btn:focus-visible,
+.ask-stack .ask-btn:focus,
+.ask-stack .ask-more:focus-visible,
+.ask-prompt:focus-visible {
+  outline: 2px solid var(--ask-ring);
+  outline-offset: 2px;
+}
+
+body.ic-calm .ask {
+  animation: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .ask {
+    animation: none;
+  }
+  .ask-stack .ask-btn {
+    transition: none;
+  }
+}

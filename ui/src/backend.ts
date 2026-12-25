@@ -1,3 +1,6 @@
+import type { SubAgent } from "./agentview";
+import type { AgentInstallPlan, AgentStatus, AgentUsage } from "./agentsettings";
+
 /** One step of a plan in the PLAN tab. */
 export interface PlanStep {
   id: string;
@@ -149,6 +152,47 @@ export interface FileView {
   truncated: boolean;
 }
 
+/** A file as the editor opens it. */
+export interface EditorFile {
+  kind: "text" | "image" | "pdf" | "binary" | "large" | "folder" | "missing";
+  /** Every line ending as "\n". */
+  text: string;
+  /** data: URL for images. */
+  data: string;
+  size: number;
+  /** Names the bytes on disk, to notice later changes. */
+  hash: string;
+  encoding: "utf-8" | "utf-8-bom" | "utf-16le" | "utf-16be" | "other";
+  eol: "lf" | "crlf" | "cr" | "mixed";
+  writable: boolean;
+  /** Why it cannot be written. */
+  reason: string;
+}
+
+export interface FileStat {
+  exists: boolean;
+  modified: number;
+  size: number;
+}
+
+/** One save made in the editor. */
+export interface EditorSave {
+  id: number;
+  at: number;
+  added: number;
+  removed: number;
+  hunks: string;
+  /** Names of the stored texts before and after the save. */
+  before: string;
+  after: string;
+}
+
+export interface FileDiff {
+  added: number;
+  removed: number;
+  hunks: string;
+}
+
 export interface DirEntry {
   name: string;
   path: string;
@@ -167,6 +211,29 @@ export interface SessionInfo {
   prompts: number;
   /** Where it was started: the CLI, the Claude app or the SDK. */
   source: "cli" | "desktop" | "sdk";
+}
+
+/** What turning a chat into a project would do. */
+export interface ChatProjectPlan {
+  /** Name for a new folder, and where it would go. */
+  name: string;
+  parent: string;
+  /** Folders the chat made or worked in, the likeliest first. */
+  suggestions: { path: string; made: boolean }[];
+  /** Files and folders it made in the chats folder, named from there. */
+  files: { name: string; dir: boolean }[];
+}
+
+/** A chat that has become a project. */
+export interface ChatProjectMade {
+  cwd: string;
+  /** The conversation's file now. */
+  transcript: string;
+  /** Where the places given are in that file. */
+  offsets: number[];
+  moved: { from: string; to: string; renamed: boolean }[];
+  /** Things that stayed behind. */
+  warnings: string[];
 }
 
 /** Cost and time of one conversation (sub-agents included). */
@@ -351,7 +418,9 @@ export interface PeerUsage {
 
 /** One piece of a conversation, for the chat view. */
 export interface ChatEntry {
-  kind: "user" | "text" | "tool" | "result" | "note";
+  /** For an edit's result: the hunks Claude Code recorded, with line numbers. */
+  detail?: unknown;
+  kind: "user" | "text" | "tool" | "result" | "note" | "thought";
   uuid: string;
   time: string;
   text: string;
@@ -367,6 +436,52 @@ export interface ChatChunk {
   skipped: boolean;
   /** Where the first line read starts: older lines lie before it. */
   start: number;
+}
+
+/** One task handed to a connected agent. */
+export interface AgentRun {
+  id: string;
+  agent: string;
+  /** The conversation that asked (the name of its file). */
+  sessionId: string;
+  pane: number;
+  /** The folder it works in. */
+  cwd: string;
+  prompt: string;
+  mode: "read" | "edit";
+  /** "waiting" for the owner's answer; "denied" when it was not given. */
+  status: "waiting" | "running" | "done" | "failed" | "stopped" | "denied";
+  startedAt: number;
+  endedAt: number | null;
+  inputTokens: number;
+  outputTokens: number;
+  /** Pictures it made and files it changed. */
+  images: string[];
+  files: string[];
+  /** Its last message. */
+  text: string;
+  error: string;
+  log: string;
+}
+
+/** A run that may not start until the owner says so. */
+export interface AgentAsk {
+  /** The run's id. */
+  ask: string;
+  agent: string;
+  prompt: string;
+  mode: "read" | "edit";
+  cwd: string;
+  pane: number;
+  sessionId: string;
+}
+
+/** What a run did since byte `offset`, as chat rows ("image" rows carry a path). */
+export interface AgentRunRows {
+  entries: (Omit<ChatEntry, "kind"> & { kind: ChatEntry["kind"] | "image" })[];
+  offset: number;
+  /** The run is over and everything was read. */
+  done: boolean;
 }
 
 /** An image Claude saw (a tool's screenshot or image) or one you pasted. */
@@ -521,6 +636,8 @@ export interface Notice {
   action: string;
   read: boolean;
   tag: string;
+  /** How many times this same entry was posted. */
+  count?: number;
 }
 
 /** What something posts to the notification centre. */
@@ -702,11 +819,29 @@ export interface Backend {
   /** Files dragged over the window (x/y in CSS pixels), or null when the drag leaves or ends. */
   onFileDrag(listener: (at: { x: number; y: number } | null) => void): void;
   defaultCwd(): Promise<string>;
+  /** The folder conversations outside any project run in. */
+  chatsDir(): Promise<string>;
+  /** `root`: the projects folder set by the user ("" for the usual one). */
+  chatProjectPlan(id: string, title: string, root: string): Promise<ChatProjectPlan>;
+  /** Move a chat's conversation (and `files`) into `folder`. Claude must not be running in it. */
+  chatProjectMake(id: string, folder: string, files: string[], offsets: number[]): Promise<ChatProjectMade>;
   pickFolder(start: string): Promise<string | null>;
   usage(cwd: string, transcript: string | null): Promise<UsageReport>;
   /** Figures from the bili proxy for this conversation, null when it is not in use. */
   bili(transcript: string | null): Promise<BiliStatus | null>;
   readFile(path: string): Promise<FileView>;
+  /** The project the Files list shows: its files may be edited. */
+  editorFolder(dir: string): Promise<void>;
+  editorOpen(path: string): Promise<EditorFile>;
+  /** The bytes of a PDF. */
+  editorBytes(path: string): Promise<ArrayBuffer>;
+  editorStat(path: string): Promise<FileStat>;
+  /** Write the file unless it changed since `base` was read (`saved` false then). */
+  editorSave(path: string, text: string, base: string, encoding: string, force: boolean): Promise<{ saved: boolean; hash: string }>;
+  /** Saves made in the editor, newest first. */
+  editorHistory(path: string): Promise<EditorSave[]>;
+  editorVersion(name: string): Promise<string>;
+  editorDiff(before: string, after: string): Promise<FileDiff>;
   /** One level of a folder, folders first. */
   listDir(path: string): Promise<DirEntry[]>;
   /** Past conversations for a project folder, newest first. */
@@ -720,10 +855,31 @@ export interface Backend {
   readSession(path: string): Promise<Conversation>;
   /** Images Claude saw, added to a conversation file since byte `offset`. */
   visionSince(path: string, offset: number): Promise<VisionChunk>;
-  /** What was added to a conversation file since byte `offset`. */
-  chatSince(path: string, offset: number): Promise<ChatChunk>;
+  /** What was added to a conversation file since byte `offset`. `agent`: the file is a sub-agent's. */
+  chatSince(path: string, offset: number, agent?: boolean): Promise<ChatChunk>;
   /** About 2 MB of the conversation's lines just before `before`. */
-  chatBefore(path: string, before: number): Promise<ChatChunk>;
+  chatBefore(path: string, before: number, agent?: boolean): Promise<ChatChunk>;
+  /** The agents a conversation started, from its file. */
+  subAgents(transcript: string): Promise<SubAgent[]>;
+  /** The other command-line agents this app can connect to (Settings > Agents). */
+  agentsStatus(): Promise<AgentStatus[]>;
+  agentInstallPlan(id: string): Promise<AgentInstallPlan>;
+  /** Run the installer, one output line at a time. True when it worked. */
+  agentInstall(id: string, onLine: (line: string) => void): Promise<boolean>;
+  agentLogin(id: string): Promise<boolean>;
+  agentLoginCancel(id: string): Promise<void>;
+  agentLogout(id: string): Promise<void>;
+  agentConnect(id: string, on: boolean): Promise<void>;
+  agentUsage(id: string): Promise<AgentUsage | null>;
+  /** The tasks a conversation handed to connected agents, oldest first ("" = all). */
+  agentRuns(sessionId: string): Promise<AgentRun[]>;
+  agentRunSince(id: string, offset: number): Promise<AgentRunRows>;
+  agentStop(id: string): Promise<void>;
+  /** Allow or refuse a waiting run; `remember` covers later read-only runs. */
+  agentAnswer(ask: string, allow: boolean, remember: boolean): Promise<void>;
+  onAgentAsk(listener: (ask: AgentAsk) => void): void;
+  /** A run started, moved on or ended. */
+  onAgentRun(listener: (run: AgentRun) => void): void;
   /** Delete a past conversation's files for good. */
   deleteSession(cwd: string, id: string): Promise<void>;
   revealFile(path: string): Promise<void>;

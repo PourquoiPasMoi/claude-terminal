@@ -89,11 +89,16 @@ export class PaneModel {
   tools = 0;
   startedAt = 0;
   /**
-   * Time this conversation has been live, ms, kept across restarts: it runs
-   * while the window is on screen, and while hidden in the tray only when
-   * Claude is working.
+   * Active time of this conversation, ms, kept across restarts: it runs while
+   * Claude is working in it, and while you are using the app with it focused.
    */
   liveMs = 0;
+  /** The time was running at the last look; false shows it as paused. */
+  counting = false;
+  /** When the terminal last printed or reported something. */
+  heardAt = 0;
+  /** Nothing was saved for this conversation: its log may fill the time in. */
+  private unsaved = false;
   private tickAt = 0;
   private savedAt = 0;
   log: LogEntry[] = [];
@@ -129,6 +134,7 @@ export class PaneModel {
   online(): void {
     this.startedAt = performance.now();
     this.liveMs = 0;
+    this.counting = false;
     this.tickAt = Date.now();
     this.prompts = 0;
     this.tools = 0;
@@ -146,6 +152,7 @@ export class PaneModel {
   offline(): void {
     this.saveLive();
     this.startedAt = 0;
+    this.counting = false;
     if (this.background.size) {
       this.background.clear();
       this.onChange("background");
@@ -162,7 +169,9 @@ export class PaneModel {
   restore(transcript: string, history: { prompts: number; tools: number; log: LogEntry[]; files: FileEntry[] }): void {
     if (this.transcript === null) {
       this.transcript = transcript;
-      this.liveMs += liveTime(transcript);
+      const saved = liveTime(transcript);
+      this.unsaved = !saved;
+      this.liveMs += saved;
     }
     this.prompts += history.prompts;
     this.tools += history.tools;
@@ -178,26 +187,29 @@ export class PaneModel {
   }
 
   /**
-   * The time worked read from the conversation's log: the counter never
-   * shows less (older conversations, time from before it was kept).
+   * The time worked read from the conversation's log, for one with no time
+   * saved here (older conversations, or ones from before it was kept).
    */
   seedLive(transcript: string, ms: number): void {
-    if (!this.transcript || conversationKey(transcript) !== conversationKey(this.transcript) || ms <= this.liveMs) return;
+    if (!this.unsaved || !this.transcript || conversationKey(transcript) !== conversationKey(this.transcript) || ms <= this.liveMs) return;
     this.liveMs = ms;
     this.saveLive();
     this.onChange("stats");
   }
 
-  /** Advance the live time; `shown` = the window is on screen. */
-  countLive(shown: boolean): void {
+  /** Advance the time; `present` = you are using the app with this one focused. */
+  countLive(present: boolean): void {
     const now = Date.now();
-    let step = now - this.tickAt;
+    const step = now - this.tickAt;
     this.tickAt = now;
-    if (this.activity === "offline" || !this.startedAt) return;
-    // A long gap is the computer sleeping, not time spent.
-    if (step < 0 || step > 5 * 60_000) step = 0;
-    if (shown || this.working) this.liveMs += step;
-    if (now - this.savedAt > 10_000) this.saveLive();
+    const was = this.counting;
+    // A turn that was interrupted reports no end: it goes quiet instead.
+    const working = this.working && now - this.heardAt < 60_000;
+    this.counting = this.activity !== "offline" && this.startedAt > 0 && (present || working);
+    // Only between two looks that both count, so a pause is never added when
+    // it ends. A long gap is the computer sleeping, not time spent.
+    if (was && this.counting && step > 0 && step <= 5 * 60_000) this.liveMs += step;
+    if (this.startedAt && now - this.savedAt > 10_000) this.saveLive();
   }
 
   private saveLive(): void {
@@ -237,13 +249,16 @@ export class PaneModel {
     const words = this.theme.words;
     const detail = this.relative(event.detail ?? "");
     this.revertAt = 0;
+    this.heardAt = Date.now();
     if (event.transcript && (!this.transcript || conversationKey(event.transcript) !== conversationKey(this.transcript))) {
       const fresh = this.transcript === null;
       this.saveLive();
       this.transcript = event.transcript;
+      const saved = liveTime(event.transcript);
+      this.unsaved = !saved;
       // A new terminal adds what it counted so far; switching conversation
       // (/resume, /clear) starts from that conversation's own time.
-      this.liveMs = liveTime(event.transcript) + (fresh ? this.liveMs : 0);
+      this.liveMs = saved + (fresh ? this.liveMs : 0);
       this.onChange("stats");
     }
 
@@ -401,6 +416,11 @@ export class PaneModel {
       return text.slice(this.cwd.length + 1);
     }
     return text;
+  }
+
+  /** The user saved a file in the app's editor. */
+  savedByHand(file: string): void {
+    this.addLog("YOU SAVED", file);
   }
 
   private addLog(label: string, detail: string): void {

@@ -1,10 +1,16 @@
 import { clipImage, mayHoldImage } from "./clipimage";
 import { showMenu } from "./menu";
-import type { ChatChunk, ChatEntry, HookEvent } from "./backend";
+import type { AgentRun, ChatChunk, ChatEntry, HookEvent } from "./backend";
 import { mascot } from "./mascot";
 import { animationsOn, PROMPT_SPEED, REPLY_SPEED, type TypeSpeed, TypeQueue, Typer, TypingFx } from "./scramble";
 import type { PaneModel } from "./model";
 import { diffLines } from "./work";
+import { chevron, glyph as appIcon } from "./icons";
+import { chainIn, detailsShown, removeStep, Row, rowOf, Step, stepOf, type RowSpec } from "./chain";
+import * as block from "./chainbody";
+import { commandLabel, kindOf, phrase, rowSpec, summary, type Kind } from "./calls";
+import { AgentCards, type ChatAgents } from "./chatagents";
+import { imagePaths, Shots } from "./chatimages";
 
 /**
  * The chat view of a terminal. Claude still runs in the real terminal,
@@ -20,6 +26,8 @@ export interface ChatHost {
   /** Show the real terminal instead. */
   showTerminal(): void;
   openFile(path: string): void;
+  /** Open a web page in the browser. */
+  openUrl?(url: string): void;
   relative(path: string): string;
   /** Save a pasted image and return its path. */
   pasteImage(file: File): Promise<string | null>;
@@ -38,6 +46,8 @@ export interface ChatHost {
   openPath(path: string): Promise<void>;
   /** Show a file or folder selected in Explorer or Finder. */
   revealPath(path: string): Promise<void>;
+  /** Agents and runs shown in the conversation; without it they are plain steps. */
+  agents?: ChatAgents;
 }
 
 /** An absolute path on Windows (C:\...) or macOS/Linux (/Users/...), alone in a code span. */
@@ -69,15 +79,6 @@ const SLICE = 80;
 /** Rows one "load older messages" step adds. */
 const OLDER_ROWS = 150;
 
-/** Show tool details (commands, diffs, output) unfolded (Settings). */
-function detailsShown(): boolean {
-  try {
-    return localStorage.getItem("chatDetails") === "1";
-  } catch {
-    return false;
-  }
-}
-
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, className = "", text = ""): HTMLElementTagNameMap[K] {
   const node = document.createElement(tag);
   if (className) node.className = className;
@@ -85,42 +86,14 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, className = "", text 
   return node;
 }
 
+/** The answer mark of a question or plan card. */
+function setState(state: HTMLElement, failed: unknown): void {
+  state.replaceChildren(appIcon(failed ? "close" : "check", 12));
+}
+
 const str = (v: unknown) => (typeof v === "string" ? v : "");
 
 const base = (p: string) => p.replace(/\\/g, "/").split("/").filter(Boolean).pop() ?? p;
-
-/** Programs whose first argument says what they do ("git status", "npm run build"). */
-const SUBCOMMANDS = new Set(["git", "gh", "npm", "npx", "pnpm", "yarn", "bun", "cargo", "uv", "pip", "brew", "docker", "node", "python", "python3", "xcodebuild", "xcrun", "codegraph", "claude"]);
-
-/**
- * A shell command as a few words, for when Claude gave no description:
- * "git status", "Reading pane.ts", "Searching for foo". Leading `cd` and
- * `export` steps are skipped.
- */
-export function commandLabel(command: string): string {
-  const parts = command
-    .split(/\n|&&|\|\||;/)
-    .map((p) => p.trim())
-    .filter(Boolean);
-  const main = parts.find((p) => !/^(cd|export|set|source|pushd|popd|true)\b|^[A-Za-z_][A-Za-z0-9_]*=\S*$/.test(p)) ?? parts[0] ?? "";
-  const words = main
-    .replace(/^([A-Z_][A-Z0-9_]*=("[^"]*"|'[^']*'|\S+)\s+)+/, "")
-    .split(/\s+/)
-    .map((w) => w.replace(/^["']|["']$/g, ""));
-  const prog = base(words[0] ?? "");
-  const args = words.slice(1).filter((w) => w && !w.startsWith("-"));
-  if (!prog) return "Running a command";
-  if (["cat", "head", "tail", "sed", "less", "wc"].includes(prog)) {
-    const file = [...args].reverse().find((a) => /[./]/.test(a) && !/^\d/.test(a));
-    return file ? `Reading ${base(file)}` : "Reading files";
-  }
-  if (["grep", "rg", "ag"].includes(prog)) return args[0] ? `Searching for "${args[0].slice(0, 40)}"` : "Searching";
-  if (["ls", "find", "tree", "du"].includes(prog)) return "Looking around the folders";
-  if (prog === "python3" && args[0] === "-") return "Running a script";
-  if (["node", "python", "python3", "bash", "sh", "zsh"].includes(prog) && args[0]) return `Running ${base(args[0])}`;
-  if (SUBCOMMANDS.has(prog) && args[0]) return `Running ${prog} ${args[0]}`;
-  return `Running ${prog}`;
-}
 
 /** The value of `<tag>…</tag>` in a task notification. */
 function tag(text: string, name: string): string {
@@ -130,33 +103,68 @@ function tag(text: string, name: string): string {
 /** Local image paths in a prompt (quoted or not, Windows or Mac). */
 const IMAGE_PATH = /"((?:[A-Za-z]:[\\/]|\/)[^"\n]+?\.(?:png|jpe?g|gif|webp|bmp))"|(?<![\w/:.])((?:[A-Za-z]:[\\/]|\/)[^\s"<>]+?\.(?:png|jpe?g|gif|webp|bmp))(?=$|[\s"<>])/gi;
 
-/** Tool calls that stay on their own line, outside a group of steps. */
-const SOLO = new Set(["AskUserQuestion", "ExitPlanMode", "TodoWrite"]);
+/** Tools whose output lists or reads files: their image paths are not pictures to show. */
+const NO_PICTURES = new Set(["Read", "Glob", "Grep", "LS", "Edit", "MultiEdit", "Write", "TodoWrite", "ToolSearch"]);
+/** Most pictures shown under one reply; a longer list of files is a listing, not a gallery. */
+const MAX_SHOTS = 6;
+/** A pane shorter than this gets a tighter composer and tray. */
+const TIGHT_PANE = 340;
 
-/** What kind of step a tool call is, for a group's summary. */
-function category(name: string, input: Record<string, unknown>): string {
-  const file = str(input.file_path);
-  if (name === "Read") return /\.(png|jpe?g|gif|webp|bmp)$/i.test(file) ? "image" : "read";
-  if (name === "Edit" || name === "MultiEdit" || name === "NotebookEdit") return "edit";
-  if (name === "Write") return "write";
-  if (name === "Bash" || name === "PowerShell") return "command";
-  if (name === "Grep" || name === "Glob") return "search";
-  if (name === "WebFetch" || name === "WebSearch") return "web";
-  if (name === "Task" || name === "Agent") return "agent";
-  return "other";
+/** Calls that ask something of you: on their own, never folded into a step. */
+const SOLO = new Set(["AskUserQuestion", "ExitPlanMode"]);
+
+/** What a step is called when its calls give nothing to count. */
+const STEP_WORDS: Partial<Record<Kind, [string, string]>> = { think: ["Thinking…", "Thought process"] };
+
+/** "420ms", "3.2s", "1m 05s". */
+function took(ms: number): string {
+  if (!Number.isFinite(ms) || ms < 0) return "";
+  if (ms < 1000) return `${Math.round(ms)}ms`;
+  if (ms < 60_000) return `${(ms / 1000).toFixed(1)}s`;
+  return `${Math.floor(ms / 60_000)}m ${String(Math.floor((ms / 1000) % 60)).padStart(2, "0")}s`;
 }
 
-const CATEGORY_WORDS: Record<string, [string, string]> = {
-  command: ["command", "commands"],
-  read: ["file read", "files read"],
-  image: ["image", "images"],
-  edit: ["edit", "edits"],
-  write: ["file written", "files written"],
-  search: ["search", "searches"],
-  web: ["web page", "web pages"],
-  agent: ["helper", "helpers"],
-  other: ["other step", "other steps"],
-};
+/** The hunks Claude Code recorded for an edit, with their line numbers. */
+function patchRows(detail: unknown): block.DiffRow[] {
+  if (!Array.isArray(detail)) return [];
+  const out: block.DiffRow[] = [];
+  for (const hunk of detail as { old?: number; new?: number; lines?: string[] }[]) {
+    let before = hunk.old ?? 1;
+    let after = hunk.new ?? 1;
+    if (out.length) out.push({ sign: "@", text: `Line ${after}` });
+    for (const line of hunk.lines ?? []) {
+      const sign = line[0] === "+" ? "+" : line[0] === "-" ? "-" : " ";
+      if (line.startsWith("\\")) continue;
+      out.push({ sign, text: line.slice(1), old: sign === "+" ? undefined : before++, now: sign === "-" ? undefined : after++ });
+    }
+  }
+  return out;
+}
+
+/** The change as the call describes it, before the record says where it landed. */
+function inputRows(input: Record<string, unknown>): block.DiffRow[] {
+  const written = str(input.content) || str(input.new_source);
+  if (written) return written.replace(/\n$/, "").split("\n").map((text, i) => ({ sign: "+" as const, text, now: i + 1 }));
+  const edits = Array.isArray(input.edits) ? (input.edits as Record<string, unknown>[]) : "old_string" in input ? [input] : [];
+  const out: block.DiffRow[] = [];
+  for (const edit of edits.slice(0, 20)) {
+    if (out.length) out.push({ sign: "@", text: "…" });
+    out.push(...diffLines(str(edit.old_string), str(edit.new_string)));
+  }
+  return out;
+}
+
+/** The pages a web search listed. */
+function links(text: string): { title: string; url: string }[] {
+  const found = /Links: (\[[\s\S]*?\}\])/.exec(text)?.[1];
+  try {
+    return (JSON.parse(found ?? "[]") as { title?: string; url?: string }[])
+      .filter((link) => /^https?:/.test(link.url ?? ""))
+      .map((link) => ({ title: link.title ?? "", url: link.url! }));
+  } catch {
+    return [];
+  }
+}
 
 // ---- a small, safe Markdown renderer (text nodes only, no links that navigate) ----
 
@@ -297,15 +305,23 @@ interface ToolCard {
   el: HTMLElement;
   name: string;
   input: Record<string, unknown>;
-  state: HTMLElement;
-  body: HTMLElement;
-  done: boolean;
+  /** A row of a step; a question or plan card has none. */
+  row: Row | null;
+  /** When the call was made. */
+  at: number;
 }
 
 export class ChatView {
   readonly el: HTMLElement;
   private list: HTMLElement;
   private input: HTMLTextAreaElement;
+  private box: HTMLElement;
+  private shots: Shots;
+  private cards: AgentCards | null = null;
+  /** Older rows are being drawn above the ones on screen. */
+  private olderBuild = false;
+  /** Tallest the prompt box's text may be in this pane. */
+  private cap = 220;
   private status: HTMLElement;
   private statusText: HTMLElement;
   private waitBox: HTMLElement;
@@ -314,12 +330,27 @@ export class ChatView {
 
   private path: string | null = null;
   private offset = 0;
+  /** Not reading: the conversation's file is being moved. */
+  private held = false;
   private seen = new Set<string>();
   private tools = new Map<string, ToolCard>();
   /** What is on screen, oldest first, so old rows can be dropped together with their bookkeeping. */
   private rows: { el: HTMLElement; toolId?: string }[] = [];
-  /** Step groups whose summary line needs drawing again (done once per batch, not per step). */
+  /** Steps whose title and state need drawing again (done once per batch, not per call). */
   private dirtySteps = new Set<HTMLElement>();
+  /** Steps with a call that has no answer yet. */
+  private unsettled = new Set<HTMLElement>();
+  /** Claude (or the agent shown) is at work, so an unanswered call is running. */
+  private working = false;
+  /** The step the latest call went to: it stays open while Claude is on it. */
+  private current: HTMLElement | null = null;
+  /** The thought going on now. */
+  private thought: { row: Row; since: number } | null = null;
+  private thoughtSince = 0;
+  /** When the last thing recorded happened: a thought is timed from it. */
+  private lastAt = 0;
+  /** Rows added by this read, for their stagger. */
+  private arrived = 0;
   /** Older entries read but not drawn yet, oldest first. */
   private older: ChatEntry[] = [];
   /** Byte where the oldest line read starts: 0 once the start is reached. */
@@ -358,6 +389,7 @@ export class ChatView {
       const folder = path.replace(/[\\/][^\\/]*$/, "") || path;
       showMenu(event, [
         { label: "Open", action: () => this.openPathFrom(code) },
+        { label: "Open with default program", action: () => this.tryPath(code, this.host.openPath(path)) },
         { label: /^[A-Za-z]:/.test(path) ? "Show in Explorer" : "Show in Finder", action: () => this.tryPath(code, this.host.revealPath(path)) },
         { label: "Open folder", action: () => this.tryPath(code, this.host.openPath(folder)) },
         "-",
@@ -370,7 +402,8 @@ export class ChatView {
       this.followButton.hidden = bottom;
       if (this.list.scrollTop < 150 && this.olderBar) void this.loadOlder();
     });
-    this.followButton = el("button", "ch-follow", "↓ LATEST");
+    this.followButton = el("button", "ch-follow");
+    this.followButton.append(appIcon("down", 12), "LATEST");
     this.followButton.type = "button";
     this.followButton.hidden = true;
     this.followButton.addEventListener("click", () => this.toBottom(true));
@@ -410,8 +443,161 @@ export class ChatView {
     box.append(glyph, field);
     this.fx = new TypingFx(this.input, () => this.host.glyphs());
 
-    this.el.append(this.list, this.followButton, this.status, this.waitBox, this.askBox, box);
+    this.box = box;
+    this.shots = new Shots(host, this.list, () => this.stayDown());
+    if (host.agents) this.cards = new AgentCards(host.agents, this.shots, () => this.stayDown(), (file) => host.openFile(file));
+
+    this.el.append(this.list, this.followButton, ...(this.cards ? [this.cards.strip] : []), this.status, this.waitBox, this.askBox, box);
     this.empty();
+
+    // The prompt box is sized to its pane, and the last message stays in view.
+    const sizes = new ResizeObserver(() => this.fitComposer());
+    for (const part of [this.el, this.status, this.waitBox, this.askBox, this.cards?.strip]) if (part) sizes.observe(part);
+    new ResizeObserver(() => {
+      this.stayDown();
+      // "Latest" floats just above whatever stands under the conversation.
+      const under = this.el.clientHeight - this.list.offsetTop - this.list.offsetHeight;
+      this.followButton.style.bottom = `${Math.max(0, under) + 8}px`;
+    }).observe(this.list);
+  }
+
+  /** A connected agent's run started, moved on or ended. */
+  runChanged(run: AgentRun): void {
+    this.cards?.runChanged(run);
+  }
+
+  private stayDown(): void {
+    if (this.follow) this.toBottom(false);
+  }
+
+  /** Whether the work shown is going on now. */
+  setLive(working: boolean): void {
+    if (working === this.working) return;
+    this.working = working;
+    for (const step of this.unsettled) this.dirtySteps.add(step);
+    if (this.current) this.dirtySteps.add(this.current);
+    this.flushSteps();
+  }
+
+  /** The thought process row at the end of the chain, while nothing else runs. */
+  private think(on: boolean): void {
+    if (!on) {
+      this.dropThought();
+      this.thoughtSince = 0;
+      return;
+    }
+    const now = performance.now();
+    this.thoughtSince ||= now;
+    // A short pause between calls is not worth a row.
+    if (now - this.thoughtSince < 1200) return;
+    if (!this.thought) {
+      const row = new Row({ tool: "thought", label: "Thought process", icon: "brain" });
+      row.el.classList.add("tc-thought");
+      row.enter(0);
+      row.setRunning(true);
+      this.thought = { row, since: this.thoughtSince };
+      const step = this.stepFor("think", true);
+      stepOf(step)!.body.append(row.el);
+      this.drawSteps(step);
+      this.stayDown();
+    }
+    this.thought.row.setNote(`${Math.floor((now - this.thought.since) / 1000)}s`);
+  }
+
+  private dropThought(): void {
+    const row = this.thought?.row.el;
+    if (!row) return;
+    this.thought = null;
+    const step = row.closest<HTMLElement>(".tc-step");
+    row.remove();
+    if (!step) return;
+    if (step.querySelector(".tc-row")) this.drawSteps(step);
+    else {
+      removeStep(step);
+      if (this.current === step) this.current = null;
+    }
+  }
+
+  /** The record of a thought: it takes the place of the live row, with its text. */
+  private addThought(entry: ChatEntry, live: boolean): void {
+    const seconds = (Date.parse(entry.time) - this.lastAt) / 1000;
+    const text = entry.text.trim();
+    let row = this.olderBuild ? undefined : this.thought?.row;
+    // Claude Code often keeps no words for a thought: a quick one of those says nothing.
+    if (!row && !text && !(this.lastAt && seconds >= 3)) return;
+    if (row) this.thought = null;
+    else {
+      row = new Row({ tool: "thought", label: "Thought process", icon: "brain" });
+      row.el.classList.add("tc-thought");
+      const step = this.stepFor("think", live);
+      stepOf(step)!.body.append(row.el);
+    }
+    row.setRunning(false);
+    row.el.classList.add("done");
+    if (this.lastAt && seconds > 0 && seconds < 3600) row.setNote(`${seconds.toFixed(1)}s`);
+    if (text) {
+      row.content(() => [block.thought(text)]);
+      if (detailsShown()) row.setOpen(true);
+    }
+    const step = row.el.closest<HTMLElement>(".tc-step");
+    if (step) this.dirtySteps.add(step);
+    this.rows.push({ el: row.el });
+  }
+
+  /** The step a row of this kind goes to: the last one if it matches, else a new one. */
+  private stepFor(kind: Kind, live: boolean): HTMLElement {
+    const chain = chainIn(this.list);
+    const last = chain.lastElementChild as HTMLElement | null;
+    // A thought joins whatever step is last; so does a call of the same kind.
+    if (last?.dataset.kind && (kind === "think" || last.dataset.kind === kind)) return this.stepTaken(last, live);
+    // A step that only held thoughts becomes the step they led to.
+    let step = last?.dataset.kind === "think" ? last : null;
+    if (!step) {
+      step = new Step().el;
+      // The thought that led to this call moves along with it.
+      const led = last ? [...last.querySelectorAll<HTMLElement>(".tc-tree > .tc-row")].reverse() : [];
+      const trailing: HTMLElement[] = [];
+      for (const row of led) {
+        if (!row.classList.contains("tc-thought")) break;
+        trailing.unshift(row);
+      }
+      if (trailing.length && trailing.length < led.length) {
+        stepOf(step)!.body.append(...trailing);
+        this.dirtySteps.add(last!);
+      }
+      chain.append(step);
+    }
+    step.dataset.kind = kind;
+    return this.stepTaken(step, live);
+  }
+
+  private stepTaken(step: HTMLElement, live: boolean): HTMLElement {
+    if (this.current && this.current !== step) this.dirtySteps.add(this.current);
+    this.current = step;
+    if (live) step.dataset.live = "1";
+    return step;
+  }
+
+  /** Claude said something: it has moved on from the step it was on. */
+  private movedOn(): void {
+    if (this.current) this.dirtySteps.add(this.current);
+    this.current = null;
+  }
+
+  /** Keep the composer inside its pane: its text scrolls once the room runs out. */
+  private fitComposer(): void {
+    const height = this.el.clientHeight;
+    if (!height) return;
+    const pane = this.el.closest<HTMLElement>(".pane");
+    pane?.classList.toggle("tight", pane.clientHeight < TIGHT_PANE);
+    const style = getComputedStyle(this.box);
+    // What the composer takes besides the text, and what stands above it.
+    const chrome = this.box.offsetHeight - this.input.offsetHeight + parseFloat(style.marginTop) + parseFloat(style.marginBottom);
+    const above = [this.status, this.waitBox, this.askBox, this.cards?.strip].reduce((sum, part) => sum + (part?.offsetHeight ?? 0), 0);
+    this.cap = Math.round(Math.max(22, Math.min(220, height * 0.45, height - chrome - above - 48)));
+    this.input.style.maxHeight = `${this.cap}px`;
+    this.input.style.minHeight = this.cap < 48 ? `${this.cap}px` : "";
+    this.grow();
   }
 
   focus(): void {
@@ -428,18 +614,53 @@ export class ChatView {
     this.tools.clear();
     this.rows = [];
     this.dirtySteps.clear();
+    this.unsettled.clear();
+    this.current = null;
+    this.thought = null;
+    this.thoughtSince = 0;
+    this.lastAt = 0;
     this.older = [];
     this.olderStart = 0;
     this.olderRows = 0;
     this.olderBar = null;
     this.list.replaceChildren();
+    this.shots.reset();
+    this.cards?.reset(path);
     this.empty();
+    void this.poll();
+  }
+
+  /**
+   * Stop reading while the conversation's file is moved. Returns how far into
+   * it this view has read, both ways.
+   */
+  async hold(): Promise<number[]> {
+    await this.poll();
+    this.held = true;
+    while (this.reading) await new Promise<void>((resolve) => window.setTimeout(resolve, 30));
+    return [this.offset, this.olderStart];
+  }
+
+  /**
+   * Read on. With `moved`, from the same conversation in another file (its
+   * chat became a project): what is on screen stays, and `positions` say
+   * where `hold`'s are in that file.
+   */
+  release(moved?: { path: string; positions: number[] }): void {
+    if (moved && this.path) {
+      this.path = moved.path;
+      [this.offset = 0, this.olderStart = 0] = moved.positions;
+      this.cards?.move(moved.path);
+    }
+    this.held = false;
     void this.poll();
   }
 
   /** Read whatever Claude Code has written since last time. */
   async poll(): Promise<void> {
     const path = this.path;
+    if (this.held) return;
+    this.cards?.refresh();
     if (!path || this.reading) return;
     this.reading = true;
     try {
@@ -459,6 +680,7 @@ export class ChatView {
       }
       this.offset = chunk.offset;
       if (entries.length) {
+        this.arrived = 0;
         this.list.querySelector(".ch-empty")?.remove();
         // Messages written in the last half minute are typed out; older
         // ones (history, a resumed conversation) just appear.
@@ -502,7 +724,8 @@ export class ChatView {
       bar.addEventListener("click", () => void this.loadOlder());
       this.olderBar = bar;
     }
-    this.olderBar.textContent = this.loadingOlder ? "Loading older messages…" : "↑ Load older messages";
+    if (this.loadingOlder) this.olderBar.textContent = "Loading older messages…";
+    else this.olderBar.replaceChildren(appIcon("up", 12), "Load older messages");
     this.olderBar.disabled = this.loadingOlder;
     if (this.list.firstChild !== this.olderBar) this.list.prepend(this.olderBar);
   }
@@ -532,11 +755,20 @@ export class ChatView {
         const box = el("div", "");
         this.list = box;
         this.rows = [];
+        this.olderBuild = true;
+        // The older rows keep their own place in time and in the chain.
+        const { current, lastAt } = this;
+        this.current = null;
+        this.lastAt = 0;
         try {
           for (const entry of batch) this.add(entry, false);
+          box.querySelectorAll(".tc-row:not(.done):not(.failed)").forEach((row) => row.classList.add("cut"));
           this.flushSteps();
         } finally {
           this.list = shown;
+          this.olderBuild = false;
+          this.current = current;
+          this.lastAt = lastAt;
         }
         const added = this.rows;
         this.rows = added.concat(rows);
@@ -569,8 +801,9 @@ export class ChatView {
   }
 
   /** Follow the terminal's state: working line and the waiting card. */
+  /** A path in a reply opens in the app's viewer (a folder, in Explorer). */
   private openPathFrom(code: HTMLElement): void {
-    this.tryPath(code, this.host.openPath(code.dataset.path ?? ""));
+    this.host.openFile(code.dataset.path ?? "");
   }
 
   /** Run a path action; a path that is gone flashes and says so. */
@@ -596,6 +829,9 @@ export class ChatView {
         this.statusText.textContent = `${word}${on} · ${secs}s`;
       } else this.statusText.textContent = `${model.status}${what}  ·  ${secs}s`;
     }
+    this.setLive(working);
+    const running = [...this.unsettled].some((step) => step.querySelector(".tc-row.running:not(.tc-thought)"));
+    this.think(working && model.activity === "thinking" && !running);
     const waiting = model.activity === "waiting" && this.lastHook !== null;
     if (waiting !== !this.waitBox.hidden) this.drawWait(waiting ? this.lastHook : null);
     this.input.disabled = model.activity === "offline";
@@ -616,7 +852,7 @@ export class ChatView {
 
   private grow(): void {
     this.input.style.height = "auto";
-    this.input.style.height = `${Math.min(220, this.input.scrollHeight)}px`;
+    this.input.style.height = `${Math.min(this.cap, this.input.scrollHeight)}px`;
   }
 
   private key(event: KeyboardEvent): void {
@@ -643,6 +879,16 @@ export class ChatView {
       this.fx.reset();
       this.grow();
     }
+  }
+
+  /** Show the newest message (after being out of sight, where scrolling is lost). */
+  bottom(): void {
+    this.toBottom(false);
+  }
+
+  /** Something written or attached that has not been sent. */
+  get draft(): boolean {
+    return this.input.value.trim() !== "" || this.attached.length > 0;
   }
 
   /** Attach images or files to the next prompt (they show under the chat, each with a remove button). */
@@ -761,16 +1007,21 @@ export class ChatView {
     if (extra > 0) {
       const groups = new Set<HTMLElement>();
       for (const row of this.rows.splice(0, extra)) {
-        const group = row.el.parentElement?.closest<HTMLElement>(".ch-steps");
+        const group = row.el.parentElement?.closest<HTMLElement>(".tc-step");
         if (group) groups.add(group);
-        row.el.remove();
+        if (row.el.classList.contains("tc-step")) removeStep(row.el);
+        else row.el.remove();
         if (row.toolId) this.tools.delete(row.toolId);
       }
       for (const group of groups) {
-        if (group.querySelector(".ch-steps-body > .ch-tool")) this.dirtySteps.add(group);
-        else group.remove();
+        if (group.querySelector(".tc-row")) this.dirtySteps.add(group);
+        else {
+          removeStep(group);
+          this.unsettled.delete(group);
+        }
       }
       this.flushSteps();
+      this.cards?.prune();
       // What lay above the dropped rows can no longer join up with what is shown.
       this.older = [];
       this.olderStart = 0;
@@ -808,12 +1059,25 @@ export class ChatView {
   private add(entry: ChatEntry, live = false): void {
     if (this.seen.has(entry.uuid)) return;
     this.seen.add(entry.uuid);
+    if (!this.olderBuild && entry.kind !== "thought") {
+      this.dropThought();
+      this.thoughtSince = 0;
+    }
+    if (entry.kind === "user" || entry.kind === "text" || entry.kind === "note") this.movedOn();
+    this.addEntry(entry, live);
+    const at = Date.parse(entry.time);
+    if (at) this.lastAt = at;
+  }
+
+  private addEntry(entry: ChatEntry, live: boolean): void {
     switch (entry.kind) {
       case "user": {
         if (entry.text.includes("<task-notification>")) {
           this.addTaskNote(entry, live);
           break;
         }
+        this.cards?.spoke();
+        if (!this.olderBuild) this.cutShort();
         const row = el("div", "ch-user");
         const said = this.userText(entry.text);
         row.append(el("span", "ch-glyph", "❯"), said);
@@ -835,6 +1099,8 @@ export class ChatView {
         this.list.append(row);
         this.rows.push({ el: row });
         if (live) this.reveal(body, REPLY_SPEED);
+        // Code blocks are commands and listings, not pictures to show.
+        this.showPictures(body, imagePaths(entry.text.replace(/```[\s\S]*?```/g, "")).slice(0, MAX_SHOTS));
         break;
       }
       case "note": {
@@ -843,81 +1109,38 @@ export class ChatView {
         this.rows.push({ el: note });
         break;
       }
+      case "thought":
+        this.addThought(entry, live);
+        break;
       case "tool":
-        this.addTool(entry);
-        this.group(entry);
+        this.cards?.watch(entry);
+        if (this.cards?.starts(entry.name)) {
+          // An agent is a step of its own in the chain.
+          const step = this.cards.add(entry, chainIn(this.list));
+          this.movedOn();
+          this.rows.push({ el: step });
+        } else if (!this.cards?.covers(entry)) {
+          if (SOLO.has(entry.name)) this.addAsked(entry);
+          else this.addCall(entry, live);
+        }
         break;
       case "result":
-        this.addResult(entry);
+        this.cards?.watch(entry);
+        if (this.cards?.has(entry.toolId)) this.cards.result(entry);
+        else this.addResult(entry);
         break;
     }
   }
 
-  private target(name: string, input: Record<string, unknown>): string {
-    const file = str(input.file_path) || str(input.notebook_path) || str(input.path);
-    if (file) return this.host.relative(file);
-    return (
-      str(input.command) ||
-      str(input.pattern) ||
-      str(input.description) ||
-      str(input.url) ||
-      str(input.query) ||
-      str(input.skill) ||
-      (name === "TodoWrite" ? "to-do list" : "")
-    )
-      .split("\n")[0]
-      .slice(0, 160);
-  }
-
-  /** What a tool call does, as a short sentence ("Editing pane.ts"). */
-  private phrase(name: string, input: Record<string, unknown>): string {
-    const file = str(input.file_path) || str(input.notebook_path);
-    const base = (p: string) => p.replace(/\\/g, "/").split("/").filter(Boolean).pop() ?? p;
-    const said = str(input.description).trim();
-    const cap = (s: string) => (s ? s[0].toUpperCase() + s.slice(1) : s);
-    const short = (s: string, n = 70) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
-    switch (name) {
-      case "Read":
-        return /\.(png|jpe?g|gif|webp|bmp)$/i.test(file) ? `Looking at ${base(file)}` : `Reading ${base(file)}`;
-      case "Edit":
-      case "MultiEdit":
-        return `Editing ${base(file)}`;
-      case "Write":
-        return `Writing ${base(file)}`;
-      case "NotebookEdit":
-        return `Editing the notebook ${base(file)}`;
-      case "Bash":
-      case "PowerShell":
-        return said ? cap(said) : commandLabel(str(input.command));
-      case "Grep":
-        return `Searching the code for "${short(str(input.pattern), 40)}"`;
-      case "Glob":
-        return `Looking for files matching ${short(str(input.pattern), 40)}`;
-      case "WebFetch": {
-        const url = str(input.url);
-        try {
-          return `Reading ${new URL(url).host}`;
-        } catch {
-          return "Reading a web page";
-        }
-      }
-      case "WebSearch":
-        return `Searching the web for "${short(str(input.query), 50)}"`;
-      case "Task":
-      case "Agent":
-        return said ? `Sending a helper to ${said.charAt(0).toLowerCase()}${said.slice(1)}` : "Sending a helper agent";
-      case "TodoWrite":
-        return "Updating the plan";
-      case "Skill":
-        return `Using the ${str(input.skill) || "skill"} skill`;
-      case "AskUserQuestion":
-        return "Asking you a question";
-      case "ExitPlanMode":
-        return "Here is the plan";
+  /** Frames under `into` for the image files named there. */
+  private showPictures(into: HTMLElement, paths: string[]): void {
+    let row = into.querySelector<HTMLElement>(":scope > .ch-shots");
+    for (const path of paths) {
+      const frame = this.shots.frame(path, this.olderBuild ? "older" : "text");
+      if (!frame) continue;
+      if (!row) into.append((row = el("div", "ch-shots")));
+      row.append(frame);
     }
-    if (said) return cap(said);
-    const tool = name.startsWith("mcp__") ? name.split("__").pop() ?? name : name;
-    return cap(tool.replace(/[_-]+/g, " "));
   }
 
   /**
@@ -982,10 +1205,13 @@ export class ChatView {
     // 'Background command "cd …; node release.mjs …" completed (exit code 0)'
     const quoted = summary.match(/"([\s\S]*)"/);
     if (quoted && quoted[1].length > 60) summary = summary.replace(quoted[0], `"${commandLabel(quoted[1]).replace(/^Running /, "")}"`);
+    this.cards?.ended(tag(text, "tool-use-id"), tag(text, "task-id"), status, tag(text, "result"));
     const ok = status === "completed";
     const card = el("div", `ch-task ${ok ? "ok" : "bad"}${live ? " live" : ""}`);
     const title = ok ? "BACKGROUND TASK DONE" : status === "killed" || status === "stopped" ? "BACKGROUND TASK STOPPED" : "BACKGROUND TASK FAILED";
-    card.append(el("span", "ch-task-mark", ok ? "✓" : "✗"), el("b", "", title), el("span", "ch-task-what", summary.replace(/\s*\(exit code 0\)$/, "")));
+    const mark = el("span", "ch-task-mark");
+    mark.append(appIcon(ok ? "check" : "close", 13));
+    card.append(mark, el("b", "", title), el("span", "ch-task-what", summary.replace(/\s*\(exit code 0\)$/, "")));
     if (entry.time) card.title = new Date(entry.time).toLocaleString();
     this.list.append(card);
     this.rows.push({ el: card });
@@ -994,136 +1220,136 @@ export class ChatView {
     if (id) this.host.taskDone(id, status, summary.slice(0, 80), recent);
   }
 
-  /**
-   * Tool calls in a row fold into one line of steps ("12 steps · 8
-   * commands, 3 files read"); the newest step stays visible under it.
-   */
-  private group(entry: ChatEntry): void {
-    const card = this.tools.get(entry.toolId)?.el;
-    if (!card || card.classList.contains("solo")) return;
-    const prev = card.previousElementSibling as HTMLElement | null;
-    if (prev?.classList.contains("ch-steps")) {
-      prev.querySelector(".ch-steps-body")!.append(card);
-      this.dirtySteps.add(prev);
-    } else if (prev?.classList.contains("ch-tool") && !prev.classList.contains("solo")) {
-      const steps = el("div", "ch-steps");
-      const head = el("button", "ch-steps-head");
-      head.type = "button";
-      head.addEventListener("click", () => {
-        steps.classList.toggle("open");
-        this.drawSteps(steps);
-      });
-      const body = el("div", "ch-steps-body");
-      prev.replaceWith(steps);
-      body.append(prev, card);
-      steps.append(head, body);
-      this.dirtySteps.add(steps);
+  /** You spoke: calls still unanswered were interrupted. */
+  private cutShort(): void {
+    for (const step of this.unsettled) {
+      step.querySelectorAll(".tc-row:not(.done):not(.failed)").forEach((row) => row.classList.add("cut"));
+      this.dirtySteps.add(step);
     }
   }
 
-  private drawSteps(steps: HTMLElement): void {
-    const cards = [...steps.querySelectorAll<HTMLElement>(".ch-steps-body > .ch-tool")];
-    const counts = new Map<string, number>();
-    for (const c of cards) counts.set(c.dataset.cat ?? "other", (counts.get(c.dataset.cat ?? "other") ?? 0) + 1);
-    const parts = [...counts]
-      .sort((a, b) => b[1] - a[1])
-      .map(([cat, n]) => `${n} ${CATEGORY_WORDS[cat]?.[n === 1 ? 0 : 1] ?? cat}`);
-    const failed = cards.filter((c) => c.classList.contains("failed")).length;
-    const running = cards.some((c) => !c.classList.contains("done") && !c.classList.contains("failed"));
-    const head = steps.querySelector(".ch-steps-head")!;
-    const open = steps.classList.contains("open");
-    head.replaceChildren(
-      el("span", "ch-tool-dot", open ? "▾" : "▸"),
-      el("span", "ch-steps-what", `${cards.length} steps · ${parts.join(", ")}`),
-      el("i", "ch-state", running ? "…" : failed ? `${failed} failed` : "✓"),
-    );
-    steps.classList.toggle("failed", failed > 0);
+  /** A step's title and state, from the rows under it. */
+  private drawSteps(node: HTMLElement): void {
+    const step = stepOf(node);
+    if (!step || !node.dataset.kind) return;
+    const list = [...step.body.children] as HTMLElement[];
+    const calls = list.filter((row) => !row.classList.contains("tc-thought"));
+    const failed = calls.filter((row) => row.classList.contains("failed")).length;
+    const open = calls.filter((row) => !row.matches(".done, .failed"));
+    const live = this.working && !this.olderBuild;
+    for (const row of calls) rowOf(row)?.setRunning(live && !row.matches(".done, .failed, .cut"));
+    const thinking = list.some((row) => row.classList.contains("running") && row.classList.contains("tc-thought"));
+    const active = thinking || (live && open.some((row) => !row.classList.contains("cut")));
+    if (open.length) this.unsettled.add(node);
+    else this.unsettled.delete(node);
+
+    step.setState(active ? "active" : failed ? "failed" : open.length ? "pending" : "done");
+    const kind = node.dataset.kind as Kind;
+    const said = summary(calls.map((row) => ({ tool: row.dataset.tool ?? "", path: row.dataset.path ?? "", failed: row.classList.contains("failed") })));
+    const fallback = STEP_WORDS[kind]?.[active ? 0 : 1] ?? (active ? "Working…" : "Worked");
+    const only = list.length === 1 ? (list[0].querySelector(".tc-figure")?.textContent ?? "") : "";
+    step.setTitle(said || (thinking && !calls.length ? "Thinking…" : fallback), !said && only ? only : "");
+    step.tag.hidden = !active;
+    step.tag.className = "tc-tag live";
+    step.tag.textContent = "In progress";
+    // The step Claude is on stays open; one it has left folds after a moment.
+    const here = live && node === this.current;
+    step.auto(detailsShown() || active || here, node.dataset.live === "1");
   }
 
-  private addTool(entry: ChatEntry): void {
+  /** A call: a row on the tree of its step. */
+  private addCall(entry: ChatEntry, live: boolean): void {
     const input = (entry.input ?? {}) as Record<string, unknown>;
-    const card = el("div", "ch-tool");
-    const head = el("div", "ch-tool-head");
+    const spec: RowSpec = rowSpec(entry.name, input, (path) => this.host.openFile(path));
+    const row = new Row(spec);
+    const card: ToolCard = { el: row.el, name: entry.name, input, row, at: Date.parse(entry.time) || 0 };
+    this.tools.set(entry.toolId, card);
+    this.rows.push({ el: row.el, toolId: entry.toolId });
+
+    const kind = kindOf(spec.tool);
+    const step = this.stepFor(kind, live);
+    if (live) row.enter(this.arrived++);
+    stepOf(step)!.body.append(row.el);
+    this.dirtySteps.add(step);
+    this.showCall(card, null);
+    if (detailsShown()) row.setOpen(true);
+  }
+
+  /** What a row unfolds to, from the call and, once it is in, its answer. */
+  private showCall(card: ToolCard, result: ChatEntry | null): void {
+    const row = card.row!;
+    const { input } = card;
+    const text = result ? result.text.replace(/\s+$/, "") : "";
+    const bad = result?.error ?? false;
+    const failure = () => (bad && text ? [block.output(text, true)] : []);
     const file = str(input.file_path) || str(input.notebook_path);
-    const what = el("span", "ch-target", this.phrase(entry.name, input));
-    what.title = this.target(entry.name, input);
-    const state = el("i", "ch-state", "…");
-    const toggle = el("button", "ch-tool-dot", "▸");
+    const tool = row.spec.tool;
+
+    if (tool === "run") {
+      const command = str(input.command);
+      const code = /^Exit code (\d+)/m.exec(text)?.[1];
+      const behind = /running in (the )?background/i.test(text.slice(0, 200));
+      const info = {
+        duration: result && !behind && card.at ? took(Date.parse(result.time) - card.at) : "",
+        tag: !result ? "running" : behind ? "background" : code ? `exit ${code}` : bad ? "failed" : "exit 0",
+        bad,
+      };
+      row.content(() => [block.terminal(command, text, info)]);
+    } else if (tool === "edit" || tool === "write" || tool === "delete" || tool === "patch") {
+      const patched = patchRows(result?.detail);
+      const list = patched.length ? patched : inputRows(input);
+      row.setCounts(list.filter((l) => l.sign === "+").length, list.filter((l) => l.sign === "-").length);
+      row.content(list.length || (bad && text) ? () => [...(list.length ? [block.diff(file, list)] : []), ...failure()] : null);
+    } else if (tool === "read") {
+      const lines = bad ? [] : block.parseExcerpt(text);
+      if (lines.length) row.setNote(`${lines.length} lines`);
+      row.content(lines.length ? () => [block.excerpt(file, lines)] : bad && text ? failure : null);
+    } else if (tool === "web" || tool === "fetch") {
+      const listed = tool === "fetch" ? [{ title: "", url: str(input.url) }] : links(text);
+      const open = this.host.openUrl ? (url: string) => this.host.openUrl!(url) : null;
+      row.content(() => [...(listed.length ? [block.sources(listed, open)] : []), ...(text && (bad || tool === "fetch") ? [block.output(text, bad)] : [])]);
+    } else if (tool === "plan" && Array.isArray(input.todos)) {
+      row.content(() => {
+        const list = el("ul", "ch-todos");
+        for (const todo of input.todos as Record<string, unknown>[]) {
+          const li = el("li", str(todo.status));
+          li.append(el("i"), el("span", "", str(todo.content)));
+          list.append(li);
+        }
+        return [list, ...failure()];
+      });
+    } else {
+      if (tool === "search" || tool === "glob") {
+        if (result && !bad) row.setNote(`${text.split("\n").filter(Boolean).length} found`);
+      }
+      const asked = tool === "mcp" || tool === "tool" ? JSON.stringify(input, null, 2) : str(input.message) || str(input.prompt);
+      const sent = asked && asked !== "{}" ? asked : "";
+      row.content(sent || text ? () => [...(sent ? [block.output(sent)] : []), ...(text ? [block.output(text, bad)] : [])] : null);
+    }
+  }
+
+  /** A question or the plan: a card of its own, answered from here. */
+  private addAsked(entry: ChatEntry): void {
+    const input = (entry.input ?? {}) as Record<string, unknown>;
+    const card = el("div", "ch-tool ch-asked open");
+    const head = el("div", "ch-tool-head");
+    const toggle = el("button", "ch-tool-dot");
+    const arrow = chevron(true);
+    toggle.append(arrow);
     toggle.type = "button";
     toggle.title = "Show the details";
-    head.append(toggle, what);
-    if (file) {
-      const open = el("button", "ch-open", "open");
-      open.type = "button";
-      open.title = `${file}\nOpen the file`;
-      open.addEventListener("click", (event) => {
-        event.stopPropagation();
-        this.host.openFile(file);
-      });
-      head.append(open);
-    }
-    head.append(state);
-    // Details (command, diff, output) stay folded unless asked for.
-    const shown = detailsShown() || entry.name === "AskUserQuestion" || entry.name === "ExitPlanMode";
-    if (shown) card.classList.add("open");
+    head.append(toggle, el("span", "ch-target", phrase(entry.name, input)), el("i", "ch-state"));
     head.addEventListener("click", () => {
       card.classList.toggle("open");
-      toggle.textContent = card.classList.contains("open") ? "▾" : "▸";
+      arrow.classList.toggle("open", card.classList.contains("open"));
     });
-    toggle.textContent = shown ? "▾" : "▸";
     const body = el("div", "ch-tool-body");
     card.append(head, body);
 
-    // What the call contains: a diff, the code written, the command, the plan.
-    const name = entry.name;
-    if (name === "Edit" || name === "MultiEdit") {
-      const edits = Array.isArray(input.edits)
-        ? (input.edits as Record<string, unknown>[])
-        : [{ old_string: input.old_string, new_string: input.new_string }];
-      let added = 0;
-      let removed = 0;
-      for (const edit of edits.slice(0, 20)) {
-        const diff = el("div", "ch-diff");
-        for (const line of diffLines(str(edit.old_string), str(edit.new_string)).slice(0, 400)) {
-          if (line.sign === "+") added++;
-          if (line.sign === "-") removed++;
-          const row = el("div", line.sign === "+" ? "add" : line.sign === "-" ? "del" : "ctx");
-          row.textContent = `${line.sign} ${line.text}`;
-          diff.append(row);
-        }
-        body.append(diff);
-      }
-      head.insertBefore(el("span", "ch-counts", `+${added} -${removed}`), state);
-    } else if (name === "Write" || name === "NotebookEdit") {
-      const text = str(input.content) || str(input.new_source);
-      const lines = text.split("\n");
-      const pre = el("pre", "ch-code");
-      pre.textContent = lines.slice(0, 14).join("\n");
-      body.append(pre);
-      head.insertBefore(el("span", "ch-counts", `${lines.length} lines`), state);
-      if (lines.length > 14) {
-        const more = el("button", "ch-more", `show all ${lines.length} lines`);
-        more.type = "button";
-        more.addEventListener("click", () => {
-          pre.textContent = text;
-          more.remove();
-        });
-        body.append(more);
-      }
-    } else if (name === "Bash" || name === "PowerShell") {
-      body.append(el("pre", "ch-cmd", str(input.command)));
-    } else if (name === "TodoWrite" && Array.isArray(input.todos)) {
-      const list = el("ul", "ch-todos");
-      for (const todo of input.todos as Record<string, unknown>[]) {
-        const li = el("li", str(todo.status));
-        li.append(el("i"), el("span", "", str(todo.content)));
-        list.append(li);
-      }
-      body.append(list);
-    } else if (name === "AskUserQuestion" && Array.isArray(input.questions)) {
+    if (entry.name === "AskUserQuestion" && Array.isArray(input.questions)) {
       for (const q of (input.questions as Record<string, unknown>[]).slice(0, 4)) {
-        const block = el("div", "ch-question");
-        block.append(el("p", "", str(q.question)));
+        const group = el("div", "ch-question");
+        group.append(el("p", "", str(q.question)));
         const options = Array.isArray(q.options) ? (q.options as Record<string, unknown>[]) : [];
         const single = (input.questions as unknown[]).length === 1 && !q.multiSelect;
         options.forEach((option, index) => {
@@ -1134,24 +1360,19 @@ export class ChatView {
           b.addEventListener("click", () => {
             const keys = [...Array(index).fill("\x1b[B"), "\r"];
             keys.forEach((k, i) => window.setTimeout(() => this.host.keys(k), i * 90));
-            block.querySelectorAll("button").forEach((x) => ((x as HTMLButtonElement).disabled = true));
+            group.querySelectorAll("button").forEach((x) => ((x as HTMLButtonElement).disabled = true));
             b.classList.add("picked");
           });
-          block.append(b);
+          group.append(b);
         });
-        if (!single) block.append(el("p", "ch-hint", "Answer in the terminal (Ctrl+Shift+T)."));
-        body.append(block);
+        if (!single) group.append(el("p", "ch-hint", "Answer in the terminal (Ctrl+Shift+T)."));
+        body.append(group);
       }
-    } else if (name === "ExitPlanMode" && str(input.plan)) {
+    } else if (entry.name === "ExitPlanMode" && str(input.plan)) {
       body.append(markdown(str(input.plan)));
-    } else if ((name === "Task" || name === "Agent") && str(input.prompt)) {
-      const p = el("div", "ch-agent", str(input.prompt).split("\n").slice(0, 3).join(" ").slice(0, 300));
-      body.append(p);
     }
-    if (!body.childElementCount) body.remove();
-    card.dataset.cat = category(name, input);
-    if (SOLO.has(name)) card.classList.add("solo");
-    this.tools.set(entry.toolId, { el: card, name, input, state, body, done: false });
+    this.movedOn();
+    this.tools.set(entry.toolId, { el: card, name: entry.name, input, row: null, at: 0 });
     this.list.append(card);
     this.rows.push({ el: card, toolId: entry.toolId });
   }
@@ -1159,39 +1380,25 @@ export class ChatView {
   private addResult(entry: ChatEntry): void {
     const card = this.tools.get(entry.toolId);
     if (!card) return;
-    const steps = card.el.closest<HTMLElement>(".ch-steps");
-    if (steps) this.dirtySteps.add(steps);
-    card.done = true;
+    card.el.classList.remove("cut");
     card.el.classList.add(entry.error ? "failed" : "done");
-    card.state.textContent = entry.error ? "✗" : "✓";
     const text = entry.text.replace(/\s+$/, "");
-    const shell = card.name === "Bash" || card.name === "PowerShell";
-    const lines = text ? text.split("\n") : [];
-    if (card.name === "Read") {
-      card.state.textContent = entry.error ? "✗" : `${lines.length} lines ✓`;
-    } else if (card.name === "Grep" || card.name === "Glob") {
-      card.state.textContent = entry.error ? "✗" : `${lines.filter(Boolean).length} found ✓`;
-    }
-    // Show output for commands and failures, folded when long.
-    if ((shell || entry.error) && text) {
-      if (!card.body.isConnected) card.el.append(card.body);
-      const pre = el("pre", `ch-out${entry.error ? " failed" : ""}`);
-      const keep = 12;
-      pre.textContent = lines.length > keep ? lines.slice(-keep).join("\n") : text;
-      card.body.append(pre);
-      if (lines.length > keep) {
-        const more = el("button", "ch-more", `show all ${lines.length} lines`);
-        more.type = "button";
-        more.addEventListener("click", () => {
-          pre.textContent = text;
-          more.remove();
-        });
-        card.body.insertBefore(more, pre);
+    if (!card.row) {
+      setState(card.el.querySelector<HTMLElement>(".ch-state")!, entry.error);
+      if (card.name === "AskUserQuestion") {
+        card.el.querySelectorAll("button.ch-option").forEach((b) => ((b as HTMLButtonElement).disabled = true));
+        if (text) card.el.querySelector(".ch-tool-body")!.append(el("p", "ch-hint", text.split("\n")[0].slice(0, 200)));
       }
+      return;
     }
-    if (card.name === "AskUserQuestion") {
-      card.body.querySelectorAll("button").forEach((b) => ((b as HTMLButtonElement).disabled = true));
-      if (text) card.body.append(el("p", "ch-hint", text.split("\n")[0].slice(0, 200)));
+    const step = card.el.closest<HTMLElement>(".tc-step");
+    if (step) this.dirtySteps.add(step);
+    card.row.setRunning(false);
+    this.showCall(card, entry);
+    if (!entry.error && !NO_PICTURES.has(card.name)) {
+      const pictures = imagePaths(text);
+      // Pictures stay in sight when their step folds away.
+      if (pictures.length && pictures.length <= 4) this.showPictures(stepOf(step)?.after ?? card.el, pictures);
     }
   }
 }

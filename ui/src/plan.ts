@@ -1,5 +1,6 @@
 import type { Backend, Plan, PlanDoc, PlanOp, PlanStep } from "./backend";
 import { type MenuEntry, showMenu } from "./menu";
+import { chevron, glyph } from "./icons";
 
 export interface PlanHost {
   backend: Backend;
@@ -11,7 +12,6 @@ export interface PlanHost {
 
 const keyOf = (path: string) => path.trim().replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
 
-const MARK: Record<PlanStep["status"], string> = { todo: "", doing: "", done: "✓" };
 const STATUS_TEXT: Record<PlanStep["status"], string> = { todo: "To do", doing: "In progress", done: "Done" };
 
 function li(cls: string, text = ""): HTMLLIElement {
@@ -207,7 +207,7 @@ export class PlanView {
     const done = doneCount(plan);
     const isFolded = this.folded.has(plan.id) || (finished(plan) && !this.opened.has(plan.id));
     const head = li(`plan-head${finished(plan) ? " finished" : ""}${this.target === plan.id ? " target" : ""}`);
-    const fold = button("plan-fold", isFolded ? "▸" : "▾", isFolded ? "Show the steps" : "Hide the steps", () => {
+    const fold = button("plan-fold", "", isFolded ? "Show the steps" : "Hide the steps", () => {
       if (isFolded) {
         this.folded.delete(plan.id);
         this.opened.add(plan.id);
@@ -229,7 +229,9 @@ export class PlanView {
     const count = document.createElement("em");
     count.className = "plan-count";
     count.textContent = total ? `${done}/${total}` : "empty";
-    const more = button("plan-more", "⋯", "More", (e) => this.planMenu(e, plan));
+    const more = button("plan-more", "", "More", (e) => this.planMenu(e, plan));
+    fold.append(chevron(!isFolded, 11));
+    more.append(glyph("more", 14));
     const bar = document.createElement("i");
     bar.className = "plan-bar";
     bar.style.setProperty("--p", String(total ? done / total : 0));
@@ -249,11 +251,12 @@ export class PlanView {
     const row = li(`plan-step ${step.status}${this.flash.has(step.id) ? " flash" : ""}`);
     const check = button(
       "plan-check",
-      MARK[step.status],
+      "",
       `${STATUS_TEXT[step.status]}. Click to mark it ${step.status === "done" ? "to do" : "done"}`,
       () => void this.change({ op: "set_status", id: step.id, status: step.status === "done" ? "todo" : "done" }),
     );
     check.setAttribute("aria-label", STATUS_TEXT[step.status]);
+    if (step.status === "done") check.append(glyph("check", 11));
     const body = document.createElement("div");
     body.className = "plan-body";
     if (this.editing === step.id) {

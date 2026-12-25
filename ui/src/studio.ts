@@ -1,7 +1,6 @@
 // The Studio design: the same app, laid out like a calm desktop chat client.
-// A slim icon rail on the left holds the buttons the title bar had, the
-// conversation sits in a rounded card, the model picker moves into the
-// composer and Claude itself floats in a card on the right.
+// The title bar holds the buttons as one row of icons, the model picker moves
+// into the composer and Claude itself sits in a panel on the right.
 // Everything here only moves existing elements and adds a few small ones, so
 // every feature keeps working exactly as in the Classic design.
 
@@ -13,54 +12,13 @@ export interface StudioHost {
   newChat(): void;
 }
 
-import { bellIcon, gearIcon, limitsIcon, setLimits, setUpdate, syncCalm, updateIcon, watchBell, glyph, hasGlyph, heatIcons } from "./icons";
+import { bellIcon, gearIcon, limitsIcon, setLimits, setUpdate, syncCalm, updateIcon, watchBell, glyph, heatIcons } from "./icons";
 
-const NS = "http://www.w3.org/2000/svg";
-
-/** Line icons, drawn on a 20 x 20 grid. */
-const ICONS: Record<string, string> = {
-  new: "M10 4.5v11M4.5 10h11",
-  edit: "M4 16h3l8.5-8.5-3-3L4 13v3zM11 6l3 3",
-  side: "M3.5 4.5h13v11h-13zM8 4.5v11",
-  sideRight: "M3.5 4.5h13v11h-13zM12 4.5v11",
-  dash: "M4 16V10M8 16V5M12 16v-7M16 16v-4",
-  prompts: "M5 4.5h10v11l-5-3-5 3z",
-  bell: "M6 13.5V9a4 4 0 0 1 8 0v4.5M4.5 13.5h11M8.5 16h3",
-  claude: "M4 6.5h12v6H4zM6 12.5v2.5M9 12.5v2.5M11 12.5v2.5M14 12.5v2.5M7.5 9h.01M12.5 9h.01",
-  settings:
-    "M8.6 2.5h2.8l.4 2.1 1.5.9 2-.7 1.4 2.4-1.6 1.4v1.8l1.6 1.4-1.4 2.4-2-.7-1.5.9-.4 2.1H8.6l-.4-2.1-1.5-.9-2 .7-1.4-2.4 1.6-1.4V9.6L3.3 8.2l1.4-2.4 2 .7 1.5-.9zM10 7.6a2.4 2.4 0 1 0 0 4.8 2.4 2.4 0 0 0 0-4.8z",
-  download: "M10 5.5v6.5M7.25 9.5 10 12.25 12.75 9.5M6.5 14.5h7",
-  send: "M10 15.5v-11M5.5 9 10 4.5 14.5 9",
-  // pane header tools
-  remote: "M7 3.5h6a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1v-11a1 1 0 0 1 1-1zM9 14h2",
-  work: "M4.5 4.5h11a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1zM3.5 11.5h13",
-  splitRight: "M4.5 4.5h11a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1zM10 4.5v11",
-  splitDown: "M4.5 4.5h11a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1zM3.5 10h13",
-  close: "M6 6l8 8M14 6l-8 8",
-  more: "M5 10h.01M10 10h.01M15 10h.01",
-};
-
+/** One icon of the app's set, as the design sizes it. */
 function icon(name: string, size = 18): SVGSVGElement {
-  if (hasGlyph(name)) {
-    const g = glyph(name, size);
-    g.classList.add("st-icon");
-    return g;
-  }
-  const svg = document.createElementNS(NS, "svg");
-  svg.setAttribute("viewBox", "0 0 20 20");
-  svg.setAttribute("width", String(size));
-  svg.setAttribute("height", String(size));
-  svg.setAttribute("fill", "none");
-  svg.setAttribute("stroke", "currentColor");
-  svg.setAttribute("stroke-width", "1.5");
-  svg.setAttribute("stroke-linecap", "round");
-  svg.setAttribute("stroke-linejoin", "round");
-  svg.setAttribute("aria-hidden", "true");
-  svg.classList.add("st-icon");
-  const path = document.createElementNS(NS, "path");
-  path.setAttribute("d", ICONS[name] ?? "");
-  svg.append(path);
-  return svg;
+  const g = glyph(name, size);
+  g.classList.add("st-icon");
+  return g;
 }
 
 /** Words that stay in capitals, and names that keep one. */
@@ -84,7 +42,7 @@ function sentence(text: string): string {
 
 export class Studio {
   constructor(private host: StudioHost) {
-    this.buildRail();
+    this.buildTopBar();
     this.retitle();
     this.watchPanes();
     this.watchCase();
@@ -96,7 +54,8 @@ export class Studio {
    * conversation, code and terminals are never touched.
    */
   private watchCase(): void {
-    const skip = ".ch-status, .ch-list, .xterm, .md, code, pre, textarea, input, #hud-list .node, .term";
+    // .fv and the viewer's title hold files as they are written: never recase them.
+    const skip = ".ch-status, .ch-list, .xterm, .md, code, pre, textarea, input, #hud-list .node, .term, .fv, #viewer-title";
     const fix = (node: Node) => {
       if (node.nodeType !== 3) return;
       let text = node.textContent ?? "";
@@ -139,43 +98,42 @@ export class Studio {
     }).observe(document.body, { childList: true, subtree: true, characterData: true });
   }
 
-  /** Move the title bar's buttons into an icon rail on the left. */
-  private buildRail(): void {
-    const stage = document.getElementById("stage");
-    if (!stage) return;
-    const rail = document.createElement("nav");
-    rail.id = "rail";
-    rail.setAttribute("aria-label", "Main");
+  /** The buttons sit together at the right of the title bar, before the window's own. */
+  private buildTopBar(): void {
+    const bar = document.getElementById("titlebar");
+    if (!bar) return;
+    const actions = document.createElement("nav");
+    actions.className = "st-actions";
+    actions.setAttribute("aria-label", "Main");
+    actions.setAttribute("data-tauri-drag-region", "");
 
-    const top = document.createElement("div");
-    top.className = "rail-group";
     const fresh = document.createElement("button");
     fresh.type = "button";
     fresh.className = "rail-btn rail-new";
-    fresh.title = "New chat in this project";
-    fresh.setAttribute("aria-label", "New chat");
+    fresh.title = "New conversation in this project";
+    fresh.setAttribute("aria-label", "New conversation");
     fresh.append(icon("edit"));
     fresh.addEventListener("click", () => this.host.newChat());
-    top.append(fresh);
+    actions.append(fresh);
 
-    const move = (id: string, name: string | SVGSVGElement, label: string, group: HTMLElement) => {
+    const move = (id: string, name: string | SVGSVGElement, label: string) => {
       const button = document.getElementById(id);
       if (!button) return;
       // Keep any live parts (the bell's count), swap the words for an icon.
       const keep = [...button.children].filter((child) => child.tagName === "SPAN");
       button.replaceChildren(typeof name === "string" ? icon(name) : name, ...keep);
+      button.classList.remove("toggle");
       button.classList.add("rail-btn");
       button.setAttribute("aria-label", label);
-      if (!button.title) button.title = label;
-      group.append(button);
+      button.title = label;
+      actions.append(button);
     };
-    move("btn-dash", "dash", "Usage dashboard", top);
-    move("btn-prompts", "prompts", "Saved prompts", top);
+    move("btn-dash", "dash", "Usage dashboard");
+    move("btn-prompts", "prompts", "Saved prompts");
+    move("btn-bell", bellIcon(), "Notifications");
+    move("btn-settings", gearIcon(), "Settings");
+    bar.insertBefore(actions, bar.querySelector(".win"));
 
-    const bottom = document.createElement("div");
-    bottom.className = "rail-group rail-end";
-    move("btn-bell", bellIcon(), "Notifications", bottom);
-    move("btn-settings", gearIcon(), "Settings", bottom);
     const bell = document.getElementById("btn-bell");
     const count = document.getElementById("bell-n");
     if (bell && count) watchBell(bell, count);
@@ -183,23 +141,23 @@ export class Studio {
     heatIcons();
     document.getElementById("set-fx")?.addEventListener("change", () => window.setTimeout(syncCalm, 0));
 
-    rail.append(top, bottom);
-    stage.prepend(rail);
     this.buildSideToggle();
-    this.buildHudToggle();
+    this.buildHudToggle(actions);
     this.watchPanelWidths();
     this.buildUptime();
     this.buildPopOut();
-    this.buildUsage(bottom);
-    this.buildUpdate(bottom);
+    if (bell) {
+      this.buildUsage(bell);
+      this.buildUpdate(bell);
+    }
     this.buildClaudeSplit();
   }
 
   /**
-   * Plan limits live behind a ring at the foot of the rail: the ring shows
-   * how much of the tightest limit is used, a click opens the full list.
+   * Plan limits live behind a ring in the title bar: the ring shows how much
+   * of the tightest limit is used, a click opens the full list under it.
    */
-  private buildUsage(group: HTMLElement): void {
+  private buildUsage(before: HTMLElement): void {
     const limits = document.getElementById("limits");
     if (!limits) return;
     const btn = document.createElement("button");
@@ -213,7 +171,7 @@ export class Studio {
     card.hidden = true;
     card.append(limits);
     document.body.append(card);
-    group.prepend(btn);
+    before.before(btn);
 
     const sync = () => {
       const used = [...limits.querySelectorAll(".limit .row > b")].map((b) => parseInt(b.textContent ?? "", 10)).filter((n) => !Number.isNaN(n));
@@ -233,8 +191,8 @@ export class Studio {
       event.stopPropagation();
       if (!card.hidden) return close();
       const box = btn.getBoundingClientRect();
-      card.style.left = `${Math.round(box.right + 8)}px`;
-      card.style.bottom = `${Math.round(window.innerHeight - box.bottom)}px`;
+      card.style.top = `${Math.round(box.bottom + 8)}px`;
+      card.style.right = `${Math.max(8, Math.round(window.innerWidth - box.right - 40))}px`;
       card.hidden = false;
       btn.setAttribute("aria-expanded", "true");
     });
@@ -247,11 +205,11 @@ export class Studio {
   }
 
   /**
-   * An update shows as its own round button at the top of the rail's bottom
-   * group, like other desktop apps; a click downloads and installs it (the
-   * app restarts by itself). Settings' dot is not shown in Studio.
+   * An update shows as its own button beside the bell, like other desktop
+   * apps; a click downloads and installs it (the app restarts by itself).
+   * Settings' dot is not shown in Studio.
    */
-  private buildUpdate(group: HTMLElement): void {
+  private buildUpdate(before: HTMLElement): void {
     const settings = document.getElementById("btn-settings");
     const install = document.getElementById("set-install") as HTMLButtonElement | null;
     if (!settings || !install) return;
@@ -267,7 +225,7 @@ export class Studio {
     tip.textContent = "Update available";
     btn.append(tip);
     btn.setAttribute("aria-label", "Update available");
-    group.prepend(btn);
+    before.before(btn);
     btn.addEventListener("click", () => {
       if (install.disabled) return;
       install.click();
@@ -391,18 +349,16 @@ export class Studio {
     );
   }
 
-  /** The operator panel is on the right: so is its button, at the end of the title bar. */
-  private buildHudToggle(): void {
+  /** The operator panel is on the right: so is its button, last before the window's own. */
+  private buildHudToggle(actions: HTMLElement): void {
     const button = document.getElementById("btn-hud");
-    const bar = document.getElementById("titlebar");
-    if (!button || !bar) return;
+    if (!button) return;
     button.replaceChildren(icon("sideRight"));
     button.classList.add("st-side-toggle", "st-hud-toggle");
     button.title = "Show or hide the operator panel";
     button.setAttribute("aria-label", "Toggle operator panel");
-    const win = bar.querySelector(".win");
-    if (win) bar.insertBefore(button, win);
-    else bar.append(button);
+    button.classList.remove("toggle");
+    actions.append(button);
   }
 
   /** The side panels slide out by their own width: keep it where the styles can read it. */
@@ -415,13 +371,17 @@ export class Studio {
     if (!source) return;
     const chip = document.createElement("span");
     chip.className = "pane-up";
-    chip.title = "How long this session has been running";
     const place = () => {
       chip.textContent = source.textContent ?? "";
+      const paused = source.classList.contains("paused");
+      chip.classList.toggle("paused", paused);
+      chip.title = paused
+        ? "Timer paused. It runs while Claude is working or while you are using the app."
+        : "Active time in this conversation: Claude working, or you using the app.";
       const head = document.querySelector(".pane.active .pane-cost") ?? document.querySelector(".pane .pane-cost");
       if (head && chip.previousElementSibling !== head) head.after(chip);
     };
-    new MutationObserver(place).observe(source, { childList: true, characterData: true, subtree: true });
+    new MutationObserver(place).observe(source, { childList: true, characterData: true, subtree: true, attributeFilter: ["class"] });
     place();
   }
 
@@ -564,7 +524,10 @@ export class Studio {
     const right = hidden(".pane-split-right");
     const down = hidden(".pane-split-down");
     const close = hidden(".pane-close-btn");
-    for (const b of [work, right, down, close]) b?.classList.add("st-tucked");
+    const stop = head.querySelector<HTMLButtonElement>(".pane-stop-btn");
+    const trace = hidden(".pane-trace-btn");
+    const project = hidden(".pane-project-btn");
+    for (const b of [work, right, down, trace, project]) b?.classList.add("st-tucked");
     const more = document.createElement("button");
     more.type = "button";
     more.className = "pane-btn st-more";
@@ -577,18 +540,20 @@ export class Studio {
         closeMenu();
         return;
       }
+      // Only a chat can become a project.
+      const chat = head.closest(".pane")?.classList.contains("is-chat");
       showMenuBelow(more, [
+        ...(chat ? [{ label: "Make a project…", action: () => project?.click() }, "-" as const] : []),
+        { label: "Stop task", hint: "Esc", disabled: stop?.disabled ?? true, action: () => stop?.click() },
+        { label: "Trace", title: "The last turn on a timeline", action: () => trace?.click() },
+        "-",
         { label: "Split right", hint: "Ctrl+Shift+D", action: () => right?.click() },
         { label: "Split down", hint: "Ctrl+Shift+E", action: () => down?.click() },
         { label: "Work panel", hint: "Ctrl+Shift+J", checked: work?.getAttribute("aria-pressed") === "true", action: () => work?.click() },
-        // Only with more than one terminal, as in Classic.
-        ...(document.body.classList.contains("multi")
-          ? (["-", { label: "Close terminal", hint: "Ctrl+Shift+W", danger: true, action: () => close?.click() }] as const)
-          : []),
       ]);
     });
-    // Before the close button: the base rules hide a header's last button.
-    if (close) close.before(more);
-    else head.append(more);
+    head.append(more);
+    // The close button is always in reach, at the far end of the header.
+    if (close) head.append(close);
   }
 }

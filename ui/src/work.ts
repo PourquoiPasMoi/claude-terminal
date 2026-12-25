@@ -1,5 +1,6 @@
 import type { HookEvent, Work } from "./backend";
 import { clock } from "./model";
+import { glyph } from "./icons";
 
 export interface WorkHost {
   /** Show a file Claude worked on in the viewer. */
@@ -118,7 +119,7 @@ export class WorkPanel {
     this.followButton = document.createElement("button");
     this.followButton.type = "button";
     this.followButton.className = "work-follow";
-    this.followButton.textContent = "↓ LATEST";
+    this.followButton.append(glyph("down", 11), "LATEST");
     this.followButton.title = "Jump to the newest work and keep following it";
     this.followButton.hidden = true;
     this.followButton.addEventListener("click", () => this.setFollow(true));

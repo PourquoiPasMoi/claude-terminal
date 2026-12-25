@@ -1,0 +1,689 @@
+/* Finishing layer for Studio and Noir: small corners, quiet header figures,
+   one box per field, aligned sidebar rows and a flat settings list. Loaded
+   last, so removing its <link> puts the skins back as they were. */
+
+/* ---- header: cost and running time read as figures, not buttons ---------- */
+body.skin-studio .pane-cost:not([hidden]),
+body.skin-studio .pane-up {
+  height: 24px;
+  margin-left: 4px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  font: 400 12px/24px var(--mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--s-faint);
+}
+body.skin-studio .pane-cost:not([hidden]) {
+  margin-left: 8px;
+  transition: color 140ms ease-out, background-color 140ms ease-out;
+}
+body.skin-studio .pane-cost:hover {
+  color: var(--s-text);
+  background: var(--s-hover);
+}
+body.skin-studio .pane-up {
+  gap: 6px;
+}
+body.skin-studio .pane-up::before {
+  content: "";
+  width: 12px;
+  height: 12px;
+  background: currentColor;
+  -webkit-mask: url("./icons8/clock@2x.png") center / contain no-repeat;
+  mask: url("./icons8/clock@2x.png") center / contain no-repeat;
+}
+body.skin-studio .pane-up:empty {
+  display: none;
+}
+
+/* ---- title bar actions ---------------------------------------------------- */
+/* one row of equal buttons before the window's own */
+body.skin-studio #titlebar .st-actions {
+  display: flex;
+  align-items: center;
+  align-self: stretch;
+  gap: 2px;
+  padding-right: 8px;
+  margin-right: 4px;
+  border-right: 1px solid var(--s-line);
+}
+body.skin-studio #titlebar .st-actions > button {
+  position: relative;
+  flex: none;
+  display: grid;
+  place-items: center;
+  align-self: center;
+  width: 30px;
+  height: 28px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--s-soft);
+  -webkit-app-region: no-drag;
+}
+body.skin-studio #titlebar .st-actions > button:hover {
+  color: var(--s-text);
+  background: var(--s-hover);
+}
+body.skin-studio #titlebar .st-actions > button[aria-pressed="true"],
+body.skin-studio #titlebar .st-actions > button[aria-expanded="true"] {
+  color: var(--s-text);
+  background: var(--s-active);
+}
+body.skin-studio #titlebar .st-actions > button[hidden] {
+  display: none;
+}
+body.skin-studio #titlebar #bell-n {
+  position: absolute;
+  top: 0;
+  right: 0;
+  min-width: 15px;
+  height: 14px;
+  padding: 0 3px;
+  border-radius: 5px;
+  font: 600 9.5px/14px var(--font);
+  text-align: center;
+}
+body.skin-studio #titlebar #bell-n[hidden] {
+  display: none;
+}
+body.skin-studio #titlebar #st-update .st-tip {
+  left: auto;
+  right: 0;
+  top: calc(100% + 8px);
+  transform: translateY(-4px);
+}
+body.skin-studio #titlebar #st-update:hover .st-tip,
+body.skin-studio #titlebar #st-update:focus-visible .st-tip {
+  transform: none;
+}
+body.skin-studio #stage {
+  padding-left: 0 !important;
+}
+
+/* ---- sidebar -------------------------------------------------------------- */
+/* One grid for every row: 20px for the arrow or status dot, the title, then
+   one column at the right for counts, marks and ages. */
+body.skin-studio #side {
+  padding: 0 8px;
+}
+body.skin-studio .side-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 40px;
+  padding: 0 0 0 4px;
+  border: 0;
+  letter-spacing: 0;
+}
+body.skin-studio .side-head > span {
+  padding: 0;
+  font-weight: 500;
+  font-size: 13px;
+  color: var(--s-text);
+}
+body.skin-studio .side-head .side-add {
+  display: none;
+}
+body.skin-studio .side-new {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--s-soft);
+}
+body.skin-studio .side-new:hover,
+body.skin-studio .side-new[aria-expanded="true"] {
+  color: var(--s-text);
+  background: var(--s-hover);
+}
+/* one box: the wrapper is the field, the input inside it is bare */
+body.skin-studio .side-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  margin: 0 0 10px;
+  padding: 0 8px 0 9px;
+  border: 1px solid var(--s-line);
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.03);
+  transition: border-color 140ms var(--s-ease);
+}
+body.skin-studio .side-search::before {
+  content: "";
+  flex: none;
+  width: 14px;
+  height: 14px;
+  background: var(--s-faint);
+  -webkit-mask: url("./icons8/search@2x.png") center / contain no-repeat;
+  mask: url("./icons8/search@2x.png") center / contain no-repeat;
+}
+body.skin-studio .side-search:focus-within {
+  border-color: var(--s-line-strong);
+}
+body.skin-studio .side-search input[type="search"],
+body.skin-studio .side-search input[type="search"]:focus {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  outline: none;
+  box-shadow: none;
+  background: none;
+  font: 400 13px var(--font);
+  color: var(--s-text);
+}
+body.skin-studio .side-search input::placeholder {
+  color: var(--s-faint);
+}
+
+body.skin-studio .project,
+body.skin-studio .project + .project {
+  margin: 0;
+  border: 0;
+}
+body.skin-studio .project.open {
+  margin-bottom: 8px;
+}
+body.skin-studio #side .proj-row,
+body.skin-studio #side .sess,
+body.skin-studio #side .remote-head-btn {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 6px;
+  width: 100%;
+  height: 30px;
+  min-height: 0;
+  margin: 0;
+  padding: 0 8px 0 4px;
+  border: 0;
+  border-radius: 6px;
+  text-align: left;
+  opacity: 1;
+}
+body.skin-studio #side .proj-row:hover,
+body.skin-studio #side .sess:hover,
+body.skin-studio #side .remote-head-btn:hover {
+  background: var(--s-hover);
+}
+body.skin-studio #side .project.dash .proj-row,
+body.skin-studio #side .sess.active,
+body.skin-studio #side .sess.shown {
+  background: var(--s-active);
+  box-shadow: none;
+}
+body.skin-studio #side .proj-chev {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--s-faint);
+}
+body.skin-studio #side .proj-chev:hover {
+  color: var(--s-text);
+  background: var(--s-active);
+}
+body.skin-studio #side .proj-name {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+body.skin-studio #side .proj-name b,
+body.skin-studio #side .sess b {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font: 500 13px/20px var(--font);
+  letter-spacing: 0;
+  color: var(--s-text);
+}
+body.skin-studio #side .sess b {
+  font-weight: 400;
+  color: var(--s-soft);
+}
+body.skin-studio #side .sess:hover b,
+body.skin-studio #side .sess.active b,
+body.skin-studio #side .sess.shown b {
+  color: var(--s-text);
+}
+body.skin-studio #side .sess > i {
+  justify-self: center;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  box-shadow: none;
+  background: var(--s-line-strong);
+}
+body.skin-studio #side .sess.live > i {
+  width: 6px;
+  height: 6px;
+  background: var(--clay);
+}
+body.skin-studio #side .sess > svg.mascot {
+  justify-self: center;
+}
+
+/* the right column */
+body.skin-studio #side .proj-tail,
+body.skin-studio #side .sess > span {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+}
+body.skin-studio #side .proj-count,
+body.skin-studio #side .sess > span,
+body.skin-studio #side .remote-head-btn small,
+body.skin-studio #side .sess-tag {
+  font: 400 12px/20px var(--font);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0;
+  color: var(--s-faint);
+}
+body.skin-studio #side .proj-count,
+body.skin-studio #side .remote-head-btn small {
+  min-width: 22px;
+  margin: 0;
+  text-align: right;
+}
+body.skin-studio #side .sess-tag {
+  margin: 0 2px 0 0;
+  padding: 0;
+  border: 0;
+  font-style: normal;
+  background: none;
+}
+body.skin-studio #side .sess.live > span {
+  color: var(--s-soft);
+}
+body.skin-studio #side .proj-sync {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 22px;
+  padding: 0 3px;
+}
+body.skin-studio #side .proj-sync .proj-sync-n {
+  line-height: 20px;
+}
+
+/* actions: only while the row is pointed at or has the keyboard */
+body.skin-studio #side .proj-row .proj-btn {
+  display: none;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  color: var(--s-soft);
+  opacity: 1;
+}
+body.skin-studio #side .proj-row:hover .proj-btn:not(.proj-del),
+body.skin-studio #side .proj-row:focus-within .proj-btn:not(.proj-del) {
+  display: grid;
+}
+body.skin-studio #side .proj-row .proj-btn:hover {
+  color: var(--s-text);
+  background: var(--s-active);
+}
+body.skin-studio #side .proj-row:hover .proj-count,
+body.skin-studio #side .proj-row:focus-within .proj-count {
+  display: none;
+}
+body.skin-studio #side .proj-row:hover .proj-tail,
+body.skin-studio #side .proj-row:focus-within .proj-tail {
+  margin-right: -4px;
+}
+body.skin-studio #side .proj-syncnow span {
+  display: none;
+}
+body.skin-studio #side .proj-syncnow.busy .ic {
+  animation: proj-spin 1s linear infinite;
+}
+body.skin-studio #side .proj-row .proj-btn.proj-get {
+  width: auto;
+  padding: 0 7px;
+  font: 500 11px/22px var(--font);
+}
+
+body.skin-studio #side .remote-head {
+  margin: 8px 0 2px;
+  padding: 0;
+  border: 0;
+}
+body.skin-studio #side .remote-head-btn {
+  height: 28px;
+  background: none;
+}
+body.skin-studio #side .remote-head-btn .ic-chevron {
+  justify-self: center;
+  margin: 0;
+}
+body.skin-studio #side .sess-more {
+  width: 100%;
+  height: 28px;
+  padding: 0 8px 0 30px;
+  border: 0;
+  border-radius: 6px;
+  text-align: left;
+  font: 400 12px var(--font);
+  color: var(--s-faint);
+}
+body.skin-studio #side .sess-more:hover {
+  color: var(--s-text);
+  background: var(--s-hover);
+}
+body.skin-studio #side .sess-note {
+  padding: 4px 8px 6px 30px;
+  font-size: 12px;
+  line-height: 1.45;
+}
+body.skin-studio #side :is(.proj-chev, .proj-name, .proj-btn, .proj-sync, .sess, .sess-more, .side-new, .remote-head-btn):focus-visible {
+  outline: 2px solid rgba(var(--clay-rgb), 0.75);
+  outline-offset: -2px;
+}
+@media (prefers-reduced-motion: reduce) {
+  body.skin-studio #side .proj-syncnow.busy .ic {
+    animation: none;
+  }
+}
+
+/* Classic keeps its two header buttons and the row's own buttons. */
+.remote-head .ic-chevron {
+  margin-right: 6px;
+}
+body:not(.skin-studio) .side-new,
+body:not(.skin-studio) #side .proj-row .proj-btn.proj-more,
+body:not(.skin-studio) .proj-syncnow .ic {
+  display: none;
+}
+body:not(.skin-studio) .proj-tail {
+  display: contents;
+}
+/* the count stays right after the name */
+body:not(.skin-studio) .proj-row > .proj-chev {
+  order: -3;
+}
+body:not(.skin-studio) .proj-row > .proj-name {
+  flex: 0 1 auto;
+  order: -2;
+}
+body:not(.skin-studio) .proj-count {
+  order: -1;
+  align-self: center;
+  margin-right: auto;
+  padding: 0 4px;
+  font-size: 10px;
+  color: var(--dim);
+}
+
+/* ---- pane header ---------------------------------------------------------- */
+/* close is always in reach, even with one terminal */
+body.skin-studio .pane-head .pane-close-btn {
+  display: grid;
+  place-items: center;
+  flex: none;
+  margin-left: 2px;
+}
+
+/* the folder's name stays readable */
+body.skin-studio .pane-head .pane-cwd {
+  min-width: 64px;
+}
+
+/* narrow terminal: only the chosen view keeps its word */
+@container (max-width: 880px) {
+  body.skin-studio .st-seg .pane-btn {
+    padding: 0 8px !important;
+  }
+  body.skin-studio .st-seg .pane-btn:not([aria-pressed="true"]) > .st-seg-label {
+    display: none !important;
+  }
+}
+
+body.skin-studio .map-construct {
+  letter-spacing: 0.02em;
+  box-shadow: none;
+}
+
+/* ---- operator tabs fit the panel ------------------------------------------ */
+body.skin-studio .hud-tabs {
+  gap: 2px;
+  padding-inline: 8px;
+}
+body.skin-studio .hud-tabs button {
+  flex: 0 1 auto;
+  min-width: 0;
+  padding: 0 7px;
+}
+
+/* ---- switches: square-shouldered like every other control ----------------- */
+body.skin-studio input.switch {
+  border-radius: 4px;
+}
+body.skin-studio input.switch::after {
+  border-radius: 3px;
+}
+
+/* ---- settings: a label over one ruled list, no card inside a card --------- */
+body.skin-studio #settings .set-pane > h2 {
+  margin: 0 0 16px;
+  font-size: 18px;
+}
+body.skin-studio #settings .set-block {
+  margin: 0 0 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+}
+body.skin-studio #settings .set-block > h3 {
+  margin: 0 0 8px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: 500 12px/16px var(--font);
+  letter-spacing: 0;
+  color: var(--s-faint);
+}
+body.skin-studio #settings .set-block > .set-row {
+  margin: -1px 0 0;
+  padding: 12px 16px;
+  border: 1px solid var(--s-line);
+  border-radius: 0;
+  background: rgba(255, 255, 255, 0.02);
+}
+body.skin-studio #settings .set-block > .set-row:first-child,
+body.skin-studio #settings .set-block > h3 + .set-row {
+  margin-top: 0;
+  border-top-left-radius: 6px;
+  border-top-right-radius: 6px;
+}
+body.skin-studio #settings .set-block > .set-row:last-child {
+  border-bottom-left-radius: 6px;
+  border-bottom-right-radius: 6px;
+}
+
+/* ---- motion: arrivals fade, nothing glows or slides far ------------------- */
+.ch-task.live {
+  animation: ui-arrive 180ms ease-out;
+}
+@keyframes ui-arrive {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ch-task.live {
+    animation: none;
+  }
+}
+
+/* the dashboard and file viewer cover the whole work area, marks included */
+body.skin-noir.skin-studio #viewer {
+  z-index: 3;
+}
+
+/* ---- chats and projects headers ------------------------------------------ */
+.group-head {
+  display: flex;
+  align-items: center;
+}
+.group-head > .remote-head-btn,
+.group-head > .group-label {
+  flex: 1;
+  min-width: 0;
+}
+.group-label {
+  padding: 7px 10px 5px;
+  font-size: 10px;
+  letter-spacing: 0.12em;
+  color: var(--dim);
+}
+.group-add {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 22px;
+  margin-right: 6px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--dim);
+  cursor: pointer;
+}
+.group-add:hover {
+  color: var(--bright);
+}
+
+/* Studio and Noir: the two headers carry the add buttons, so the panel
+   starts at the search field. */
+body.skin-studio #side .side-head {
+  display: none;
+}
+body.skin-studio #side .side-search {
+  margin-top: 8px;
+}
+body.skin-studio .group-head {
+  min-height: 28px;
+  font-size: 12px;
+  color: var(--s-faint);
+}
+body.skin-studio #side .group-head .remote-head-btn,
+body.skin-studio #side .group-label {
+  width: auto;
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  color: inherit;
+}
+body.skin-studio #side .group-label {
+  padding: 0 0 0 30px;
+}
+body.skin-studio #side .group-head .group-add,
+body.skin-studio #side .group-head .side-new {
+  width: 24px;
+  height: 24px;
+  margin: 0 4px 0 0;
+  border-radius: 5px;
+  color: var(--s-soft);
+}
+body.skin-studio #side .group-head .group-add:hover {
+  color: var(--s-text);
+  background: var(--s-hover);
+}
+body.skin-studio #side .group-add:focus-visible {
+  outline: 2px solid rgba(var(--clay-rgb), 0.75);
+  outline-offset: -2px;
+}
+
+/* A conversation that waits for an answer. */
+#side .sess.attention > span,
+body.skin-studio #side .sess.attention > span {
+  color: var(--alert);
+}
+#side .sess.attention > i {
+  background: var(--alert);
+}
+body.skin-studio #side .sess.attention > i {
+  background: var(--clay);
+  box-shadow: 0 0 0 3px rgba(var(--clay-rgb), 0.3);
+}
+body.skin-studio #side .sess.attention > span {
+  color: var(--clay);
+}
+
+/* A connected agent's own mark, in the colour of its line. */
+.agent-logo {
+  flex: none;
+  vertical-align: -2px;
+}
+.av-row-sub .agent-logo,
+.av-meta .agent-logo,
+.ch-strip-name .agent-logo {
+  margin-right: 5px;
+}
+
+/* Pressed by the header menu only. */
+.pane-stop-btn {
+  display: none !important;
+}
+
+/* A chat has no project to map, plan or browse. */
+.for-chat > :is(#tab-plan, #tab-git),
+.pane.is-chat .pane-project-only {
+  display: none !important;
+}
+
+/* The start page opened over conversations can be left again. */
+.sp-close {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--s-soft);
+  cursor: pointer;
+}
+.sp-close[hidden] {
+  display: none;
+}
+.sp-close:hover {
+  color: var(--s-text);
+  background: var(--s-hover);
+}
+.sp-close:focus-visible {
+  outline: 2px solid rgba(var(--clay-rgb), 0.75);
+  outline-offset: -2px;
+}

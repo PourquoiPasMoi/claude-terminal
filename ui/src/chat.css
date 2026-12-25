@@ -251,11 +251,6 @@ button.ch-target:hover {
   color: var(--bright);
   text-decoration: underline;
 }
-.ch-counts {
-  flex: none;
-  font-size: 11px;
-  color: var(--dim);
-}
 .ch-state {
   flex: none;
   margin-left: auto;
@@ -266,10 +261,7 @@ button.ch-target:hover {
 .ch-tool-body {
   margin: 4px 0 8px 18px;
 }
-.ch-diff,
-.ch-code,
-.ch-cmd,
-.ch-out {
+.ch-diff {
   margin: 0 0 4px;
   overflow-x: auto;
   font: 12.5px/1.45 var(--font);
@@ -294,38 +286,6 @@ button.ch-target:hover {
 .ch-diff .del {
   color: #ff8a80;
   background: rgba(255, 95, 86, 0.1);
-}
-.ch-code,
-.ch-out {
-  padding: 6px 10px;
-  color: var(--fg);
-}
-.ch-out,
-.ch-cmd {
-  white-space: pre-wrap;
-  word-break: break-all;
-}
-.ch-cmd {
-  padding: 6px 10px;
-  color: var(--bright);
-}
-.ch-cmd::before {
-  content: "$ ";
-  color: var(--dim);
-}
-.ch-out {
-  color: var(--dim);
-}
-.ch-out.failed {
-  color: var(--alert);
-}
-.ch-more {
-  margin: 0 0 4px;
-  font-size: 11px;
-  color: var(--dim);
-}
-.ch-more:hover {
-  color: var(--bright);
 }
 .ch-todos {
   margin: 0;
@@ -378,8 +338,7 @@ button.ch-target:hover {
   color: var(--bg);
   background: var(--fg);
 }
-.ch-hint,
-.ch-agent {
+.ch-hint {
   margin: 4px 0 0;
   color: var(--dim);
 }
@@ -596,22 +555,8 @@ button.ch-target:hover {
   font-style: normal;
   color: var(--dim);
 }
-.ch-open {
-  flex: none;
-  font-style: normal;
-  font-size: 10px;
-  letter-spacing: 0.08em;
-  color: var(--dim);
-  text-decoration: underline dotted;
-}
-.ch-open:hover {
-  color: var(--bright);
-}
 .ch-tool:not(.open) .ch-tool-body {
   display: none;
-}
-.ch-tool .ch-counts {
-  font-style: normal;
 }
 
 /* ---- what you sent: pasted blocks and image previews ---- */
@@ -636,10 +581,19 @@ button.ch-target:hover {
   list-style: none;
 }
 .ch-paste summary::before {
-  content: "▸ ";
+  content: "";
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: 6px;
+  background: currentColor;
+  -webkit-mask: url("./icons8/chevron@2x.png") center / contain no-repeat;
+  mask: url("./icons8/chevron@2x.png") center / contain no-repeat;
+  transform: rotate(-90deg);
+  transition: transform 150ms ease-out;
 }
 .ch-paste[open] summary::before {
-  content: "▾ ";
+  transform: none;
 }
 .ch-paste summary:hover {
   color: var(--bright);
@@ -749,47 +703,290 @@ button.ch-target:hover {
   }
 }
 
-/* ---- tool calls in a row: one line of steps ---- */
-.ch-steps {
-  margin: 4px 0 4px 20px;
-}
-.ch-steps-head {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  width: 100%;
-  text-align: left;
-  font-style: italic;
-  color: var(--dim);
-}
-.ch-steps-head:hover .ch-steps-what {
-  color: var(--bright);
-}
-.ch-steps-what {
-  min-width: 0;
-  color: var(--fg);
-  opacity: 0.8;
-}
-.ch-steps.failed > .ch-steps-head .ch-state {
-  color: var(--alert);
-}
-.ch-steps-body {
-  margin-left: 6px;
-  padding-left: 10px;
-  border-left: 1px solid var(--line);
-}
-.ch-steps-body > .ch-tool {
-  margin-left: 0;
-}
-/* Folded: only the newest step shows, so you still see what is going on. */
-.ch-steps:not(.open) > .ch-steps-body > .ch-tool:not(:last-child) {
-  display: none;
-}
 @media (prefers-reduced-motion: reduce) {
   .ch-task.live {
     animation: none;
   }
   .ch-thumb {
     transition: none;
+  }
+}
+
+/* ---- agents and pictures in the conversation --------------------------- */
+.ch-shots {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 8px;
+}
+.ch-shots:has(> .ch-shot:not(.pending)) {
+  margin: 8px 0 4px;
+}
+.ch-tool > .ch-shots {
+  margin-left: 20px;
+}
+.ch-shot {
+  display: flex;
+  flex-direction: column;
+  min-width: min(100%, 240px);
+  max-width: min(100%, 560px);
+  margin: 0;
+  overflow: hidden;
+  white-space: normal;
+  border: 1px solid var(--s-line-strong, var(--line));
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.22);
+}
+/* Waiting to be read: there, so the scroll watcher sees it, but not seen. */
+.ch-shot.pending {
+  visibility: hidden;
+  width: 1px;
+  min-width: 0;
+  height: 1px;
+  border: 0;
+}
+.ch-shot-view {
+  position: relative;
+  display: flex;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: zoom-in;
+}
+.ch-shot-view img {
+  display: block;
+  max-width: 100%;
+  max-height: 420px;
+  object-fit: contain;
+  animation: ch-fade-in 420ms ease-out;
+}
+.ch-shot-view:focus-visible {
+  outline: 2px solid var(--clay, var(--fg));
+  outline-offset: -2px;
+}
+.ch-shot-bar {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px 4px 3px 10px;
+  border-top: 1px solid var(--s-line, var(--line));
+  font-size: 11.5px;
+  color: var(--s-faint, var(--dim));
+  user-select: none;
+  -webkit-user-select: none;
+}
+.ch-shot-name {
+  flex: 1;
+  width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.ch-shot-btn {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 26px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  color: inherit;
+  background: none;
+  cursor: pointer;
+}
+.ch-shot-btn:hover {
+  color: var(--s-text, var(--bright));
+  background: var(--s-hover, rgba(var(--fg-rgb), 0.1));
+}
+.ch-shot-btn:focus-visible {
+  outline: 2px solid var(--clay, var(--fg));
+  outline-offset: -2px;
+}
+
+/* While a picture is made: a field of dots, a soft light passing over it. */
+.ch-shot.making {
+  width: min(100%, 340px);
+}
+.ch-shot-screen {
+  position: relative;
+  aspect-ratio: 4 / 3;
+  overflow: hidden;
+}
+.ch-shot-grain {
+  position: absolute;
+  inset: 0;
+  background-image: radial-gradient(circle, var(--s-soft, var(--fg)) 1px, transparent 1.6px);
+  background-size: 13px 13px;
+  opacity: 0.42;
+  -webkit-mask-image: linear-gradient(115deg, rgba(0, 0, 0, 0.22) 35%, #000 50%, rgba(0, 0, 0, 0.22) 65%);
+  mask-image: linear-gradient(115deg, rgba(0, 0, 0, 0.22) 35%, #000 50%, rgba(0, 0, 0, 0.22) 65%);
+  -webkit-mask-size: 300% 100%;
+  mask-size: 300% 100%;
+  animation: ch-develop 2.8s linear infinite;
+}
+.ch-shot-note {
+  position: absolute;
+  left: 10px;
+  bottom: 8px;
+  padding: 1px 7px;
+  font-size: 11.5px;
+  color: var(--s-soft, var(--fg));
+  border-radius: 4px;
+  background: rgba(0, 0, 0, 0.45);
+}
+/* The placeholder fades out over the picture that replaced it. */
+.ch-shot-view > .ch-shot-screen {
+  position: absolute;
+  inset: 0;
+  aspect-ratio: auto;
+  pointer-events: none;
+  opacity: 0;
+  animation: ch-fade-out 420ms ease-out;
+}
+@keyframes ch-develop {
+  from {
+    -webkit-mask-position: 100% 0;
+    mask-position: 100% 0;
+  }
+  to {
+    -webkit-mask-position: 0 0;
+    mask-position: 0 0;
+  }
+}
+@keyframes ch-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes ch-fade-out {
+  from {
+    opacity: 1;
+  }
+}
+
+/* The line above the prompt box while agents work. */
+.ch-strip {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  margin: 0 14px 4px;
+  padding: 3px 4px 3px 10px;
+  font: 11.5px/18px var(--font);
+  color: var(--av-faint);
+  border: 1px solid var(--av-line);
+  border-radius: 5px;
+}
+.ch-strip[hidden] {
+  display: none;
+}
+.ch-strip-mark {
+  display: inline-grid;
+  flex: none;
+  color: var(--av-accent);
+}
+.ch-strip-mark.running {
+  animation: av-turn 2.4s linear infinite;
+}
+.ch-strip-count {
+  flex: none;
+  color: var(--av-soft);
+}
+.ch-strip-names {
+  display: flex;
+  flex: 1;
+  gap: 4px;
+  min-width: 0;
+  overflow-x: auto;
+}
+.ch-strip-name {
+  flex: none;
+  max-width: 240px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  padding: 0 8px;
+  font: inherit;
+  line-height: 18px;
+  color: var(--av-soft);
+  border: 1px solid var(--av-line);
+  border-radius: 4px;
+  background: none;
+  cursor: pointer;
+}
+.ch-strip-name:hover:not(:disabled) {
+  color: var(--av-text);
+  background: var(--av-hover);
+}
+.ch-strip-name:focus-visible {
+  outline: 2px solid var(--av-accent);
+  outline-offset: -2px;
+}
+.ch-strip-name:disabled {
+  cursor: default;
+}
+
+/* ---- the composer stays inside its pane -------------------------------- */
+.pane {
+  overflow: clip;
+}
+/* Out of room, the conversation gives way first and the prompt box stays. */
+.pane.chat-on .chat {
+  justify-content: flex-end;
+  overflow: clip;
+}
+.pane.tight .attach {
+  padding-top: 3px;
+  padding-bottom: 3px;
+}
+.pane.tight .attach-thumb {
+  width: 52px;
+  height: 34px;
+}
+
+/* A very short pane: the prompt box gives up its air first. */
+body .pane.pane.tight .ch-input {
+  gap: 2px;
+  margin-top: 4px;
+  margin-bottom: 6px;
+  padding-top: 6px;
+  padding-bottom: 6px;
+}
+body .pane.pane.tight .ch-input textarea {
+  min-height: 22px;
+}
+body .pane.pane.tight .st-bar {
+  min-height: 28px;
+}
+body .pane.pane.tight .st-send {
+  width: 28px;
+  height: 28px;
+}
+body.skin-noir .pane.pane.tight .st-pick-slot {
+  display: none;
+}
+body .pane.pane.tight .ch-strip {
+  margin-bottom: 0;
+}
+
+body.ic-calm .ch-shot-grain,
+body.ic-calm .ch-strip-mark,
+body.ic-calm .ch-shot-view img {
+  animation: none;
+}
+body.ic-calm .ch-shot-view > .ch-shot-screen {
+  display: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .ch-shot-grain,
+  .ch-strip-mark.running,
+  .ch-shot-view img {
+    animation: none;
+  }
+  .ch-shot-view > .ch-shot-screen {
+    display: none;
   }
 }

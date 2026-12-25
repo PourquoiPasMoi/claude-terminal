@@ -12,6 +12,7 @@
     <link rel="stylesheet" href="/src/settings.css" />
     <link rel="stylesheet" href="/src/studio.css" />
     <link rel="stylesheet" href="/src/noir.css" />
+    <link rel="stylesheet" href="/src/polish.css" />
   </head>
   <body>
     <canvas id="rain" aria-hidden="true"></canvas>
@@ -25,7 +26,7 @@
         <button id="btn-dash" type="button" class="toggle" title="Usage dashboard for all projects" aria-pressed="false">DASHBOARD</button>
         <button id="btn-prompts" type="button" class="toggle" title="Saved prompts and commands (Ctrl+Shift+K)" aria-pressed="false">PROMPTS</button>
         <button id="btn-bell" type="button" class="toggle bell" title="Notifications" aria-label="Notifications" aria-haspopup="dialog" aria-expanded="false">
-          <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="square"><path d="M3.5 11.5V7a4.5 4.5 0 0 1 9 0v4.5M2 11.5h12M6.5 13.5h3" /></svg>
+          <svg class="ic i8 i8-bell ic-bell" width="13" height="13" aria-hidden="true"></svg>
           <span id="bell-n" hidden>0</span>
         </button>
         <button id="btn-side" type="button" class="toggle" title="Show or hide the sessions panel">SESSIONS</button>
@@ -34,16 +35,16 @@
         <button id="btn-settings" type="button" class="toggle" title="Settings and updates" aria-pressed="false">SETTINGS</button>
         <div class="win">
           <button id="win-full" type="button" aria-label="Full screen" title="Full screen (⌃⌘F)" hidden>
-            <svg viewBox="0 0 12 12"><path class="enter" d="M2 4.5V2h2.5M7.5 2H10v2.5M10 7.5V10H7.5M4.5 10H2V7.5" /><path class="exit" d="M4.5 2v2.5H2M10 4.5H7.5V2M7.5 10V7.5H10M2 7.5h2.5V10" /></svg>
+            <svg class="ic i8 i8-fullscreen enter" width="14" height="14" aria-hidden="true"></svg><svg class="ic i8 i8-collapse exit" width="14" height="14" aria-hidden="true"></svg>
           </button>
           <button id="win-min" type="button" aria-label="Minimize">
-            <svg viewBox="0 0 12 12"><path d="M2 6.5h8" /></svg>
+            <svg class="ic i8 i8-minimize" width="14" height="14" aria-hidden="true"></svg>
           </button>
           <button id="win-max" type="button" aria-label="Maximize">
-            <svg viewBox="0 0 12 12"><path d="M2.5 2.5h7v7h-7z" /></svg>
+            <svg class="ic i8 i8-maximize" width="12" height="12" aria-hidden="true"></svg>
           </button>
           <button id="win-close" type="button" aria-label="Close">
-            <svg viewBox="0 0 12 12"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7" /></svg>
+            <svg class="ic i8 i8-close" width="14" height="14" aria-hidden="true"></svg>
           </button>
         </div>
       </header>
@@ -72,7 +73,7 @@
 
         <div id="hud-divider" class="panel-divider" title="Drag to resize"></div>
         <aside id="hud">
-          <div class="hud-head"><span>OPERATOR</span><span class="hud-head-end"><span id="hud-link">NO LINK</span><button id="op-pop" type="button" class="op-pop" title="Float Claude over the app and free this space (click Claude for the details)" aria-label="Float Claude over the app"><svg viewBox="0 0 12 12"><path d="M5 2.5H2.5v7h7V7M7 2.5h2.5V5M9.5 2.5 5.5 6.5"/></svg></button></span></div>
+          <div class="hud-head"><span>OPERATOR</span><span class="hud-head-end"><span id="hud-link">NO LINK</span><button id="op-pop" type="button" class="op-pop" title="Float Claude over the app and free this space (click Claude for the details)" aria-label="Float Claude over the app"><svg class="ic i8 i8-external ic-external" width="12" height="12" aria-hidden="true"></svg></button></span></div>
           <div id="hud-top">
           <canvas id="entity" width="240" height="190" aria-hidden="true"></canvas>
           <div id="power" title="The model and thinking effort this terminal is using">
@@ -105,7 +106,7 @@
             <button id="tab-log" type="button" role="tab" aria-selected="false" title="Activity log">LOG</button>
             <button id="tab-ctx" type="button" role="tab" aria-selected="false" title="What fills the context window">CONTEXT</button>
             <button id="tab-vision" type="button" role="tab" aria-selected="false" title="Images Claude has looked at">VISION</button>
-            <button id="tab-more" class="tab-more" type="button" title="Choose which tabs show (or right-click the tabs)" aria-label="Choose tabs">⋯</button>
+            <button id="tab-more" class="tab-more" type="button" title="Choose which tabs show (or right-click the tabs)" aria-label="Choose tabs"><svg class="ic i8 i8-more ic-more" width="14" height="14" aria-hidden="true"></svg></button>
           </div>
           <ol id="hud-list" class="log"></ol>
         </aside>
@@ -139,6 +140,7 @@
               <button type="button" class="set-tab" data-tab="sound">SOUND</button>
               <button type="button" class="set-tab" data-tab="notify">NOTIFICATIONS</button>
               <button type="button" class="set-tab" data-tab="network">NETWORK</button>
+              <button type="button" class="set-tab" data-tab="agents">AGENTS</button>
               <button type="button" class="set-tab" data-tab="commands">COMMANDS</button>
               <button type="button" class="set-tab" data-tab="prompts">SAVED PROMPTS</button>
               <button type="button" class="set-tab" data-tab="keys">SHORTCUTS</button>
@@ -152,11 +154,15 @@
                 <h2>GENERAL</h2>
                 <div class="set-block">
                   <h3>WHEN THE APP STARTS</h3>
-                  <div class="set-row" data-k="startup launch open boot home">
+                  <div class="set-row wide" id="row-on-start" data-k="startup start page home last conversation reopen launch open">
+                    <div class="set-text"><b>On start</b><p>A start page to pick a project or a recent conversation, or your terminals as you left them.</p></div>
+                    <div class="set-ctl"><div id="set-on-start" class="chips"></div></div>
+                  </div>
+                  <div class="set-row" id="row-dash-start" data-k="startup launch open boot home">
                     <div class="set-text"><b>Show the dashboard</b><p>Cost, usage and your latest conversations, over the terminals until you start typing.</p></div>
                     <div class="set-ctl"><input id="set-dash-start" type="checkbox" class="switch" /></div>
                   </div>
-                  <div class="set-row" data-k="startup resume last session continue restore">
+                  <div class="set-row" id="row-latest" data-k="startup resume last session continue restore">
                     <div class="set-text"><b>Reopen the latest conversation</b><p>Instead of an empty session, resume the most recent conversation in the last project folder.</p></div>
                     <div class="set-ctl"><input id="set-latest" type="checkbox" class="switch" /></div>
                   </div>
@@ -265,8 +271,8 @@
                     <div class="set-text"><b>Background rain</b><p>The falling glyphs behind the app.</p></div>
                     <div class="set-ctl"><div id="set-rain" class="chips"></div></div>
                   </div>
-                  <div class="set-row wide" data-k="operator character claude mascot orb animation figure brain">
-                    <div class="set-text"><b>Operator</b><p>The figure in the top right: the pixel Claude acting out what it does, or the glyph orb.</p></div>
+                  <div class="set-row wide" data-k="operator character claude mascot orb animation figure brain particle agent bust head">
+                    <div class="set-text"><b>Operator</b><p>The figure in the top right: a bust made of particles, the pixel Claude, or the glyph orb. Each one shows what Claude is doing.</p></div>
                     <div class="set-ctl"><div id="set-operator" class="chips"></div></div>
                   </div>
                 </div>

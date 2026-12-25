@@ -1,0 +1,61 @@
+/* The particle figure lies over the panel's figure canvas, which keeps the
+   room for it (and takes the clicks) without showing anything. */
+.op-particle {
+  position: absolute;
+  overflow: hidden;
+  pointer-events: none;
+}
+body.figure-particle #entity {
+  opacity: 0;
+}
+body.figure-particle #hud-top {
+  position: relative;
+}
+/* A bust needs more height than the little figure did. */
+body.skin-studio.figure-particle #hud #entity {
+  height: var(--st-entity-h, 190px) !important;
+}
+/* Floating: the canvas rules for the pixel figure are not for this one. */
+/* (two ids: Studio's own margin on that canvas must not reach this one) */
+#op-float #op-mascot .op-particle canvas {
+  width: 100% !important;
+  height: 100% !important;
+  margin: 0;
+  filter: none;
+}
+#op-float.arrive #op-mascot .op-particle canvas {
+  animation: none;
+}
+
+.figure-lab {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 3px;
+  padding: 4px 8px 6px;
+}
+.figure-lab button {
+  padding: 2px 6px;
+  font: inherit;
+  font-size: 11px;
+  color: var(--dim);
+  background: transparent;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  cursor: pointer;
+}
+.figure-lab button:hover {
+  color: var(--bright);
+}
+.figure-lab button[aria-pressed="true"] {
+  color: var(--bright);
+  border-color: var(--fg);
+}
+.figure-lab-note {
+  flex-basis: 100%;
+  text-align: center;
+  font-size: 10px;
+  color: var(--dim);
+  font-variant-numeric: tabular-nums;
+}

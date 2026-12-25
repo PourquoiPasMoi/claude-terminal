@@ -46,6 +46,12 @@
   color: var(--dim);
   border-left: 2px solid transparent;
 }
+.set-tab .ic {
+  flex: none;
+}
+.set-tab-label {
+  display: inline-block;
+}
 .set-tab:hover {
   color: var(--bright);
   background: rgba(var(--fg-rgb), 0.06);

@@ -1,5 +1,6 @@
 import type { Backend, HistoryRow, PeerUsage, PlanUsage, ProjectStat, SessionInfo, SessionStat } from "./backend";
 import { modelLabel } from "./launch";
+import { showMenu } from "./menu";
 
 export interface DashboardHost {
   backend: Backend;
@@ -448,7 +449,7 @@ export class Dashboard {
       b.title =
         `${session.title}\n${folder}\n` +
         (session.source === "desktop" ? "Started in the Claude app\n" : "") +
-        "Click to read, double-click to resume";
+        "Click to open";
       const title = node("b", "", session.title);
       if (session.source === "desktop") title.prepend(node("em", "sess-tag", "APP"));
       b.append(
@@ -458,8 +459,13 @@ export class Dashboard {
         node("span", "num", stat ? money(stat.cost) : ""),
         node("small", "", ago(session.modified)),
       );
-      b.addEventListener("click", () => this.host.preview(folder, session));
-      b.addEventListener("dblclick", () => this.host.resume(folder, session));
+      b.addEventListener("click", () => this.host.resume(folder, session));
+      b.addEventListener("contextmenu", (event) =>
+        showMenu(event, [
+          { label: "Open", action: () => this.host.resume(folder, session) },
+          { label: "Preview", action: () => this.host.preview(folder, session) },
+        ]),
+      );
       list.append(b);
     }
     out.push(list);

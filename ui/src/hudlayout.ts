@@ -3,18 +3,8 @@ import { pref, prefJson, setPref, setPrefJson } from "./prefs";
 
 /**
  * The right panel's own layout: how tall the operator part is (dragged on
- * the line above the tabs) and which tabs show. Both are kept, and saved
- * with a layout.
+ * the line above the tabs) and which tabs show. Both are kept.
  */
-export interface HudState {
-  /** Height of the operator part in px; null = as tall as its content. */
-  top: number | null;
-  /** Tabs turned off ("files", "git", "log", "ctx", "vision"). */
-  hidden: string[];
-  /** The tab shown. */
-  tab: string;
-}
-
 const TABS: [string, string][] = [
   ["files", "Files"],
   ["plan", "Plan"],
@@ -139,7 +129,8 @@ export class HudLayout {
     const hidden = this.hidden();
     showMenu(event, [
       ...TABS.map(([id, label]) => ({
-        label: `${hidden.includes(id) ? "  " : "✓ "}${label}`,
+        label,
+        checked: !hidden.includes(id),
         action: () => {
           const now = this.hidden();
           setPrefJson("hudTabsHidden", now.includes(id) ? now.filter((t) => t !== id) : [...now, id]);
@@ -169,19 +160,4 @@ export class HudLayout {
     ]);
   }
 
-  /** For saving with a layout. */
-  snapshot(): HudState {
-    const tab = TABS.find(([id]) => this.tabButton(id).getAttribute("aria-selected") === "true")?.[0] ?? "files";
-    return { top: pref("hudTop") ? Number(pref("hudTop")) : null, hidden: this.hidden(), tab };
-  }
-
-  /** Put back a saved layout's panel. */
-  apply(state: HudState): void {
-    setPrefJson("hudTabsHidden", state.hidden ?? []);
-    setPref("hudTop", state.top === null || state.top === undefined ? "" : String(state.top));
-    this.applyTop(state.top ?? null);
-    if (state.tab && !(state.hidden ?? []).includes(state.tab)) this.tabButton(state.tab)?.click();
-    this.applyTabs();
-    this.onResize();
-  }
 }

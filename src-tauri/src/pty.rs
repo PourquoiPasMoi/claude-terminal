@@ -159,8 +159,9 @@ pub fn pty_spawn(
         if focus {
             cmd.env("CLAUDE_CODE_NO_FLICKER", "1");
         }
-        // One Claude across the computers: the app's MCP tools.
-        if crate::brain::enabled(&app) {
+        // One Claude across the computers, and the other agents connected
+        // to the app: its MCP tools.
+        if crate::brain::enabled(&app) || crate::agents::any_connected(&app) {
             match hooks.write_mcp_config(id) {
                 Ok(path) => {
                     cmd.arg("--mcp-config");
@@ -183,11 +184,15 @@ pub fn pty_spawn(
         cmd.arg(arg);
     }
 
-    let dir = cwd
-        .map(PathBuf::from)
-        .filter(|p| p.is_dir())
+    let dir = cwd.map(PathBuf::from).filter(|p| p.is_dir());
+    // Files of a folder opened in a terminal may be edited in the app.
+    if let Some(dir) = &dir {
+        crate::edits::pane_opened(id, dir);
+    }
+    let dir = dir
         .or_else(|| std::env::var_os("USERPROFILE").map(PathBuf::from))
         .or_else(|| std::env::var_os("HOME").map(PathBuf::from));
+    crate::agents::pane_opened(&app, id, dir.as_deref());
     if let Some(dir) = dir {
         cmd.cwd(dir);
     }

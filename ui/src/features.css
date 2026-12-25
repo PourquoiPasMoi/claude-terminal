@@ -45,9 +45,6 @@
 #cost:hover {
   background: rgba(var(--fg-rgb), 0.06);
 }
-#cost:hover dt::after {
-  content: " ▸";
-}
 
 /* ---- HUD tabs: four of them ------------------------------------------------ */
 .hud-tabs button {
@@ -142,7 +139,6 @@
 }
 .git-msg,
 .side-search input,
-.layout-edit input,
 .snippet input,
 .snippet textarea,
 #palette input {
@@ -164,7 +160,6 @@
 }
 .git-msg:focus,
 .side-search input:focus,
-.layout-edit input:focus,
 .snippet input:focus,
 .snippet textarea:focus {
   border-color: var(--fg);
@@ -292,69 +287,6 @@ mark {
 }
 .project.dash .proj-name b {
   color: var(--bright);
-}
-.layouts {
-  flex: none;
-  max-height: 40%;
-  display: flex;
-  flex-direction: column;
-  border-top: 1px solid var(--line);
-}
-.layouts-head {
-  flex: none;
-  display: flex;
-  justify-content: space-between;
-  align-items: stretch;
-  min-height: 28px;
-}
-.layouts-title {
-  padding: 0 10px;
-  letter-spacing: 0.14em;
-  color: var(--dim);
-}
-.layouts-title:hover {
-  color: var(--bright);
-}
-.layouts-list {
-  min-height: 0;
-  margin: 0;
-  padding: 0 0 6px;
-  list-style: none;
-  overflow-y: auto;
-}
-.layout {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  width: 100%;
-  padding: 4px 10px 4px 22px;
-  text-align: left;
-  color: var(--fg);
-}
-.layout:hover {
-  background: rgba(var(--fg-rgb), 0.08);
-}
-.layout b {
-  flex: 1;
-  min-width: 0;
-  font-weight: normal;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-.layout span {
-  font-size: 10px;
-  color: var(--dim);
-}
-.layout.armed b {
-  color: var(--alert);
-}
-.layout-edit {
-  padding: 3px 10px 3px 22px;
-}
-.layout-edit input {
-  width: 100%;
-  padding: 3px 6px;
 }
 
 /* ---- viewer: diffs and panels ---------------------------------------------- */
@@ -1446,7 +1378,7 @@ input.switch.danger:checked::after {
   opacity: 0.6;
 }
 
-/* The bell in the title bar and its list. */
+/* The bell and its list. */
 .toggle.bell {
   position: relative;
   display: inline-flex;
@@ -1466,13 +1398,11 @@ input.switch.danger:checked::after {
   color: var(--bg);
   background: var(--alert);
 }
+/* Where it sits and how tall it may be follow the bell (notices.ts). */
 .notices {
   position: fixed;
   z-index: 95;
-  top: calc(var(--bar) + 2px);
-  right: 8px;
   width: min(420px, calc(100vw - 16px));
-  max-height: min(560px, calc(100vh - var(--bar) - 16px));
   display: flex;
   flex-direction: column;
   background: var(--bg);
@@ -1480,7 +1410,6 @@ input.switch.danger:checked::after {
   box-shadow:
     0 0 18px rgba(var(--fg-rgb), 0.14),
     0 10px 30px rgba(0, 0, 0, 0.7);
-  animation: set-fade 0.1s ease-out;
 }
 .notices-head {
   flex: none;
@@ -1592,6 +1521,12 @@ input.switch.danger:checked::after {
 .notice-go:hover {
   color: var(--bg);
   background: var(--fg);
+}
+
+/* The session timer while nothing is being counted. */
+#stat-uptime.paused,
+.pane-up.paused {
+  opacity: 0.45;
 }
 
 /* The code two computers show while they are being connected. */

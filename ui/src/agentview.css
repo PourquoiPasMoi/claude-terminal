@@ -1,0 +1,596 @@
+/* The agent view and the agent rows in the sidebar. Colours come from the
+   Studio and Noir tokens when a design sets them, else from the theme. */
+
+.av,
+.av-group,
+.tc,
+.ch-strip {
+  --av-text: var(--s-text, var(--bright));
+  --av-soft: var(--s-soft, var(--fg));
+  --av-faint: var(--s-faint, var(--dim));
+  --av-line: var(--s-line, var(--line));
+  --av-hover: var(--s-hover, rgba(var(--fg-rgb), 0.08));
+  --av-active: var(--s-active, rgba(var(--fg-rgb), 0.14));
+  --av-accent: var(--clay, var(--fg));
+  --av-ok: var(--nr-ok, var(--fg));
+  --av-bad: var(--nr-bad, var(--alert));
+  --av-ease: var(--s-ease, ease-out);
+  font-variant-numeric: tabular-nums;
+}
+.av [hidden],
+.av-group [hidden] {
+  display: none !important;
+}
+
+/* ---- status icons ------------------------------------------------------ */
+.av-status {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  color: var(--av-faint);
+}
+.av-status.running {
+  color: var(--av-accent);
+  animation: av-turn 2.4s linear infinite;
+}
+.av-status.waiting {
+  color: var(--av-accent);
+}
+.av-status.completed {
+  color: var(--av-ok);
+}
+.av-status.failed {
+  color: var(--av-bad);
+}
+@keyframes av-turn {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes av-in {
+  from {
+    opacity: 0;
+    transform: translateY(-3px);
+  }
+}
+.av-in {
+  animation: av-in 160ms var(--av-ease);
+}
+
+/* ---- sidebar rows ------------------------------------------------------ */
+.av-group {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+.av-finished {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.av-row,
+.av-fold {
+  width: 100%;
+  min-width: 0;
+  border: 0;
+  border-radius: 5px;
+  font: inherit;
+  text-align: left;
+  background: none;
+  cursor: pointer;
+  transition:
+    background-color 140ms var(--av-ease),
+    color 140ms var(--av-ease);
+}
+.av-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 5px 8px 5px calc(26px + var(--av-depth, 0) * 12px);
+  color: var(--av-soft);
+}
+.av-row .av-status {
+  height: 17px;
+}
+.av-row[aria-current="true"] {
+  color: var(--av-text);
+  background: var(--av-active);
+}
+.av-row:hover,
+.av-fold:hover {
+  color: var(--av-text);
+  background: var(--av-hover);
+}
+.av-row:focus-visible,
+.av-fold:focus-visible,
+.av-tab:focus-visible,
+.av-file-head:focus-visible,
+.av-file-open:focus-visible {
+  outline: 2px solid var(--av-accent);
+  outline-offset: -2px;
+}
+.av-row-main {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+}
+.av-row-title,
+.av-row-sub {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.av-row-title {
+  font-size: 12.5px;
+  line-height: 17px;
+}
+.av-row-sub {
+  font-size: 11px;
+  line-height: 15px;
+  color: var(--av-faint);
+}
+/* In a narrow sidebar the type gives way, so time and tokens stay readable. */
+.av-row-sub {
+  display: flex;
+}
+.av-row-sub > span {
+  flex: none;
+}
+.av-row-sub > span:first-child {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.av-row-sub > span + span::before {
+  content: "·";
+  margin: 0 5px;
+}
+.av-fold {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px 4px 26px;
+  font-size: 11.5px;
+  color: var(--av-faint);
+}
+.av-fold-failed {
+  margin-left: auto;
+  color: var(--av-bad);
+}
+
+/* ---- stop -------------------------------------------------------------- */
+.av-item {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+.av-item .av-row {
+  flex: 1 1 0;
+}
+.av-stop {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 26px;
+  height: 26px;
+  margin-right: 4px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  font: inherit;
+  color: var(--av-faint);
+  background: none;
+  cursor: pointer;
+  transition:
+    background-color 140ms var(--av-ease),
+    color 140ms var(--av-ease),
+    opacity 140ms var(--av-ease);
+}
+/* The viewer's own header button styles must not reach this one. */
+#viewer #viewer-body .av-head-stop {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  width: auto;
+  margin: 0 0 0 auto;
+  padding: 0 10px 0 8px;
+  border: 1px solid var(--av-line);
+  border-radius: 5px;
+  font-size: 12px;
+  letter-spacing: normal;
+  text-transform: none;
+  color: var(--av-soft);
+  background: none;
+}
+#viewer #viewer-body .av-head-stop:hover:not(:disabled) {
+  color: var(--av-text);
+  background: var(--av-hover);
+}
+.av-stop:hover:not(:disabled) {
+  color: var(--av-text);
+  background: var(--av-hover);
+}
+.av-stop:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.av-stop:focus-visible {
+  outline: 2px solid var(--av-accent);
+  outline-offset: -2px;
+}
+
+/* ---- the view ---------------------------------------------------------- */
+#viewer-body.agent {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  overflow: hidden;
+  white-space: normal;
+}
+.av {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 0;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  color: var(--av-text);
+}
+.av-head {
+  flex: none;
+  padding: 12px 18px 10px;
+}
+/* The viewer styles its own bar as "#viewer header": this one is not it. */
+#viewer #viewer-body .av-head {
+  display: block;
+  height: auto;
+  border: 0;
+}
+.av-line {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.av-mark {
+  display: grid;
+  flex: none;
+}
+.av-title {
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 22px;
+}
+.av-meta {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 16px;
+  margin: 2px 0 0 28px;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--av-faint);
+}
+.av-word.running {
+  color: var(--av-accent);
+}
+.av-word.failed {
+  color: var(--av-bad);
+}
+.av-tabs {
+  display: flex;
+  flex: none;
+  gap: 4px;
+  padding: 0 14px 6px;
+  border-bottom: 1px solid var(--av-line);
+}
+.av-tab {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 28px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 5px;
+  font: inherit;
+  font-size: 12.5px;
+  color: var(--av-faint);
+  background: none;
+  cursor: pointer;
+  transition:
+    background-color 140ms var(--av-ease),
+    color 140ms var(--av-ease);
+}
+.av-tab:hover {
+  color: var(--av-text);
+  background: var(--av-hover);
+}
+.av-tab[aria-selected="true"] {
+  color: var(--av-text);
+  background: var(--av-active);
+}
+.av-tab-count {
+  font-size: 11px;
+  color: var(--av-faint);
+}
+.av-tab-count:empty {
+  display: none;
+}
+/* Both panels keep their layout, so the conversation keeps its scroll place. */
+.av-body {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+.av-panel {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  transition: opacity 140ms var(--av-ease);
+}
+.av-panel.off {
+  visibility: hidden;
+  opacity: 0;
+  pointer-events: none;
+  transition: none;
+}
+
+/* ---- activity: the chat view, to read only ----------------------------- */
+.av .chat {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+.av .chat > :is(.ch-input, .ch-status, .ch-wait) {
+  display: none !important;
+}
+.av .chat > .ch-follow {
+  bottom: 14px !important;
+}
+.av .ch-option {
+  pointer-events: none;
+}
+/* The first message is the task the agent was given, not something you typed. */
+body .av .chat .ch-list .ch-user {
+  max-width: none;
+  margin-left: 0;
+}
+.av .ch-list > .ch-empty {
+  margin: 24px auto;
+  padding: 0;
+  border: 0;
+  text-align: center;
+  font-size: 12.5px;
+  color: var(--av-faint);
+}
+.av .ch-list > .ch-empty > * {
+  display: none;
+}
+.av .ch-list > .ch-empty::after {
+  content: "Nothing recorded yet.";
+}
+
+/* ---- files changed ----------------------------------------------------- */
+.av-files {
+  overflow-y: auto;
+  padding: 8px 12px 16px;
+}
+.av-files-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.av-file-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  border-radius: 5px;
+  transition: background-color 140ms var(--av-ease);
+}
+.av-file-row:hover {
+  background: var(--av-hover);
+}
+.av-file-head,
+.av-file-open {
+  border: 0;
+  border-radius: 5px;
+  font: inherit;
+  background: none;
+  cursor: pointer;
+}
+.av-file-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
+  padding: 6px 8px;
+  text-align: left;
+  color: var(--av-soft);
+}
+.av-file-name {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+}
+.av-file-name b {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--av-text);
+}
+.av-file-name small {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 11px;
+  color: var(--av-faint);
+}
+.av-counts {
+  display: flex;
+  flex: none;
+  gap: 8px;
+  font-size: 11.5px;
+}
+.av-counts .add {
+  color: var(--av-ok);
+}
+.av-counts .del {
+  color: var(--av-bad);
+}
+.av-file-open {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 26px;
+  margin-right: 2px;
+  padding: 0;
+  color: var(--av-faint);
+}
+.av-file-open:hover {
+  color: var(--av-text);
+  background: var(--av-active);
+}
+.av-diff {
+  margin: 4px 0 10px 28px;
+  padding: 6px 0;
+  overflow: hidden;
+  border: 1px solid var(--av-line);
+  border-radius: 6px;
+}
+.av-diff .ch-diff {
+  margin: 0;
+  border-left: 0;
+  background: none;
+}
+.av-diff .ch-diff + .ch-diff {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--av-line);
+}
+.av-note {
+  margin: 6px 10px;
+  font-size: 11.5px;
+  color: var(--av-faint);
+}
+
+.av-file-head.bare {
+  padding-left: 28px;
+}
+.av-file-kind {
+  flex: none;
+  font-size: 11.5px;
+  color: var(--av-faint);
+}
+
+/* ---- pictures a run made ----------------------------------------------- */
+.av-images {
+  overflow-y: auto;
+  gap: 14px;
+  padding: 14px 18px 18px;
+}
+.av-image {
+  flex: none;
+  margin: 0;
+  overflow: hidden;
+  border: 1px solid var(--av-line);
+  border-radius: 6px;
+}
+.av-thumb {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  min-height: 90px;
+  padding: 10px;
+  border: 0;
+  background: none;
+  cursor: zoom-in;
+}
+.av-thumb img {
+  display: block;
+  max-width: 100%;
+  max-height: 340px;
+  border-radius: 4px;
+}
+.av-image-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px 6px 12px;
+  border-top: 1px solid var(--av-line);
+}
+.av-image-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 12px;
+  color: var(--av-soft);
+}
+.av-image-btn {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 9px;
+  border: 1px solid var(--av-line);
+  border-radius: 4px;
+  font: inherit;
+  font-size: 12px;
+  color: var(--av-soft);
+  background: none;
+  cursor: pointer;
+  transition:
+    background-color 140ms var(--av-ease),
+    color 140ms var(--av-ease);
+}
+.av-image-btn:hover {
+  color: var(--av-text);
+  background: var(--av-hover);
+}
+.av-thumb:focus-visible,
+.av-image-btn:focus-visible {
+  outline: 2px solid var(--av-accent);
+  outline-offset: -2px;
+}
+
+body.ic-calm .av-status.running,
+body.ic-calm .av-in {
+  animation: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .av-status.running,
+  .av-in {
+    animation: none;
+  }
+  .av-row,
+  .av-fold,
+  .av-tab,
+  .av-panel,
+  .av-file-row,
+  .av-image-btn,
+  .av-stop {
+    transition: none;
+  }
+}

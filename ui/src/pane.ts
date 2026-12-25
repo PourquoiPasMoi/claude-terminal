@@ -1,6 +1,9 @@
-import type { Backend, HookEvent } from "./backend";
+import type { SubAgent } from "./agentview";
+import type { AgentRun, Backend, HookEvent, ChatProjectMade } from "./backend";
 import { ChatView } from "./chat";
 import { mod } from "./platform";
+import { folderName, isChat } from "./chats";
+import { closeEffort, effortName, openEffort } from "./effortslider";
 import { EFFORTS, launchArgs, launchEffort, launchFocus, launchModel, MODELS, modelLabel, skipPermissions } from "./launch";
 import { mascot } from "./mascot";
 import { closeMenu, menuOpenFrom, showMenuBelow } from "./menu";
@@ -11,8 +14,11 @@ import { WorkPanel } from "./work";
 import { ProjectMap } from "./map";
 import { enterMapFull, exitMapFull, isMapFull } from "./mapfull";
 import { clipImage, mayHoldImage } from "./clipimage";
+import { sideScroll } from "./sidescroll";
 import { PlanView } from "./plan";
 import { type RepoMode, RepoView } from "./repo";
+import { glyph, glyphHTML } from "./icons";
+import { openTrace } from "./agenttrace";
 
 export interface PaneHost {
   backend: Backend;
@@ -25,6 +31,10 @@ export interface PaneHost {
   cwdChanged(pane: Pane): void;
   /** Show a file in the viewer. */
   openFile(pane: Pane, path: string): void;
+  /** Turn the chat in this pane into a project. */
+  makeProject(pane: Pane): void;
+  /** Show what an agent of this conversation is doing, read only. */
+  openAgent(pane: Pane, transcript: string, agent: SubAgent): void;
   /** Show a pasted image full size. */
   openImage(src: string, title: string, path: string): void;
   /** Show text that is not a file here (a file as it is on GitHub). */
@@ -55,22 +65,19 @@ export function chatDefault(): boolean {
   return loadPref("chatView", "1") === "1";
 }
 
+const headIcon = (name: string, word: string) => `${glyphHTML(name, 14)}<span>${word}</span>`;
 const ICONS = {
-  remote:
-    '<svg viewBox="0 0 14 12"><path d="M4.5 0.5h5v11h-5z"/><path class="fill" d="M6 9.5h2v1H6z"/><path d="M11 3.5a3 3 0 0 1 0 5M12.6 2a5 5 0 0 1 0 8"/></svg><span>REMOTE</span>',
-  chat: '<svg viewBox="0 0 14 12"><path d="M1.5 1.5h11v7h-6l-3 2.5v-2.5h-2z"/></svg><span>CHAT</span>',
-  terminal: '<svg viewBox="0 0 14 12"><path d="M1.5 1.5h11v9h-11z"/><path d="M3.5 4.5l2 1.5-2 1.5M7 8h3"/></svg><span>TERMINAL</span>',
-  work: '<svg viewBox="0 0 14 12"><path d="M1.5 1.5h11v9h-11zM1.5 7h11"/><path class="fill" d="M2.5 8h9v1.5h-9z"/></svg><span>WORK</span>',
-  right:
-    '<svg viewBox="0 0 14 12"><path d="M1.5 1.5h11v9h-11zM7 1.5v9"/><path class="fill" d="M8 2.5h3.5v7H8z"/></svg><span>SPLIT RIGHT</span>',
-  down: '<svg viewBox="0 0 14 12"><path d="M1.5 1.5h11v9h-11zM1.5 6h11"/><path class="fill" d="M2.5 7h9v2.5h-9z"/></svg><span>SPLIT DOWN</span>',
-  close: '<svg viewBox="0 0 14 12"><path d="M4 2.5l6 7M10 2.5l-6 7"/></svg><span>CLOSE</span>',
-  map: '<svg viewBox="0 0 14 12"><path d="M1 1.5h4v3H1zM9 1.5h4v3H9zM5 7.5h4v3H5zM5 3h4M3 4.5l3 3M11 4.5l-3 3"/></svg><span>MAP</span>',
-  local:
-    '<svg viewBox="0 0 14 12"><path d="M1.5 2.5h4l1 1h6v6.5h-11z"/><path d="M4 7h6"/></svg><span>LOCAL</span>',
-  github:
-    '<svg viewBox="0 0 14 12"><path d="M7 0.8a5.4 5.4 0 0 0-1.7 10.5c.3 0 .4-.1.4-.3v-1c-1.5.3-1.8-.7-1.8-.7-.3-.6-.6-.8-.6-.8-.5-.3 0-.3 0-.3.5 0 .8.6.8.6.5.8 1.3.6 1.6.4 0-.3.2-.6.4-.7-1.2-.1-2.4-.6-2.4-2.6 0-.6.2-1 .5-1.4 0-.1-.2-.7.1-1.4 0 0 .4-.1 1.5.5a5 5 0 0 1 2.7 0c1-.6 1.5-.5 1.5-.5.3.7.1 1.3 0 1.4.4.4.6.8.6 1.4 0 2-1.3 2.5-2.4 2.6.2.2.4.5.4 1v1.5c0 .2.1.3.4.3A5.4 5.4 0 0 0 7 .8z"/></svg><span>GITHUB</span>',
-  plan: '<svg viewBox="0 0 14 12"><path d="M1.5 1.5h2v2h-2zM1.5 5h2v2h-2zM1.5 8.5h2v2h-2zM5.5 2.5h7M5.5 6h7M5.5 9.5h5"/></svg><span>PLAN</span>',
+  remote: headIcon("remote", "REMOTE"),
+  chat: headIcon("chat", "CHAT"),
+  terminal: headIcon("terminal", "TERMINAL"),
+  work: headIcon("work", "WORK"),
+  right: headIcon("splitRight", "SPLIT RIGHT"),
+  down: headIcon("splitDown", "SPLIT DOWN"),
+  close: headIcon("close", "CLOSE"),
+  map: headIcon("map", "MAP"),
+  local: headIcon("local", "LOCAL"),
+  github: headIcon("github", "GITHUB"),
+  plan: headIcon("plan", "PLAN"),
 };
 
 // Escape sequences and control characters, removed before counting text.
@@ -172,6 +179,14 @@ export class Pane {
   private resume: string | null;
   /** Id of the conversation last resumed here, until hooks report the real one. */
   private resumed: string | null = null;
+  /** File of the conversation being reopened, shown until Claude reports its own. */
+  private history: string | null = null;
+  /** A first message is waiting for Claude to start. */
+  private queued = false;
+  private restarting = false;
+  private stopButton!: HTMLButtonElement;
+  /** Runs of connected agents in this session that have not ended. */
+  private runs = new Set<string>();
 
   constructor(
     private host: PaneHost,
@@ -224,7 +239,7 @@ export class Pane {
     this.pickButton.type = "button";
     this.pickButton.className = "pane-pick";
     this.pickButton.setAttribute("aria-haspopup", "menu");
-    this.pickButton.addEventListener("click", () => this.openPicker());
+    this.pickButton.addEventListener("click", (event) => this.openPicker(event));
     head.append(this.pickButton);
     this.model.pick = { ...this.pick };
     this.drawPick();
@@ -246,12 +261,12 @@ export class Pane {
     this.planButton = button(ICONS.plan, "This project's plans: what is done and what is left", () => this.showPlan());
     this.chatButton.classList.add("pane-mode-btn");
     this.termButton.classList.add("pane-mode-btn");
-    this.mapButton.classList.add("pane-mode-btn");
-    this.planButton.classList.add("pane-mode-btn");
+    this.mapButton.classList.add("pane-mode-btn", "pane-project-only");
+    this.planButton.classList.add("pane-mode-btn", "pane-project-only");
     this.localButton = button(ICONS.local, "Local: this project's repository on your drive", () => this.showRepo("local"));
     this.githubButton = button(ICONS.github, "GitHub: the real repository online, as GitHub shows it", () => this.showRepo("github"));
-    this.localButton.classList.add("pane-mode-btn");
-    this.githubButton.classList.add("pane-mode-btn");
+    this.localButton.classList.add("pane-mode-btn", "pane-project-only");
+    this.githubButton.classList.add("pane-mode-btn", "pane-project-only");
     this.remoteButton = button(ICONS.remote, "Remote Control", () => this.toggleRemote());
     this.remoteButton.classList.add("pane-remote-btn");
     this.drawRemote();
@@ -259,6 +274,14 @@ export class Pane {
     workButton.classList.add("pane-work-btn");
     button(ICONS.right, "Split right (Ctrl+Shift+D)", () => this.host.shortcut(this, "split-right")).classList.add("pane-split-right");
     button(ICONS.down, "Split down (Ctrl+Shift+E)", () => this.host.shortcut(this, "split-down")).classList.add("pane-split-down");
+    button(headIcon("history", "TRACE"), "Trace: the last turn on a timeline", () =>
+      openTrace(this.shownTranscript, folderName(this.cwd) || "Claude Terminal"),
+    ).classList.add("pane-trace-btn");
+    button(headIcon("folder", "PROJECT"), "Make this chat a project", () => this.host.makeProject(this)).classList.add("pane-project-btn");
+    // Kept out of sight: the header's "more" menu presses it.
+    this.stopButton = button(ICONS.close, "Stop task", () => this.stopTask());
+    this.stopButton.classList.add("pane-stop-btn");
+    this.stopButton.disabled = true;
     button(ICONS.close, "Close terminal (Ctrl+Shift+W)", () => this.host.shortcut(this, "close")).classList.add("pane-close-btn");
 
     const body = document.createElement("div");
@@ -289,6 +312,7 @@ export class Pane {
     this.trayLabel = trayLabel;
     this.trayToggle = trayClear;
     this.tray.append(trayLabel, this.trayList, trayClear);
+    sideScroll(this.trayList, this.tray);
 
     const divider = document.createElement("div");
     divider.className = "work-divider";
@@ -307,6 +331,7 @@ export class Pane {
       showTerminal: () => this.setChat(false),
       openFile: (path) => this.host.openFile(this, path),
       openPath: (path: string) => this.host.backend.openPath(path),
+      openUrl: (url: string) => void this.host.backend.openUrl(url),
       revealPath: (path: string) => this.host.backend.revealFile(path),
       relative: (path) => this.model.relative(path),
       pasteImage: (file) => this.saveImage(file),
@@ -320,6 +345,16 @@ export class Pane {
           .readFile(path)
           .then((view) => (view.kind === "image" ? view.data : null))
           .catch(() => null),
+      agents: {
+        subAgents: (transcript) => this.host.backend.subAgents(transcript),
+        runs: (sessionId) => this.host.backend.agentRuns(sessionId),
+        stop: (id) => this.host.backend.agentStop(id),
+        peek: async (agent, offset) => {
+          if (!agent.provider) return this.host.backend.chatSince(agent.transcript, offset, true);
+          return this.host.backend.agentRunSince(agent.id, offset);
+        },
+        open: (transcript, agent) => this.host.openAgent(this, transcript, agent),
+      },
     });
     body.append(termBox, this.chat.el, this.tray, divider, this.work.el);
     this.el.append(head, body);
@@ -394,12 +429,12 @@ export class Pane {
         // Background tasks end with a notification in the conversation:
         // keep reading it (less often) so the operator panel hears about it.
         if (this.model.background.size && ++this.quietPolls % 4 === 0) {
-          this.chat.setTranscript(this.model.transcript);
+          this.chat.setTranscript(this.shownTranscript);
           void this.chat.poll();
         }
         return;
       }
-      this.chat.setTranscript(this.model.transcript);
+      this.chat.setTranscript(this.shownTranscript);
       void this.chat.poll();
       this.chat.update(this.model);
       this.chat.terminalAsks(false);
@@ -420,7 +455,7 @@ export class Pane {
     this.chatButton.setAttribute("aria-pressed", String(on));
     this.termButton.setAttribute("aria-pressed", String(!on));
     if (on) {
-      this.chat.setTranscript(this.model.transcript);
+      this.chat.setTranscript(this.shownTranscript);
       this.chat.update(this.model);
       void this.chat.poll();
     }
@@ -440,6 +475,7 @@ export class Pane {
 
   /** Show the project map of this terminal's folder (Claude keeps running behind it). */
   showMap(): void {
+    if (isChat(this.cwd)) return;
     if (!this.map) {
       this.map = new ProjectMap({
         backend: this.host.backend,
@@ -472,6 +508,7 @@ export class Pane {
 
   /** Show this project's plans at full height (Claude keeps running behind them). */
   showPlan(): void {
+    if (isChat(this.cwd)) return;
     if (isMapFull(this.el)) this.leaveMapFull();
     if (!this.plan) {
       const list = document.createElement("ol");
@@ -506,6 +543,7 @@ export class Pane {
 
   /** The LOCAL or GITHUB view of this project's repository. */
   showRepo(mode: RepoMode): void {
+    if (isChat(this.cwd)) return;
     if (isMapFull(this.el)) this.leaveMapFull();
     if (!this.repo) {
       this.repo = new RepoView({
@@ -592,11 +630,117 @@ export class Pane {
     return this.running;
   }
 
+  /** Claude's screen says it is in plan mode. */
+  get planMode(): boolean {
+    return this.running && /plan mode on/i.test(this.view.screenText(6));
+  }
+
   /** Id of the Claude conversation running here, when known. */
+  /** A connected agent's run started, moved on or ended. */
+  runChanged(run: AgentRun): void {
+    if (run.pane === this.sessionId && (run.status === "waiting" || run.status === "running")) this.runs.add(run.id);
+    else this.runs.delete(run.id);
+    this.chat.runChanged(run);
+  }
+
   get conversation(): string | null {
     const t = this.model.transcript;
     if (t) return t.replace(/\\/g, "/").split("/").pop()!.replace(/\.jsonl$/, "");
-    return this.resumed;
+    // While it is still starting, the one being reopened.
+    return this.resumed ?? this.resume;
+  }
+
+  /**
+   * Nothing would be lost by putting another conversation here: Claude is not
+   * working or asking, nothing runs behind it, nothing typed or attached waits
+   * to be sent, and it is not being followed from a phone by choice. (The
+   * conversation itself stays saved.)
+   */
+  get idle(): boolean {
+    // Not running: there is nothing to lose.
+    if (!this.running && !this.queued) return true;
+    return (
+      !this.model.busy &&
+      !this.queued &&
+      !this.runs.size &&
+      !this.images.length &&
+      !this.chat.draft &&
+      !this.model.tasks().some((task) => !task.ended) &&
+      !(this.remote && loadPref("remoteDefault", "0") !== "1")
+    );
+  }
+
+  /** Closing it or leaving it must not end it. */
+  get keeps(): boolean {
+    return !this.idle;
+  }
+
+  /** Claude, or something it started, is still at work in this conversation. */
+  get unfinished(): boolean {
+    if (this.queued || this.spawning || this.restarting) return true;
+    return this.running && (this.model.busy || this.runs.size > 0 || this.model.tasks().some((task) => !task.ended));
+  }
+
+  /**
+   * This chat becomes a project: Claude is stopped, `move` takes the
+   * conversation to the project folder, and it carries on there, with what
+   * was on screen still on screen.
+   */
+  async becomeProject(move: (positions: number[]) => Promise<ChatProjectMade>): Promise<ChatProjectMade> {
+    const id = this.conversation;
+    this.history = this.shownTranscript;
+    this.restarting = true;
+    let moved: { path: string; positions: number[] } | undefined;
+    try {
+      await this.stop();
+      const made = await move(await this.chat.hold());
+      moved = { path: made.transcript, positions: made.offsets };
+      this.cwd = made.cwd;
+      this.history = made.transcript;
+      this.model.transcript = made.transcript;
+      this.model.setCwd(made.cwd);
+      this.showCwd();
+      this.host.cwdChanged(this);
+      return made;
+    } finally {
+      this.chat.release(moved);
+      this.restarting = false;
+      // Where the move failed, it carries on where it was.
+      if (id && !this.disposed) {
+        this.resume = id;
+        void this.start();
+      }
+    }
+  }
+
+  /** Claude is being started here. */
+  get starting(): boolean {
+    return this.spawning || this.restarting;
+  }
+
+  /** Interrupt the turn Claude is on, as Esc does. */
+  stopTask(): void {
+    if (this.running && this.model.busy) this.host.backend.write(this.sessionId, "\x1b");
+  }
+
+  /** Back on screen after running out of sight. */
+  returned(): void {
+    requestAnimationFrame(() => {
+      this.fit();
+      this.redraw();
+      this.chat.bottom();
+      this.focus();
+    });
+  }
+
+  /** Put the conversation being reopened on screen while Claude starts. */
+  expect(transcript: string): void {
+    this.history = transcript;
+    if (this.el.classList.contains("chat-on")) this.chat.setTranscript(this.shownTranscript);
+  }
+
+  private get shownTranscript(): string | null {
+    return this.model.transcript ?? this.history;
   }
 
   focus(): void {
@@ -608,7 +752,8 @@ export class Pane {
   }
 
   fit(): void {
-    this.view.fit();
+    // Out of sight it has no size to fit to.
+    if (this.el.isConnected) this.view.fit();
   }
 
   /**
@@ -647,6 +792,7 @@ export class Pane {
   showActivity(): void {
     this.el.dataset.activity = this.model.activity;
     this.el.classList.toggle("working", this.model.working);
+    this.stopButton.disabled = !this.model.busy;
   }
 
   /** Show or hide the work panel under this terminal. */
@@ -692,7 +838,7 @@ export class Pane {
 
   /** The name the session gets in the Claude app: the project folder. */
   private remoteName(): string {
-    return this.cwd.replace(/[\\/]+$/, "").split(/[\\/]/).pop() || "Claude Terminal";
+    return folderName(this.cwd) || "Claude Terminal";
   }
 
   private drawRemote(): void {
@@ -738,10 +884,29 @@ export class Pane {
     }
   }
 
+  /** Waiting under the start page: no Claude runs until something is chosen there. */
+  blank = false;
+
+  /** Start the conversation this terminal was waiting for. */
+  begin(cwd: string, resume: string | null = null): void {
+    const moved = cwd !== this.cwd;
+    this.cwd = cwd;
+    this.resume = resume;
+    if (moved) {
+      this.model.setCwd(cwd);
+      this.showCwd();
+      if (this.el.classList.contains("map-on")) void this.map?.open(cwd);
+      if (this.el.classList.contains("plan-on")) this.showPlan();
+    }
+    void this.start();
+    this.host.cwdChanged(this);
+  }
+
   /** Send a prompt as soon as Claude has started (a few seconds after launch). */
   sendWhenReady(text: string): void {
     const began = Date.now();
     let readyTicks = 0;
+    this.queued = true;
     const tick = () => {
       // Only once Claude is up and waiting for a prompt, never while it
       // asks something first (trust this folder?): the text and its Enter
@@ -750,10 +915,12 @@ export class Pane {
       const ready = this.running && Date.now() - began > 1500 && !QUESTION.test(screen) && (this.sessionStarted || READY.test(screen));
       readyTicks = ready ? readyTicks + 1 : 0;
       if (readyTicks >= 2) {
+        this.queued = false;
         this.say(text);
         return;
       }
       if (Date.now() - began < 10 * 60_000) window.setTimeout(tick, 500);
+      else this.queued = false;
     };
     window.setTimeout(tick, 500);
   }
@@ -812,6 +979,7 @@ export class Pane {
     sep.textContent = "/";
     const e = document.createElement("span");
     e.textContent = effort;
+    e.className = "pick-effort";
     this.pickButton.replaceChildren(m, sep, e);
     this.pickButton.title =
       `Model: ${model}
@@ -820,8 +988,27 @@ Thinking effort: ${effort}
       (this.running ? "Click to change it for this conversation" : "Click to choose what this terminal starts with");
   }
 
-  private openPicker(): void {
+  /** How hard Claude thinks, on its slider. */
+  private openEffortPanel(): void {
+    const usual = launchEffort();
+    openEffort(this.pickButton, {
+      value: this.pick.effort,
+      recommended: usual,
+      caption: usual ? "Your default" : "Recommended",
+      note: `Higher effort lets Claude think longer before answering, so replies take more time and usage. Auto leaves it to Claude Code. Changes ${this.running ? "this conversation" : "what this terminal starts with"}.`,
+      onCommit: (id) => this.choose("effort", id),
+    });
+  }
+
+  private openPicker(event: Event): void {
     const b = this.pickButton;
+    // The effort word opens its slider; the rest of the control, the list.
+    if ((event.target as Element).closest(".pick-effort")) {
+      closeMenu();
+      this.openEffortPanel();
+      return;
+    }
+    closeEffort();
     if (menuOpenFrom(b)) {
       closeMenu();
       return;
@@ -836,13 +1023,7 @@ Thinking effort: ${effort}
         action: () => this.choose("model", id),
       })),
       "-",
-      { heading: "THINKING EFFORT" },
-      ...EFFORTS.map(([id, label, text]) => ({
-        label,
-        title: text,
-        checked: this.pick.effort === id,
-        action: () => this.choose("effort", id),
-      })),
+      { label: "Thinking effort…", hint: effortName(this.pick.effort), action: () => this.openEffortPanel() },
     ]);
     // The menu removes itself; drop the pressed look once it is gone.
     const watch = window.setInterval(() => {
@@ -851,6 +1032,13 @@ Thinking effort: ${effort}
         window.clearInterval(watch);
       }
     }, 150);
+  }
+
+  /** The model and effort to start with, chosen before there is a session. */
+  prefer(pick: { model: string; effort: string }): void {
+    this.pick = { ...pick };
+    this.model.pick = { ...pick };
+    this.drawPick();
   }
 
   /** Switch the running conversation now; either way it is kept for restarts. */
@@ -873,12 +1061,19 @@ Thinking effort: ${effort}
 
   private showCwd(): void {
     // Only the folder's name: the full path is in the tooltip.
-    this.cwdLabel.textContent = this.cwd.replace(/[\\/]+$/, "").split(/[\\/]/).pop() || this.cwd;
-    this.cwdLabel.parentElement!.title = `${this.cwd}\nClick to change the project folder`;
+    const chat = isChat(this.cwd);
+    this.cwdLabel.textContent = folderName(this.cwd);
+    this.cwdLabel.parentElement!.title = chat
+      ? "A chat outside any project. Click to open a project folder here"
+      : `${this.cwd}\nClick to change the project folder`;
+    // A chat has no project to map, plan or browse.
+    this.el.classList.toggle("is-chat", chat);
+    if (chat) this.el.classList.remove("map-on", "plan-on", "repo-on");
   }
 
   async start(): Promise<void> {
     if (this.disposed) return;
+    this.blank = false;
     const mine = ++this.generation;
     const { backend } = this.host;
     const term = this.view.term;
@@ -901,6 +1096,7 @@ Thinking effort: ${effort}
         onData: (bytes) => {
           if (mine !== this.generation) return;
           term.write(bytes);
+          this.model.heardAt = Date.now();
           const a = this.model.activity;
           if (a === "thinking" || a === "writing") {
             const text = this.decoder.decode(bytes, { stream: true });
@@ -959,7 +1155,10 @@ Thinking effort: ${effort}
   async relaunch(): Promise<void> {
     this.relaunchWhenIdle = false;
     const id = this.conversation;
+    this.history = this.shownTranscript;
+    this.restarting = true;
     await this.stop();
+    this.restarting = false;
     if (id) this.resume = id;
     await this.start();
   }
@@ -1009,10 +1208,13 @@ Thinking effort: ${effort}
   /** Bring back the counters, log and files of a reopened conversation. */
   private async restoreHistory(id: string): Promise<void> {
     const { backend, theme } = this.host;
+    const mine = this.generation;
     try {
       const session = (await backend.listSessions(this.cwd)).find((s) => s.id === id);
       if (!session) return;
       const { turns } = await backend.readSession(session.path);
+      // Something else runs here by now.
+      if (mine !== this.generation) return;
       const time = (iso: string) => {
         const d = new Date(iso);
         return Number.isNaN(d.getTime()) ? "" : d.toLocaleTimeString([], { hour12: false });
@@ -1071,10 +1273,11 @@ Thinking effort: ${effort}
   }
 
   private async chooseFolder(): Promise<void> {
-    const picked = await this.host.backend.pickFolder(localStorage.getItem("projectsRoot") || this.cwd);
+    const picked = await this.host.backend.pickFolder(localStorage.getItem("projectsRoot") || (isChat(this.cwd) ? "" : this.cwd));
     if (!picked || picked === this.cwd) return;
     this.cwd = picked;
     this.resumed = null;
+    this.history = null;
     this.model.setCwd(picked);
     this.showCwd();
     if (this.el.classList.contains("map-on")) void this.map?.open(picked);
@@ -1087,7 +1290,7 @@ Thinking effort: ${effort}
   /** Dropped files: attached to the next chat message, or typed into the terminal as paths. */
   pasteFiles(paths: string[]): void {
     const chatOn = this.el.classList.contains("chat-on");
-    if (!chatOn && !this.running) return;
+    if (this.blank || (!chatOn && !this.running)) return;
     const fresh = paths.filter((p) => !this.images.some((a) => a.path === p));
     if (!fresh.length) return;
     if (chatOn) {
@@ -1164,7 +1367,7 @@ Thinking effort: ${effort}
     const remove = document.createElement("button");
     remove.type = "button";
     remove.className = "attach-remove";
-    remove.textContent = "×";
+    remove.append(glyph("close", 10));
     // In the terminal the path is already typed into Claude's prompt: only the preview can go.
     remove.title = this.el.classList.contains("chat-on") ? "Remove" : "Remove the preview (delete the path from the prompt yourself)";
     remove.setAttribute("aria-label", `Remove ${fileName(path)}`);

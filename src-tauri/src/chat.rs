@@ -19,7 +19,7 @@ const MAX_FIRST_READ: u64 = 6 * 1024 * 1024;
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ChatEntry {
-    /// "user", "text", "tool", "result" or "note".
+    /// "user", "text", "thought", "tool", "result" or "note".
     kind: &'static str,
     /// Entry id, so nothing is shown twice.
     uuid: String,
@@ -33,6 +33,9 @@ pub struct ChatEntry {
     input: Value,
     /// For "result": the tool failed.
     error: bool,
+    /// For the result of an edit: where it landed, as hunks with line numbers.
+    #[serde(skip_serializing_if = "Value::is_null")]
+    detail: Value,
 }
 
 #[derive(Serialize)]
@@ -94,14 +97,41 @@ fn entry(kind: &'static str, uuid: String, time: &str) -> ChatEntry {
         tool_id: String::new(),
         input: Value::Null,
         error: false,
+        detail: Value::Null,
     }
+}
+
+/// Most lines of one change passed on, and the longest of them (characters).
+const MAX_PATCH_LINES: usize = 600;
+const MAX_PATCH_WIDTH: usize = 400;
+
+/// The hunks Claude Code recorded for an edit.
+fn patch(v: &Value) -> Value {
+    let Some(Value::Array(hunks)) = v.pointer("/toolUseResult/structuredPatch") else { return Value::Null };
+    let mut left = MAX_PATCH_LINES;
+    let mut out = Vec::new();
+    for hunk in hunks {
+        let Some(lines) = hunk.get("lines").and_then(Value::as_array) else { continue };
+        let lines: Vec<String> = lines
+            .iter()
+            .take(left)
+            .filter_map(Value::as_str)
+            .map(|line| line.chars().take(MAX_PATCH_WIDTH).collect())
+            .collect();
+        if lines.is_empty() {
+            break;
+        }
+        left -= lines.len();
+        out.push(json!({ "old": hunk.get("oldStart"), "new": hunk.get("newStart"), "lines": lines }));
+    }
+    if out.is_empty() { Value::Null } else { Value::Array(out) }
 }
 
 /// A message typed while Claude was still working: Claude Code keeps it as
 /// an attachment line ("queued_command"), not as a user entry.
-fn queued_line(line: &str, out: &mut Vec<ChatEntry>) {
+fn queued_line(line: &str, agent: bool, out: &mut Vec<ChatEntry>) {
     let Ok(v) = serde_json::from_str::<Value>(line) else { return };
-    if v.get("isSidechain").and_then(Value::as_bool).unwrap_or(false) {
+    if !agent && v.get("isSidechain").and_then(Value::as_bool).unwrap_or(false) {
         return;
     }
     let Some(att) = v.get("attachment") else { return };
@@ -132,9 +162,10 @@ fn queued_line(line: &str, out: &mut Vec<ChatEntry>) {
     out.push(e);
 }
 
-fn parse_line(line: &str, out: &mut Vec<ChatEntry>) {
+/// `agent`: the file is a sub-agent's own, where every line is a sidechain one.
+fn parse_line(line: &str, agent: bool, out: &mut Vec<ChatEntry>) {
     if line.contains("\"queued_command\"") && line.contains("\"type\":\"attachment\"") {
-        queued_line(line, out);
+        queued_line(line, agent, out);
         return;
     }
     let is_user = line.contains("\"type\":\"user\"");
@@ -142,7 +173,7 @@ fn parse_line(line: &str, out: &mut Vec<ChatEntry>) {
         return;
     }
     let Ok(v) = serde_json::from_str::<Value>(line) else { return };
-    if v.get("isSidechain").and_then(Value::as_bool).unwrap_or(false) {
+    if !agent && v.get("isSidechain").and_then(Value::as_bool).unwrap_or(false) {
         return;
     }
     let uuid = v.get("uuid").and_then(Value::as_str).unwrap_or("").to_string();
@@ -162,6 +193,7 @@ fn parse_line(line: &str, out: &mut Vec<ChatEntry>) {
                 e.tool_id = block.get("tool_use_id").and_then(Value::as_str).unwrap_or("").to_string();
                 e.error = block.get("is_error").and_then(Value::as_bool).unwrap_or(false);
                 e.text = cut(&result_text(block), MAX_RESULT);
+                e.detail = patch(&v);
                 out.push(e);
             }
             if any {
@@ -188,6 +220,12 @@ fn parse_line(line: &str, out: &mut Vec<ChatEntry>) {
                 e.text = cut(text, MAX_FIELD);
                 out.push(e);
             }
+            // Often empty: Claude Code does not always keep the words.
+            Some("thinking") => {
+                let mut e = entry("thought", format!("{uuid}:{i}"), time);
+                e.text = cut(block.get("thinking").and_then(Value::as_str).unwrap_or("").trim(), MAX_FIELD);
+                out.push(e);
+            }
             Some("tool_use") => {
                 let mut e = entry("tool", format!("{uuid}:{i}"), time);
                 e.name = block.get("name").and_then(Value::as_str).unwrap_or("tool").to_string();
@@ -203,7 +241,7 @@ fn parse_line(line: &str, out: &mut Vec<ChatEntry>) {
 /// Everything added to a conversation file since `offset`. Only whole lines
 /// are read; a line still being written is picked up next time.
 #[tauri::command(async)]
-pub fn chat_since(path: String, offset: u64) -> Result<ChatChunk, String> {
+pub fn chat_since(path: String, offset: u64, agent: Option<bool>) -> Result<ChatChunk, String> {
     let mut file = File::open(&path).map_err(|e| format!("Cannot open the conversation: {e}"))?;
     let len = file.metadata().map_err(|e| e.to_string())?.len();
     if offset >= len {
@@ -230,7 +268,7 @@ pub fn chat_since(path: String, offset: u64) -> Result<ChatChunk, String> {
     let text = String::from_utf8_lossy(&bytes[from..end]);
     let mut entries = Vec::new();
     for line in text.lines() {
-        parse_line(line, &mut entries);
+        parse_line(line, agent == Some(true), &mut entries);
     }
     Ok(ChatChunk { entries, offset: start + end as u64, skipped, start: start + from as u64 })
 }
@@ -242,7 +280,7 @@ const OLDER_READ: u64 = 2 * 1024 * 1024;
 /// them, for showing older messages a piece at a time. `start` says where
 /// they begin; 0 means the conversation's start is reached.
 #[tauri::command(async)]
-pub fn chat_before(path: String, before: u64) -> Result<ChatChunk, String> {
+pub fn chat_before(path: String, before: u64, agent: Option<bool>) -> Result<ChatChunk, String> {
     let mut file = File::open(&path).map_err(|e| format!("Cannot open the conversation: {e}"))?;
     let len = file.metadata().map_err(|e| e.to_string())?.len();
     let before = before.min(len);
@@ -260,7 +298,7 @@ pub fn chat_before(path: String, before: u64) -> Result<ChatChunk, String> {
     let mut entries = Vec::new();
     if from < bytes.len() {
         for line in String::from_utf8_lossy(&bytes[from..]).lines() {
-            parse_line(line, &mut entries);
+            parse_line(line, agent == Some(true), &mut entries);
         }
     }
     Ok(ChatChunk { entries, offset: before, skipped: first > 0, start: first })
@@ -284,12 +322,12 @@ mod tests {
         }
         std::fs::write(&path, &text).unwrap();
         let p = path.to_string_lossy().to_string();
-        let first = super::chat_since(p.clone(), 0).unwrap();
+        let first = super::chat_since(p.clone(), 0, None).unwrap();
         assert!(first.skipped);
         let mut seen: Vec<String> = first.entries.iter().map(|e| e.uuid.clone()).collect();
         let mut before = first.start;
         while before > 0 {
-            let chunk = super::chat_before(p.clone(), before).unwrap();
+            let chunk = super::chat_before(p.clone(), before, None).unwrap();
             assert!(chunk.start < before);
             let mut older: Vec<String> = chunk.entries.iter().map(|e| e.uuid.clone()).collect();
             older.append(&mut seen);
@@ -304,24 +342,66 @@ mod tests {
     #[test]
     fn lines() {
         let mut out = Vec::new();
-        parse_line(r#"{"type":"user","uuid":"u1","timestamp":"t","message":{"content":"fix it"}}"#, &mut out);
+        parse_line(r#"{"type":"user","uuid":"u1","timestamp":"t","message":{"content":"fix it"}}"#, false, &mut out);
         parse_line(
             r#"{"type":"assistant","uuid":"a1","timestamp":"t","message":{"content":[{"type":"text","text":"Sure."},{"type":"tool_use","id":"x","name":"Bash","input":{"command":"ls"}}]}}"#,
+            false,
             &mut out,
         );
         parse_line(
             r#"{"type":"user","uuid":"u2","timestamp":"t","message":{"content":[{"type":"tool_result","tool_use_id":"x","content":"a.txt"}]}}"#,
+            false,
             &mut out,
         );
         let kinds: Vec<_> = out.iter().map(|e| e.kind).collect();
         assert_eq!(kinds, ["user", "text", "tool", "result"]);
         parse_line(
             r#"{"type":"attachment","uuid":"q1","timestamp":"t","attachment":{"type":"queued_command","prompt":"and this too","commandMode":"prompt"}}"#,
+            false,
             &mut out,
         );
         assert_eq!(out.last().map(|e| (e.kind, e.text.as_str())), Some(("user", "and this too")));
         assert_eq!(out[3].tool_id, "x");
         assert_eq!(out[3].text, "a.txt");
+    }
+
+    /// Thoughts are kept, and an edit's answer says where it landed.
+    #[test]
+    fn thoughts_and_patches() {
+        let mut out = Vec::new();
+        parse_line(
+            r#"{"type":"assistant","uuid":"a1","timestamp":"t","message":{"content":[{"type":"thinking","thinking":" look first "}]}}"#,
+            false,
+            &mut out,
+        );
+        parse_line(
+            r#"{"type":"user","uuid":"u1","timestamp":"t","message":{"content":[{"type":"tool_result","tool_use_id":"x","content":"ok"}]},"toolUseResult":{"structuredPatch":[{"oldStart":4,"newStart":4,"oldLines":1,"newLines":1,"lines":["-a","+b"]}]}}"#,
+            false,
+            &mut out,
+        );
+        assert_eq!((out[0].kind, out[0].text.as_str()), ("thought", "look first"));
+        assert_eq!(out[1].detail[0]["new"], 4);
+        assert_eq!(out[1].detail[0]["lines"][1], "+b");
+    }
+
+    /// A sub-agent's file is all sidechain lines: shown only when asked for.
+    #[test]
+    fn sidechain_lines() {
+        let lines = [
+            r#"{"isSidechain":true,"type":"user","uuid":"u1","timestamp":"t","message":{"content":"look"}}"#,
+            r#"{"isSidechain":true,"type":"assistant","uuid":"a1","timestamp":"t","message":{"content":[{"type":"text","text":"Found."}]}}"#,
+            r#"{"isSidechain":true,"type":"attachment","uuid":"q1","timestamp":"t","attachment":{"type":"queued_command","prompt":"more"}}"#,
+        ];
+        let path = std::env::temp_dir().join(format!("ct-chat-agent-{}.jsonl", std::process::id()));
+        std::fs::write(&path, lines.join("\n") + "\n").unwrap();
+        let p = path.to_string_lossy().to_string();
+        let end = std::fs::metadata(&path).unwrap().len();
+        assert!(super::chat_since(p.clone(), 0, None).unwrap().entries.is_empty());
+        assert!(super::chat_since(p.clone(), 0, Some(false)).unwrap().entries.is_empty());
+        assert_eq!(super::chat_since(p.clone(), 0, Some(true)).unwrap().entries.len(), 3);
+        assert!(super::chat_before(p.clone(), end, None).unwrap().entries.is_empty());
+        assert_eq!(super::chat_before(p, end, Some(true)).unwrap().entries.len(), 3);
+        std::fs::remove_file(&path).ok();
     }
 }
 

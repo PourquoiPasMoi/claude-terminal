@@ -1,0 +1,271 @@
+/* The start page (Studio and Noir): it lies over the middle of the window,
+   above the terminal that waits for it and under the file viewer. */
+
+body.skin-studio #work {
+  position: relative;
+}
+body.skin-studio #work > #viewer {
+  z-index: 3;
+}
+body.skin-studio .start-page {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  overflow: auto;
+  padding: 32px 24px;
+  background: var(--s-page);
+}
+body.skin-studio .start-page[hidden] {
+  display: none;
+}
+.sp-col {
+  width: min(672px, 100%);
+  margin: auto 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  animation: sp-in 220ms ease-out both;
+}
+.sp-col > * {
+  flex: none;
+}
+/* The figure's canvas has room around it for jumps; the page does not need it. */
+.sp-stage {
+  display: grid;
+  place-items: center;
+  height: 112px;
+}
+.sp-avatar {
+  display: block;
+  margin: -20px 0;
+}
+.sp-hello {
+  margin: 14px 0 30px;
+  font: 400 36px/1.2 "Source Serif 4", "Iowan Old Style", Georgia, serif;
+  letter-spacing: -0.015em;
+  color: var(--s-text);
+  text-align: center;
+}
+.sp-last {
+  position: relative;
+  display: inline-block;
+}
+.sp-swoosh {
+  position: absolute;
+  left: -4%;
+  bottom: -11px;
+  width: 110%;
+  height: 18px;
+  overflow: visible;
+  fill: none;
+  stroke: var(--clay);
+  stroke-width: 2.5;
+  stroke-linecap: round;
+}
+.sp-swoosh path {
+  vector-effect: non-scaling-stroke;
+}
+.sp-box {
+  width: 100%;
+  padding: 4px 0 0;
+  border: 1px solid var(--s-line-strong);
+  border-radius: 6px;
+  background: var(--s-card);
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.22);
+  cursor: text;
+  transition: border-color 160ms ease;
+}
+.sp-box:focus-within {
+  border-color: rgba(255, 255, 255, 0.28);
+}
+.sp-files {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 12px 0;
+}
+.sp-files[hidden] {
+  display: none;
+}
+.sp-file {
+  position: relative;
+}
+.sp-file img {
+  display: block;
+  width: 64px;
+  height: 64px;
+  object-fit: cover;
+  border: 1px solid var(--s-line-strong);
+  border-radius: 6px;
+}
+.sp-file button {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: rgba(0, 0, 0, 0.66);
+  color: #fff;
+  cursor: pointer;
+}
+body.skin-studio textarea.sp-input {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 52px;
+  max-height: 220px;
+  resize: none;
+  padding: 12px 16px 4px;
+  border: 0;
+  outline: 0;
+  box-shadow: none;
+  background: transparent;
+  font: 400 15px/1.55 var(--font);
+  color: var(--s-text);
+}
+.sp-bar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 10px 10px;
+}
+.sp-space {
+  flex: 1;
+  align-self: stretch;
+}
+.sp-tool,
+.sp-model {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 32px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--s-soft);
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+.sp-tool {
+  width: 32px;
+  padding: 0;
+}
+.sp-model {
+  gap: 5px;
+  padding: 0 9px;
+  font: 500 12.5px var(--font);
+}
+.sp-model i {
+  font-style: normal;
+  color: var(--s-faint);
+}
+.sp-tool:hover,
+.sp-model:hover {
+  color: var(--s-text);
+  background: var(--s-hover);
+}
+.sp-send {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  margin-left: 4px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: rgba(var(--clay-rgb), 0.3);
+  color: rgba(255, 255, 255, 0.55);
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+.sp-send.ready {
+  background: var(--clay);
+  color: #fff;
+}
+.sp-note {
+  max-width: 100%;
+  margin: 14px 0 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: 400 12px var(--font);
+  color: var(--s-faint);
+}
+.sp-chips {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 14px;
+}
+.sp-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  max-width: 220px;
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--s-line-strong);
+  border-radius: 6px;
+  background: none;
+  font: 400 13px var(--font);
+  color: var(--s-soft);
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
+}
+.sp-chip span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sp-chip .ic {
+  flex: none;
+}
+.sp-chip:hover {
+  color: var(--s-text);
+  background: var(--s-hover);
+}
+.sp-chip[aria-checked="true"] {
+  border-color: rgba(var(--clay-rgb), 0.75);
+  background: rgba(var(--clay-rgb), 0.14);
+  color: var(--s-text);
+}
+.sp-chip[aria-checked="true"] .ic {
+  color: var(--clay);
+}
+.sp-tool:focus-visible,
+.sp-model:focus-visible,
+.sp-send:focus-visible,
+.sp-chip:focus-visible,
+.sp-file button:focus-visible {
+  outline: 2px solid rgba(var(--clay-rgb), 0.75);
+  outline-offset: 1px;
+}
+@keyframes sp-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sp-col {
+    animation: none;
+  }
+}
+
+/* Settings > General: each design shows the start choice it has. */
+body:not(.skin-studio) #row-on-start,
+body.skin-studio #row-latest,
+body.skin-studio.on-start-page #row-dash-start {
+  display: none !important;
+}

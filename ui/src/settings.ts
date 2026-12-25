@@ -7,8 +7,12 @@ import { clack, PROFILES, sampleReply, soundProfile, ui } from "./sound";
 import { internetOn, learnOn, type Network } from "./network";
 import { isWindows, mod } from "./platform";
 import { themes } from "./themes";
+import { figureChoice } from "./particlefigure";
 import { skin, type Skin } from "./skin";
 import { confirmBox } from "./confirm";
+import { effortName, openEffort } from "./effortslider";
+import { chevron, glyph } from "./icons";
+import { agentsSection, type AgentsHost } from "./agentsettings";
 
 export interface SettingsHost {
   /** Type a command into the focused terminal. False if it isn't running. */
@@ -31,6 +35,20 @@ function chip(label: string, title: string, pressed: boolean, onClick: () => voi
 }
 
 const el = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
+
+/** The icon of each tab of the settings page. */
+const TAB_ICONS: Record<string, string> = {
+  general: "settings",
+  look: "palette",
+  sound: "sound",
+  notify: "bell",
+  network: "computer",
+  agents: "bot",
+  commands: "terminal",
+  prompts: "bookmark",
+  keys: "keyboard",
+  updates: "download",
+};
 
 function load(key: string): string | null {
   try {
@@ -91,6 +109,7 @@ export class Settings {
     focus.addEventListener("change", () => setLaunch("launchFocus", focus.checked ? "1" : "0"));
     this.renderCommands();
     this.renderLook();
+    el("set-main").append(agentsSection(this.agentsHost()));
     this.setupNav();
     watchPrefs((key) => {
       if (key === "theme" || key === "fontSize" || key === "fontFamily" || key === "operator" || key === "rainOpacity") this.renderLook();
@@ -221,7 +240,7 @@ export class Settings {
     window.addEventListener(
       "keydown",
       (event) => {
-        if (event.key === "Escape" && this.isOpen) {
+        if (event.key === "Escape" && this.isOpen && !document.querySelector(".confirm-shade")) {
           event.preventDefault();
           event.stopPropagation();
           this.close();
@@ -237,6 +256,31 @@ export class Settings {
       window.setTimeout(() => this.autoCheck(), 5000);
       window.setInterval(() => this.autoCheck(), 15 * 60 * 1000);
     }
+  }
+
+  /** What Settings > Agents needs from the backend. */
+  private agentsHost(): AgentsHost {
+    const backend = this.backend;
+    return {
+      status: () => backend.agentsStatus(),
+      installPlan: (id) => backend.agentInstallPlan(id),
+      install: (id, onLine) => backend.agentInstall(id, onLine),
+      login: (id) => backend.agentLogin(id),
+      loginCancel: (id) => backend.agentLoginCancel(id),
+      logout: (id) => backend.agentLogout(id),
+      connect: (id, on) => backend.agentConnect(id, on),
+      usage: (id) => backend.agentUsage(id),
+      // Classic writes its questions in capitals; the other designs as typed.
+      confirm: (title, text, action) => {
+        const caps = skin() === "classic";
+        return confirmBox({
+          title: caps ? title.toUpperCase() : title,
+          text,
+          action: caps ? action.toUpperCase() : action,
+          cancel: caps ? "CANCEL" : "Cancel",
+        });
+      },
+    };
   }
 
   /** Optional open/close animation (morph.ts). `close` must call `done` once. */
@@ -610,6 +654,12 @@ export class Settings {
     const saved = load("settingsTab");
     if (saved && document.querySelector(`.set-pane[data-tab="${saved}"]`)) this.tab = saved;
     for (const button of document.querySelectorAll<HTMLButtonElement>(".set-tab")) {
+      // The label gets its own box, so a design can capitalise its first letter.
+      const label = document.createElement("span");
+      label.className = "set-tab-label";
+      label.textContent = button.firstChild?.textContent?.trim() ?? "";
+      button.firstChild?.replaceWith(label);
+      button.prepend(glyph(TAB_ICONS[button.dataset.tab ?? ""] ?? "settings", 14));
       button.addEventListener("click", () => {
         this.search.value = "";
         this.showTab(button.dataset.tab ?? "general");
@@ -825,8 +875,9 @@ export class Settings {
         ),
       ),
     );
-    const operator = pref("operator") === "orb" ? "orb" : "claude";
+    const operator = figureChoice();
     el("set-operator").replaceChildren(
+      chip("PARTICLE AGENT", "A bust made of particles that shows what Claude is doing", operator === "particle", () => setPref("operator", "particle")),
       chip("CLAUDE", "The pixel Claude acting out what it is doing", operator === "claude", () => setPref("operator", "claude")),
       chip("ORB", "The spinning glyph orb", operator === "orb", () => setPref("operator", "orb")),
     );
@@ -889,6 +940,22 @@ export class Settings {
     const modes = el("set-mode");
     const efforts = el("set-effort");
     const modeHint = el("set-mode-hint");
+    const effortButton: HTMLButtonElement = chip("", "", false, () =>
+      openEffort(effortButton, {
+        value: launchEffort(),
+        recommended: "",
+        caption: "Recommended",
+        note: "Higher effort lets Claude think longer before answering, so replies take more time and usage. Auto leaves it to Claude Code. Used when a new terminal starts.",
+        onCommit: (id) => {
+          setLaunch("launchEffort", id);
+          draw();
+        },
+      }),
+    );
+    effortButton.classList.add("eff-field");
+    effortButton.removeAttribute("aria-pressed");
+    effortButton.setAttribute("aria-haspopup", "dialog");
+    efforts.replaceChildren(effortButton);
     const draw = () => {
       const model = launchModel();
       const mode = launchMode();
@@ -901,14 +968,8 @@ export class Settings {
         ),
       );
       const effort = launchEffort();
-      efforts.replaceChildren(
-        ...EFFORTS.map(([id, label, text]) =>
-          chip(label, text, id === effort, () => {
-            setLaunch("launchEffort", id);
-            draw();
-          }),
-        ),
-      );
+      effortButton.title = EFFORTS.find(([id]) => id === effort)?.[2] ?? "";
+      effortButton.replaceChildren(effortName(effort), chevron(true, 12));
       modes.replaceChildren(
         ...MODES.map(([id, label, text]) => {
           const b = chip(label, text, id === mode, () => {

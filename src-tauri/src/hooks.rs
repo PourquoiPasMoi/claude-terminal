@@ -101,7 +101,8 @@ impl HookServer {
     /// The MCP config passed to `claude --mcp-config`: the app's own tools
     /// (shared memory, the other computers' projects and conversations).
     pub fn write_mcp_config(&self, session: u32) -> io::Result<PathBuf> {
-        let url = format!("http://127.0.0.1:{}/mcp/{}", self.port, self.token);
+        // The session says which conversation a call comes from.
+        let url = format!("http://127.0.0.1:{}/mcp/{}/{}", self.port, self.token, session);
         let config = json!({ "mcpServers": { "claude-terminal": { "type": "http", "url": url } } });
         let dir = std::env::temp_dir().join("claude-terminal");
         std::fs::create_dir_all(&dir)?;
@@ -123,8 +124,9 @@ impl HookServer {
             );
         }
         // The app's own MCP tools run without asking (they only read, and
-        // write to the shared memory folder).
-        let mut settings = json!({ "hooks": hooks, "permissions": { "allow": ["mcp__claude-terminal"] } });
+        // write to the shared memory folder), by name. Handing work to
+        // another agent is asked about by the app itself (agents.rs).
+        let mut settings = json!({ "hooks": hooks, "permissions": permissions() });
         if focus {
             settings["viewMode"] = json!("focus");
         }
@@ -137,11 +139,30 @@ impl HookServer {
     }
 }
 
+fn permissions() -> Value {
+    let names: Vec<String> = crate::brain::quiet_tools().into_iter().map(|n| format!("mcp__claude-terminal__{n}")).collect();
+    json!({ "allow": names })
+}
+
 fn respond(stream: &mut TcpStream, status: &str) -> io::Result<()> {
     // An empty 2xx body means "no decision, carry on" to Claude Code.
     stream.write_all(
         format!("HTTP/1.1 {status}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").as_bytes(),
     )?;
+    stream.flush()
+}
+
+/// What a UserPromptSubmit hook answers to add text to Claude's context.
+fn context(note: &str) -> Value {
+    json!({ "hookSpecificOutput": { "hookEventName": "UserPromptSubmit", "additionalContext": note } })
+}
+
+fn answer(stream: &mut TcpStream, body: &Value) -> io::Result<()> {
+    let bytes = serde_json::to_vec(body).unwrap_or_default();
+    stream.write_all(
+        format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", bytes.len()).as_bytes(),
+    )?;
+    stream.write_all(&bytes)?;
     stream.flush()
 }
 
@@ -173,9 +194,9 @@ fn handle(mut stream: TcpStream, app: &AppHandle, token: &str) -> io::Result<()>
     let method = parts.next().unwrap_or("");
     let path = parts.next().unwrap_or("");
 
-    // The MCP server for Claude's sessions: /mcp/<token> (brain.rs).
-    let mcp_path = format!("/mcp/{token}");
-    if path == mcp_path {
+    // The MCP server for Claude's sessions: /mcp/<token>/<session id> (brain.rs).
+    let mcp = path.strip_prefix("/mcp/").and_then(|p| p.strip_prefix(token)).and_then(|p| if p.is_empty() { Some(None) } else { p.strip_prefix('/')?.parse::<u32>().ok().map(Some) });
+    if let Some(pane) = mcp {
         if method != "POST" {
             return respond(&mut stream, "405 Method Not Allowed");
         }
@@ -198,7 +219,7 @@ fn handle(mut stream: TcpStream, app: &AppHandle, token: &str) -> io::Result<()>
         }
         // Tools may take a while (another computer's files): no write deadline.
         stream.set_write_timeout(None)?;
-        return match crate::brain::mcp(app, &body) {
+        return match crate::brain::mcp(app, pane, &body) {
             Some(answer) => {
                 let bytes = serde_json::to_vec(&answer).unwrap_or_default();
                 stream.write_all(
@@ -237,11 +258,22 @@ fn handle(mut stream: TcpStream, app: &AppHandle, token: &str) -> io::Result<()>
         body.extend_from_slice(&buf[..n]);
     }
 
-    // Answer first so Claude is never kept waiting on the UI.
-    respond(&mut stream, "200 OK")?;
+    let payload = serde_json::from_slice::<Value>(&body);
+    // A new prompt carries along what the user edited by hand since the last.
+    // So does word that its chat became a project.
+    let note = payload.as_ref().ok().and_then(|p| {
+        let notes: Vec<String> = [crate::rehome::note_for(p), crate::edits::note_for(session, p)].into_iter().flatten().collect();
+        (!notes.is_empty()).then(|| notes.join("\n\n"))
+    });
+    match note {
+        Some(note) => answer(&mut stream, &context(&note))?,
+        // Answer first so Claude is never kept waiting on the UI.
+        None => respond(&mut stream, "200 OK")?,
+    }
 
-    if let Ok(payload) = serde_json::from_slice::<Value>(&body) {
+    if let Ok(payload) = payload {
         let event = summarize(session, &payload);
+        crate::agents::pane_event(app, session, event.transcript.as_deref());
         #[cfg(debug_assertions)]
         println!(
             "[hook] session {} {} {} {}",

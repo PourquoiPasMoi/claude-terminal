@@ -221,6 +221,42 @@ fn apply(app: &AppHandle, root: &str, op: PlanOp, by: &str) -> Result<(String, P
     Ok((said, doc))
 }
 
+/// Move the plans titled `titles` from one list to another, renumbered.
+fn transfer(from: &mut PlanDoc, to: &mut PlanDoc, titles: &[String]) -> usize {
+    let wanted: Vec<String> = titles.iter().map(|t| clean(t)).collect();
+    let (moving, staying): (Vec<Plan>, Vec<Plan>) = std::mem::take(&mut from.plans).into_iter().partition(|p| wanted.contains(&p.title));
+    from.plans = staying;
+    let count = moving.len();
+    for mut plan in moving {
+        let used = to.plans.iter().filter_map(|p| p.id.trim_start_matches('P').parse::<u32>().ok()).max().unwrap_or(0);
+        to.next = to.next.max(used) + 1;
+        plan.id = format!("P{}", to.next);
+        for (n, step) in plan.items.iter_mut().enumerate() {
+            step.id = format!("{}.{}", plan.id, n + 1);
+        }
+        to.plans.push(plan);
+    }
+    count
+}
+
+/// A chat became a project: the plans it made go there with it.
+pub(crate) fn carry(app: &AppHandle, from: &str, to: &str, titles: &[String]) -> Result<(), String> {
+    if titles.is_empty() {
+        return Ok(());
+    }
+    let _guard = LOCK.lock().map_err(|_| "busy")?;
+    let mut old = load(app, from);
+    let mut new = load(app, to);
+    if transfer(&mut old, &mut new, titles) == 0 {
+        return Ok(());
+    }
+    // Written where they go before they leave where they were.
+    save(app, to, &new)?;
+    save(app, from, &old)?;
+    let _ = app.emit("plan-changed", json!({ "root": project_key(to), "by": "you" }));
+    Ok(())
+}
+
 // ---- commands for the operator panel ----------------------------------------------
 
 #[tauri::command]
@@ -348,6 +384,18 @@ pub(crate) fn call(app: &AppHandle, name: &str, args: &Value) -> Option<Result<S
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_chats_own_plans_follow_it_into_its_project() {
+        let (mut chats, mut project) = (PlanDoc::default(), PlanDoc::default());
+        for title in ["Shop", "Another chat's"] {
+            apply_op(&mut chats, PlanOp::AddPlan { title: title.into(), steps: vec!["one".into()] }, "claude").unwrap();
+        }
+        apply_op(&mut project, PlanOp::AddPlan { title: "Already here".into(), steps: vec![] }, "you").unwrap();
+        assert_eq!(transfer(&mut chats, &mut project, &["Shop".into()]), 1);
+        assert_eq!(chats.plans.len(), 1);
+        assert_eq!((project.plans[1].id.as_str(), project.plans[1].items[0].id.as_str()), ("P2", "P2.1"));
+    }
 
     #[test]
     fn adds_and_marks_steps() {

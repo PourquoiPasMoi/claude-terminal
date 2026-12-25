@@ -2,7 +2,12 @@ import { Channel, invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import type { SubAgent } from "./agentview";
+import type { AgentInstallPlan, AgentStatus, AgentUsage } from "./agentsettings";
 import type {
+  AgentAsk,
+  AgentRun,
+  AgentRunRows,
   Backend,
   PlanDoc,
   PlanOp,
@@ -14,6 +19,10 @@ import type {
   CopyReport,
   Conversation,
   DirEntry,
+  EditorFile,
+  EditorSave,
+  FileDiff,
+  FileStat,
   FileView,
   GitStatus,
   MapScan,
@@ -41,6 +50,8 @@ import type {
   UpdateProgress,
   UsageReport,
   BiliStatus,
+  ChatProjectMade,
+  ChatProjectPlan,
 } from "./backend";
 
 type PtyMessage = ArrayBuffer | number[] | { exit: number };
@@ -48,6 +59,8 @@ type PtyMessage = ArrayBuffer | number[] | { exit: number };
 export function createBackend(): Backend {
   const appWindow = getCurrentWindow();
   const report = (what: string) => (err: unknown) => console.error(what, err);
+  /** Sign-ins cancelled while the command that starts them was still looking. */
+  const loginDropped = new Set<string>();
 
   return {
     demo: false,
@@ -107,6 +120,18 @@ export function createBackend(): Backend {
       return invoke<string>("default_cwd");
     },
 
+    chatsDir() {
+      return invoke<string>("chats_dir");
+    },
+
+    chatProjectPlan(id, title, root) {
+      return invoke<ChatProjectPlan>("chat_project_plan", { id, title, root });
+    },
+
+    chatProjectMake(id, folder, files, offsets) {
+      return invoke<ChatProjectMade>("chat_project_make", { id, folder, files, offsets });
+    },
+
     pickFolder(start) {
       return invoke<string | null>("pick_folder", { start });
     },
@@ -120,6 +145,31 @@ export function createBackend(): Backend {
 
     readFile(path) {
       return invoke<FileView>("read_file", { path });
+    },
+
+    editorFolder(dir) {
+      return invoke<void>("editor_folder", { dir });
+    },
+    editorOpen(path) {
+      return invoke<EditorFile>("editor_open", { path });
+    },
+    editorBytes(path) {
+      return invoke<ArrayBuffer>("editor_bytes", { path });
+    },
+    editorStat(path) {
+      return invoke<FileStat>("editor_stat", { path });
+    },
+    editorSave(path, text, base, encoding, force) {
+      return invoke<{ saved: boolean; hash: string }>("editor_save", { path, text, base, encoding, force });
+    },
+    editorHistory(path) {
+      return invoke<EditorSave[]>("editor_history", { path });
+    },
+    editorVersion(name) {
+      return invoke<string>("editor_version", { name });
+    },
+    editorDiff(before, after) {
+      return invoke<FileDiff>("editor_diff", { before, after });
     },
 
     listDir(path) {
@@ -146,11 +196,87 @@ export function createBackend(): Backend {
       return invoke<VisionChunk>("vision_since", { path, offset });
     },
 
-    chatSince(path, offset) {
-      return invoke<ChatChunk>("chat_since", { path, offset });
+    chatSince(path, offset, agent) {
+      return invoke<ChatChunk>("chat_since", { path, offset, agent: agent ?? false });
     },
-    chatBefore(path, before) {
-      return invoke<ChatChunk>("chat_before", { path, before });
+    chatBefore(path, before, agent) {
+      return invoke<ChatChunk>("chat_before", { path, before, agent: agent ?? false });
+    },
+
+    subAgents(transcript) {
+      return invoke<SubAgent[]>("subagents_list", { transcript });
+    },
+
+    agentsStatus() {
+      return invoke<AgentStatus[]>("agents_status");
+    },
+    agentInstallPlan(id) {
+      return invoke<AgentInstallPlan>("agent_install_plan", { id });
+    },
+    // Installing and signing in answer at once; how they end comes as an event.
+    async agentInstall(id, onLine) {
+      let finish: (ok: boolean) => void = () => {};
+      const done = new Promise<boolean>((resolve) => (finish = resolve));
+      const stop = await listen<{ id: string; line: string; done: boolean; ok: boolean }>("agent-install", ({ payload }) => {
+        if (payload.id !== id) return;
+        if (payload.line) onLine(payload.line);
+        if (payload.done) finish(payload.ok);
+      });
+      try {
+        await invoke("agent_install", { id });
+        return await done;
+      } finally {
+        stop();
+      }
+    },
+    async agentLogin(id) {
+      let finish: (ok: boolean) => void = () => {};
+      let fail: (why: string) => void = () => {};
+      const done = new Promise<boolean>((resolve, reject) => ((finish = resolve), (fail = reject)));
+      const stop = await listen<{ id: string; ok: boolean; cancelled: boolean; detail: string }>("agent-login", ({ payload }) => {
+        if (payload.id !== id) return;
+        if (payload.ok || payload.cancelled) finish(payload.ok);
+        else fail(`Sign in did not finish. ${payload.detail}`);
+      });
+      try {
+        loginDropped.delete(id);
+        await invoke("agent_login", { id });
+        if (loginDropped.has(id)) await invoke("agent_login_cancel", { id });
+        return await done;
+      } finally {
+        stop();
+      }
+    },
+    agentLoginCancel(id) {
+      loginDropped.add(id);
+      return invoke<void>("agent_login_cancel", { id });
+    },
+    async agentLogout(id) {
+      await invoke("agent_logout", { id });
+    },
+    agentConnect(id, on) {
+      return invoke<void>("agent_connect", { id, on });
+    },
+    agentUsage(id) {
+      return invoke<AgentUsage | null>("agent_usage", { id });
+    },
+    agentRuns(sessionId) {
+      return invoke<AgentRun[]>("agent_runs", { sessionId });
+    },
+    agentRunSince(id, offset) {
+      return invoke<AgentRunRows>("agent_run_since", { id, offset });
+    },
+    agentStop(id) {
+      return invoke<void>("agent_stop", { id });
+    },
+    agentAnswer(ask, allow, remember) {
+      return invoke<void>("agent_answer", { ask, allow, remember });
+    },
+    onAgentAsk(listener) {
+      listen<AgentAsk>("agent-ask", (event) => listener(event.payload)).catch(report("listen"));
+    },
+    onAgentRun(listener) {
+      listen<AgentRun>("agent-run", (event) => listener(event.payload)).catch(report("listen"));
     },
 
     readSession(path) {

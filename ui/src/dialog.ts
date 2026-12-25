@@ -8,11 +8,11 @@ export class Dialog {
   /** Called when the dialog goes away, however it was closed. */
   onClose: () => void = () => {};
 
-  constructor(title: string) {
+  constructor(title: string, className = "") {
     this.shade = document.createElement("div");
     this.shade.className = "confirm-shade";
     this.box = document.createElement("div");
-    this.box.className = "confirm-box net-dialog";
+    this.box.className = `confirm-box net-dialog ${className}`.trim();
     this.box.setAttribute("role", "dialog");
     this.box.setAttribute("aria-modal", "true");
     this.heading = document.createElement("b");
@@ -86,6 +86,17 @@ export class Dialog {
     this.row.append(b);
     if (kind === "primary") queueMicrotask(() => b.focus());
     return b;
+  }
+
+  /** Content the helpers above do not make. */
+  add(el: HTMLElement): void {
+    this.body.append(el);
+  }
+
+  /** While something runs that must not be interrupted: Escape does nothing. */
+  lock(on: boolean): void {
+    this.box.classList.toggle("locked", on);
+    for (const el of this.box.querySelectorAll<HTMLInputElement | HTMLButtonElement>("input, button")) el.disabled = on;
   }
 
   /** Start over with new content, keeping the dialog on screen. */

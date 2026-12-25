@@ -434,7 +434,7 @@ fn stats_of(cache: &UsageCache) -> Vec<ProjectStat> {
     let mut out = Vec::new();
     for project in projects.flatten() {
         let dir = project.path();
-        if !dir.is_dir() {
+        if !dir.is_dir() || crate::chats::is_store(&dir) {
             continue;
         }
         let mut files = Vec::new();
@@ -565,7 +565,7 @@ pub fn usage_history(cache: State<'_, UsageCache>, since: String) -> Vec<History
     let mut rows: HashMap<(String, String, String), (f64, u64)> = HashMap::new();
     for project in projects.flatten() {
         let dir = project.path();
-        if !dir.is_dir() {
+        if !dir.is_dir() || crate::chats::is_store(&dir) {
             continue;
         }
         let mut files = Vec::new();
@@ -623,7 +623,7 @@ fn session_rows(cache: &UsageCache) -> Vec<SessionRow> {
     let mut rows: HashMap<(String, String, String, String), (f64, u64)> = HashMap::new();
     for project in projects.flatten() {
         let dir = project.path();
-        if !dir.is_dir() {
+        if !dir.is_dir() || crate::chats::is_store(&dir) {
             continue;
         }
         let mut files = Vec::new();
@@ -675,13 +675,19 @@ pub(crate) fn export(cache: &UsageCache) -> UsageExport {
 /// Claude Code names a project's folder after its path, with every
 /// character that is not a letter or digit replaced by "-".
 pub(crate) fn project_dir(cwd: &str) -> Option<PathBuf> {
-    let base = claude_dir()?;
-    let name: String = cwd
-        .trim_end_matches(['\\', '/'])
-        .chars()
-        .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
-        .collect();
-    Some(base.join("projects").join(name))
+    Some(claude_dir()?.join("projects").join(dir_name(cwd)))
+}
+
+/// That folder's name. Claude Code counts as JavaScript does, so a character
+/// outside the basic plane takes two "-".
+pub(crate) fn dir_name(cwd: &str) -> String {
+    cwd.trim_end_matches(['\\', '/'])
+        .encode_utf16()
+        .map(|unit| match u8::try_from(unit) {
+            Ok(byte) if byte.is_ascii_alphanumeric() => byte as char,
+            _ => '-',
+        })
+        .collect()
 }
 
 #[tauri::command(async)]

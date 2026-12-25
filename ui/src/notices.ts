@@ -1,9 +1,10 @@
 import type { Backend, Notice, NoticeSpec } from "./backend";
+import { popFrom } from "./morph";
 import { ago } from "./syncmark";
 
 /**
- * The notification centre: a bell in the title bar with the number of
- * entries not read yet, and a list of dated entries (newest first) kept
+ * The notification centre: a bell with the number of entries not read yet,
+ * and beside it a list of dated entries (newest first) kept
  * across restarts by the backend. Anything can post to it with `post`;
  * clicking an entry goes to what it is about.
  */
@@ -24,8 +25,6 @@ const KINDS: Record<string, string> = {
   conflict: "CONFLICT",
   held: "WAITING",
   failed: "PROBLEM",
-  online: "CONNECTED",
-  offline: "OFFLINE",
 };
 
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, className = "", text = ""): HTMLElementTagNameMap[K] => {
@@ -55,6 +54,7 @@ export class NoticeCenter {
     window.addEventListener("keydown", (event) => {
       if (event.key === "Escape" && this.panel) this.close();
     });
+    window.addEventListener("resize", () => this.place());
     void this.load();
   }
 
@@ -94,12 +94,39 @@ export class NoticeCenter {
     this.bell.setAttribute("aria-expanded", "true");
     void this.load();
     this.drawPanel();
+    this.place();
+    popFrom(this.panel, this.bell);
   }
 
   private close(): void {
-    this.panel?.remove();
+    const panel = this.panel;
+    if (!panel) return;
     this.panel = null;
     this.bell.setAttribute("aria-expanded", "false");
+    panel.style.pointerEvents = "none";
+    popFrom(panel, this.bell, () => panel.remove());
+  }
+
+  /**
+   * Beside the bell, inside the window: under it when the bell is in the
+   * title bar, otherwise to its right, growing upward from its foot.
+   */
+  private place(): void {
+    const panel = this.panel;
+    if (!panel) return;
+    const bell = this.bell.getBoundingClientRect();
+    const edge = 8;
+    const top = 44; // the title bar stays clear
+    const inBar = bell.top < top;
+    const width = panel.offsetWidth;
+    const left = inBar ? bell.right - width : bell.right + edge;
+    const foot = Math.max(edge, window.innerHeight - bell.bottom);
+    const under = bell.bottom + 6;
+    panel.style.left = `${Math.max(edge, Math.min(left, window.innerWidth - width - edge))}px`;
+    panel.style.top = inBar ? `${under}px` : "auto";
+    panel.style.bottom = inBar ? "auto" : `${foot}px`;
+    const room = window.innerHeight - (inBar ? under + edge : foot + top);
+    panel.style.maxHeight = `${Math.min(560, room)}px`;
   }
 
   private drawPanel(): void {
@@ -121,7 +148,7 @@ export class NoticeCenter {
     head.append(buttons);
 
     const list = el("ol", "notices-list");
-    if (!this.items.length) list.append(el("li", "notices-empty", "Nothing yet. Syncs, conflicts and computers coming and going show up here."));
+    if (!this.items.length) list.append(el("li", "notices-empty", "Nothing yet. Conflicts, problems and computers that need a sync show up here."));
     for (const n of this.items) list.append(this.row(n));
     panel.replaceChildren(head, list);
   }
@@ -131,7 +158,9 @@ export class NoticeCenter {
     const main = el("button", "notice-main");
     main.type = "button";
     const top = el("span", "notice-top");
-    top.append(el("i", "notice-kind", KINDS[n.kind] ?? n.kind.toUpperCase()), el("time", "notice-when", ago(n.at)));
+    const kind = KINDS[n.kind] ?? n.kind.toUpperCase();
+    const times = n.count && n.count > 1 ? ` ×${n.count}` : "";
+    top.append(el("i", "notice-kind", kind + times), el("time", "notice-when", ago(n.at)));
     (top.lastChild as HTMLElement).title = new Date(n.at).toLocaleString();
     main.append(top, el("b", "notice-title", n.title));
     if (n.body) main.append(el("span", "notice-body", n.body));

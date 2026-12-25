@@ -22,9 +22,9 @@ body.skin-studio {
   --s-line: rgba(236, 235, 232, 0.07);
   --s-line-strong: rgba(236, 235, 232, 0.1);
   --s-ease: cubic-bezier(0.22, 1, 0.36, 1);
-  --r-lg: 14px;
-  --r-md: 10px;
-  --r-sm: 8px;
+  --r-lg: 6px;
+  --r-md: 5px;
+  --r-sm: 4px;
   --bar: 40px;
   --gap: 8px;
   --line: var(--s-line);
@@ -74,9 +74,6 @@ body.skin-studio #stats dt,
 body.skin-studio #cost dt,
 body.skin-studio #ctx .label,
 body.skin-studio .hud-tabs button,
-body.skin-studio .side-head > span,
-body.skin-studio .side-add,
-body.skin-studio .layouts-head,
 body.skin-studio .ch-follow,
 body.skin-studio .ch-stop,
 body.skin-studio .ch-steps-what,
@@ -104,8 +101,6 @@ body.skin-studio #stats dt::first-letter,
 body.skin-studio #cost dt::first-letter,
 body.skin-studio #ctx .label::first-letter,
 body.skin-studio .hud-tabs button::first-letter,
-body.skin-studio .side-head > span::first-letter,
-body.skin-studio .side-add::first-letter,
 body.skin-studio .ch-follow::first-letter,
 body.skin-studio .ch-stop::first-letter,
 body.skin-studio .ch-steps-what::first-letter,
@@ -189,20 +184,6 @@ body.skin-studio #stage {
   gap: 0;
   padding: 0 10px 10px 0;
 }
-body.skin-studio #rail {
-  flex: none;
-  width: 54px;
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  align-items: center;
-  padding: 4px 0 2px;
-}
-body.skin-studio .rail-group {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
 body.skin-studio .rail-btn {
   position: relative;
   width: 36px;
@@ -225,10 +206,6 @@ body.skin-studio .rail-btn[aria-expanded="true"] {
   color: var(--s-text);
   background: var(--s-active);
 }
-body.skin-studio .rail-new {
-  color: var(--s-text);
-  margin-bottom: 6px;
-}
 body.skin-studio #bell-n {
   position: absolute;
   top: 3px;
@@ -236,7 +213,7 @@ body.skin-studio #bell-n {
   min-width: 15px;
   height: 15px;
   padding: 0 4px;
-  border-radius: 8px;
+  border-radius: 6px;
   font: 600 9.5px/15px var(--font);
   color: #fff;
   background: var(--clay);
@@ -248,120 +225,6 @@ body.skin-studio #side {
   background: transparent;
   border: 0;
   padding-right: 6px;
-}
-body.skin-studio .side-head {
-  height: 34px;
-  border-bottom: 0;
-  color: var(--s-faint);
-  align-items: center;
-  gap: 2px;
-  padding: 0 2px 0 6px;
-}
-body.skin-studio .side-head > span {
-  padding: 0 4px;
-  font-weight: 600;
-  font-size: 12px;
-}
-body.skin-studio .side-add {
-  height: 28px;
-  padding: 0 9px;
-  border: 0;
-  border-radius: var(--r-sm);
-  font-size: 12px;
-  color: var(--s-soft);
-}
-body.skin-studio .side-add:hover {
-  color: var(--s-text);
-  background: var(--s-hover);
-}
-body.skin-studio .side-search {
-  margin: 4px 4px 10px;
-  padding: 7px 11px;
-  border: 1px solid var(--s-line);
-  border-radius: var(--r-md);
-  background: rgba(255, 255, 255, 0.03);
-  color: var(--s-text);
-  font: 13px var(--font);
-}
-body.skin-studio .side-search:focus {
-  outline: none;
-  border-color: var(--s-line-strong);
-  background: rgba(255, 255, 255, 0.05);
-}
-body.skin-studio .side-search::placeholder {
-  color: var(--s-faint);
-}
-body.skin-studio .project + .project {
-  border-top: 0;
-}
-body.skin-studio .project {
-  margin: 1px 0;
-}
-body.skin-studio .proj-row {
-  height: 32px;
-  border-radius: var(--r-sm);
-}
-body.skin-studio .proj-row:hover {
-  background: var(--s-hover);
-}
-body.skin-studio .proj-name {
-  gap: 8px;
-  padding-left: 8px;
-  color: var(--s-soft);
-}
-body.skin-studio .proj-name i {
-  width: 16px;
-  height: 14px;
-  font-size: 0;
-  color: transparent;
-  background: center / 16px 14px no-repeat
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 14' fill='none' stroke='%2385817a' stroke-width='1.3' stroke-linejoin='round'%3E%3Cpath d='M1.5 2.5a1 1 0 0 1 1-1h3.4l1.6 1.8h6a1 1 0 0 1 1 1v7.2a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1z'/%3E%3C/svg%3E");
-}
-body.skin-studio .proj-name b {
-  font-weight: 500;
-}
-body.skin-studio .project.current .proj-name b,
-body.skin-studio .proj-name:hover b {
-  color: var(--s-text);
-}
-body.skin-studio .proj-btn {
-  width: 26px;
-  border-radius: 6px;
-  color: var(--s-faint);
-}
-body.skin-studio .proj-btn:hover {
-  color: var(--s-text);
-  background: var(--s-active);
-}
-body.skin-studio .sess {
-  margin: 1px 0;
-  padding: 6px 10px 6px 32px;
-  border-radius: var(--r-sm);
-  color: var(--s-soft);
-  opacity: 1;
-}
-body.skin-studio .sess:hover {
-  color: var(--s-text);
-  background: var(--s-hover);
-}
-body.skin-studio .sess.current,
-body.skin-studio .sess.active,
-body.skin-studio .sess[aria-current="true"] {
-  color: var(--s-text);
-  background: var(--s-active);
-  box-shadow: none;
-}
-body.skin-studio .sess b {
-  font-weight: 400;
-}
-body.skin-studio .sess.live i {
-  background: var(--clay);
-  box-shadow: none;
-}
-body.skin-studio .sess span,
-body.skin-studio .proj-name small {
-  font-size: 11px;
-  color: var(--s-faint);
 }
 
 /* ---- panel dividers: invisible until hovered --------------------------- */
@@ -503,7 +366,7 @@ body.skin-studio .ch-user {
   max-width: min(78%, 620px);
   margin: 26px 0 16px auto;
   padding: 10px 16px;
-  border-radius: 20px 20px 6px 20px;
+  border-radius: 6px 6px 3px 6px;
   color: #fff;
   background: var(--clay);
   box-shadow: none;
@@ -583,28 +446,6 @@ body.skin-studio .ch-link {
 }
 
 /* "Worked for ..." steps */
-body.skin-studio .ch-steps {
-  margin: 6px 0;
-}
-body.skin-studio .ch-steps-head {
-  width: fit-content;
-  max-width: 100%;
-  padding: 3px 8px 3px 0;
-  border-radius: var(--r-sm);
-  font-style: normal;
-  font-size: 13.5px;
-  color: var(--s-faint);
-}
-body.skin-studio .ch-steps-what {
-  color: var(--s-faint);
-  opacity: 1;
-}
-body.skin-studio .ch-steps-head:hover .ch-steps-what {
-  color: var(--s-text);
-}
-body.skin-studio .ch-steps-body {
-  border-left-color: var(--s-line-strong);
-}
 body.skin-studio .ch-tool-head {
   font-size: 13px;
   color: var(--s-faint);
@@ -653,7 +494,7 @@ body.skin-studio .ch-note {
   color: var(--s-faint);
 }
 body.skin-studio .ch-older {
-  border-radius: 999px;
+  border-radius: 4px;
   border: 1px solid var(--s-line-strong);
   color: var(--s-soft);
   background: var(--s-raised, transparent);
@@ -680,7 +521,7 @@ body.skin-studio .ch-follow {
   bottom: 150px;
   padding: 6px 14px;
   border: 1px solid var(--s-line-strong);
-  border-radius: 999px;
+  border-radius: 4px;
   font-size: 12px;
   color: var(--s-text);
   background: var(--s-raised);
@@ -705,7 +546,7 @@ body.skin-studio .ch-walker rect {
 }
 body.skin-studio .ch-stop {
   padding: 3px 10px;
-  border-radius: 999px;
+  border-radius: 4px;
   border: 1px solid var(--s-line-strong);
   font-size: 11.5px;
   color: var(--s-soft);
@@ -729,7 +570,7 @@ body.skin-studio .ch-wait-title {
 }
 body.skin-studio .ch-wait-actions button {
   padding: 6px 14px;
-  border-radius: 999px;
+  border-radius: 4px;
   border: 1px solid var(--s-line-strong);
   color: var(--s-text);
 }
@@ -752,7 +593,7 @@ body.skin-studio .ch-input {
   margin: 0 max(16px, calc((100% - 812px) / 2)) 16px;
   padding: 14px 12px 10px 18px;
   border: 1px solid var(--s-line-strong);
-  border-radius: 22px;
+  border-radius: 6px;
   background: var(--s-raised);
   box-shadow: 0 10px 30px rgba(0, 0, 0, 0.28);
   transition: border-color 0.15s;
@@ -807,7 +648,7 @@ body.skin-studio .st-pick-slot .pane-pick {
   height: 30px;
   padding: 0 11px;
   border: 0;
-  border-radius: 999px;
+  border-radius: 4px;
   font: 12.5px var(--font);
   color: var(--s-soft);
   background: none;
@@ -821,7 +662,7 @@ body.skin-studio .st-send {
   height: 34px;
   display: grid;
   place-items: center;
-  border-radius: 50%;
+  border-radius: 6px;
   color: var(--s-window);
   background: #6b6862;
   transition: background 0.15s, transform 0.1s;
@@ -992,7 +833,7 @@ body.skin-studio .hud-tabs button {
   height: 28px;
   padding: 0 10px;
   border: 0 !important;
-  border-radius: 999px;
+  border-radius: 4px;
   font-size: 12px;
   color: var(--s-faint);
   background: none;
@@ -1065,7 +906,7 @@ body.skin-studio #settings {
 }
 body.skin-studio .settings-panel {
   border: 1px solid var(--s-line-strong);
-  border-radius: 18px;
+  border-radius: 6px;
   background: var(--s-card);
   overflow: hidden;
   box-shadow: 0 30px 80px rgba(0, 0, 0, 0.5);
@@ -1157,7 +998,7 @@ body.skin-studio .chip {
   height: 30px;
   padding: 0 13px;
   border: 1px solid var(--s-line-strong) !important;
-  border-radius: 999px;
+  border-radius: 4px;
   font-size: 12.5px;
   color: var(--s-soft);
   background: none;
@@ -1222,8 +1063,13 @@ body.skin-studio #status {
   text-overflow: ellipsis;
 }
 body.skin-studio .set-tab {
-  display: block;
+  display: flex;
+  flex: none;
+  gap: 10px;
   width: 100%;
+}
+body.skin-studio .set-tab-label::first-letter {
+  text-transform: uppercase;
 }
 body.skin-studio .set-block > h3 {
   margin: 0;
@@ -1256,7 +1102,7 @@ body.skin-studio .ch-user {
   margin: 32px 0 12px auto;
   padding: 8px 16px;
   border: 1px solid var(--s-line);
-  border-radius: 16px 16px 4px 16px;
+  border-radius: 6px 6px 3px 6px;
   background: var(--s-raised);
 }
 body.skin-studio .ch-user,
@@ -1277,7 +1123,7 @@ body.skin-studio .ch-paste-body {
 }
 body.skin-studio .ch-thumb {
   border-color: var(--s-line-strong);
-  border-radius: 8px;
+  border-radius: 6px;
 }
 
 /* no italics, no decoration in the steps */
@@ -1288,9 +1134,6 @@ body.skin-studio .ch-tool-head *,
 body.skin-studio .ch-note,
 body.skin-studio em {
   font-style: normal;
-}
-body.skin-studio .ch-steps-head {
-  font-size: 13px;
 }
 body.skin-studio .ch-task {
   background: none;
@@ -1354,7 +1197,7 @@ body.skin-studio .ch-input {
   gap: 4px;
   padding: 12px 8px 8px 16px;
   border-color: var(--s-line-strong);
-  border-radius: 16px;
+  border-radius: 6px;
   background: var(--s-raised);
   transition: border-color 160ms var(--s-ease);
 }
@@ -1435,43 +1278,7 @@ body.skin-studio .pane-cwd {
 }
 
 /* sidebar: one row height, one column for icons and counts */
-body.skin-studio .side-head {
-  height: 40px;
-  padding: 0 0 0 4px;
-}
-body.skin-studio .side-head > span {
-  font-weight: 500;
-  font-size: 13px;
-  color: var(--s-text);
-}
-body.skin-studio .side-search {
-  margin: 0 4px 16px;
-  padding: 0 12px;
-  height: 32px;
-  border-radius: var(--r-sm);
-}
-body.skin-studio .proj-row,
-body.skin-studio .sess {
-  min-height: 32px;
-}
-body.skin-studio .sess {
-  margin: 2px 0;
-  padding: 6px 8px 6px 32px;
-  font-size: 13px;
-}
-body.skin-studio .project {
-  margin: 2px 0;
-}
-body.skin-studio .project.open {
-  margin-bottom: 12px;
-}
-body.skin-studio .proj-name b {
-  font-size: 13px;
-}
-body.skin-studio .proj-name small,
-body.skin-studio .sess span,
-body.skin-studio .proj-sync-n,
-body.skin-studio .sess-tag {
+body.skin-studio .proj-sync-n {
   font: 400 12px/16px var(--mono);
   font-variant-numeric: tabular-nums;
   color: var(--s-faint);
@@ -1479,51 +1286,14 @@ body.skin-studio .sess-tag {
   background: none;
   padding: 0;
 }
-body.skin-studio .proj-btn,
-body.skin-studio .proj-btn[class*="danger"],
-body.skin-studio .proj-btn[class*="del"] {
-  border: 0 !important;
-  box-shadow: none !important;
-  color: var(--s-faint);
-  background: none;
-}
-body.skin-studio .proj-btn:hover {
-  color: var(--s-text);
-  background: var(--s-active);
-}
-body.skin-studio .proj-row .proj-btn {
-  opacity: 0;
-  transition: opacity 120ms var(--s-ease);
-}
-body.skin-studio .proj-row:hover .proj-btn,
-body.skin-studio .proj-row:focus-within .proj-btn,
-body.skin-studio .proj-row .proj-btn.on,
-body.skin-studio .proj-row .proj-btn[aria-pressed="true"] {
-  opacity: 1;
-}
-body.skin-studio .sess.live i {
-  background: var(--clay);
-}
-body.skin-studio .layouts-title,
-body.skin-studio .layouts-head button {
-  font-size: 12px;
-  color: var(--s-faint);
-}
 
 /* rail: same 36 box for every icon, 4 between */
-body.skin-studio #rail {
-  width: 56px;
-  padding: 4px 0 4px;
-}
-body.skin-studio .rail-new {
-  margin-bottom: 8px;
-}
 body.skin-studio #bell-n {
   top: 2px;
   right: 2px;
   min-width: 16px;
   height: 16px;
-  border-radius: 8px;
+  border-radius: 6px;
   font: 500 10px/16px var(--font);
   font-variant-numeric: tabular-nums;
   color: var(--s-window);
@@ -1713,15 +1483,12 @@ body.skin-studio .settings-title {
   font-weight: 500;
 }
 body.skin-studio .settings-panel {
-  border-radius: 16px;
+  border-radius: 6px;
   box-shadow: 0 16px 48px rgba(0, 0, 0, 0.4);
 }
 
 /* motion: one curve, colour and surface only */
 body.skin-studio .rail-btn,
-body.skin-studio .side-add,
-body.skin-studio .proj-row,
-body.skin-studio .sess,
 body.skin-studio .pane-btn,
 body.skin-studio .pane-cwd,
 body.skin-studio .hud-tabs button,
@@ -1828,7 +1595,7 @@ body.skin-studio input.switch {
   width: 32px;
   height: 20px;
   border: 0;
-  border-radius: 10px;
+  border-radius: 6px;
   background: rgba(236, 235, 232, 0.14);
   transition: background-color 140ms var(--s-ease);
 }
@@ -1837,7 +1604,7 @@ body.skin-studio input.switch::after {
   left: 3px;
   width: 14px;
   height: 14px;
-  border-radius: 7px;
+  border-radius: 6px;
   background: var(--s-soft);
   box-shadow: none;
   transition: transform 160ms var(--s-ease), background-color 140ms var(--s-ease);
@@ -1882,10 +1649,6 @@ body.skin-studio #stage {
   gap: 0 !important;
   background: var(--s-deep);
 }
-body.skin-studio #rail {
-  background: var(--s-deep);
-  border-right: 1px solid var(--s-line);
-}
 body.skin-studio #side {
   background: var(--s-deep);
   border-right: 1px solid var(--s-line);
@@ -1913,26 +1676,6 @@ body.skin-studio #hud-divider {
 }
 
 /* search: one hairline box with a glass icon, focus shows the accent */
-body.skin-studio .side-search {
-  height: 32px;
-  margin: 0 12px 8px;
-  padding: 0 10px 0 32px;
-  border: 1px solid var(--s-line) !important;
-  border-radius: 8px;
-  outline: 0;
-  box-shadow: none !important;
-  background: var(--s-page) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%2385858b' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='m20 20-3.5-3.5'/%3E%3C/svg%3E") no-repeat 11px center;
-  font: 400 13px var(--font);
-  color: var(--s-text);
-  transition: border-color 140ms var(--s-ease);
-}
-body.skin-studio .side-search:hover {
-  border-color: var(--s-line-strong) !important;
-}
-body.skin-studio .side-search:focus {
-  border-color: rgba(var(--clay-rgb), 0.7) !important;
-  box-shadow: 0 0 0 2px rgba(var(--clay-rgb), 0.25) !important;
-}
 
 /* pane header: 44px bar on the page surface, hairline under it */
 body.skin-studio .pane-head {
@@ -1994,7 +1737,7 @@ body.skin-studio .st-seg {
   padding: 2px;
   margin-right: 4px;
   border: 1px solid var(--s-line);
-  border-radius: 8px;
+  border-radius: 6px;
   background: var(--s-deep);
 }
 body.skin-studio .st-seg .pane-btn {
@@ -2049,11 +1792,11 @@ body.skin-studio #hud-link.on {
 body.skin-studio .ch-input {
   background: var(--s-card) !important;
   border: 1px solid var(--s-line-strong) !important;
-  border-radius: 12px !important;
+  border-radius: 6px !important;
 }
 body.skin-studio .ch-user {
   background: var(--s-raised);
-  border-radius: 12px !important;
+  border-radius: 6px !important;
 }
 
 /* ---------------------------------------------------------------------------
@@ -2084,11 +1827,6 @@ body.skin-studio.side-on #titlebar .st-side-toggle {
 /* Both side panels slide out by their own width while the middle grows. */
 body.skin-studio #stage {
   overflow: hidden;
-}
-body.skin-studio #rail {
-  position: relative;
-  z-index: 3;
-  background: var(--s-deep, #0f0f10);
 }
 body.skin-studio #side,
 body.skin-studio #hud {
@@ -2184,7 +1922,7 @@ body.skin-studio #hud #cost {
   margin: 12px 0 0;
   padding: 0;
   border: 1px solid var(--s-line, rgba(237, 237, 237, 0.08));
-  border-radius: 8px;
+  border-radius: 6px;
   overflow: hidden;
   background: var(--s-line, rgba(237, 237, 237, 0.08));
 }
@@ -2495,7 +2233,7 @@ body.skin-studio #st-usage {
   width: 300px;
   padding: 14px 16px 8px;
   border: 1px solid rgba(237, 237, 237, 0.1);
-  border-radius: 10px;
+  border-radius: 6px;
   background: #19191b;
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
 }
@@ -2578,7 +2316,7 @@ body.skin-studio ::-webkit-scrollbar-corner {
 body.skin-studio ::-webkit-scrollbar-thumb {
   min-height: 32px;
   border: 3px solid transparent;
-  border-radius: 999px;
+  border-radius: 4px;
   background: rgba(237, 237, 237, 0.14);
   background-clip: content-box;
 }
@@ -2595,11 +2333,8 @@ body.skin-studio .hud-tabs::-webkit-scrollbar {
 }
 
 /* Small numbers of the sessions list: the interface font, readable at a glance. */
-body.skin-studio .proj-name small,
-body.skin-studio .sess span,
 body.skin-studio .proj-sync-n,
-body.skin-studio .proj-sync .proj-sync-n,
-body.skin-studio .sess-tag {
+body.skin-studio .proj-sync .proj-sync-n {
   font: 500 12px/16px var(--font);
   font-variant-numeric: tabular-nums;
   color: #a1a1a6;
@@ -2640,7 +2375,7 @@ body.skin-studio #titlebar #win-close:hover svg {
 /* Attached images: a quiet row above the message box. */
 body.skin-studio .attach {
   border: 1px solid rgba(237, 237, 237, 0.08);
-  border-radius: 8px;
+  border-radius: 6px;
   padding: 8px 10px;
 }
 body.skin-studio .attach-label,
@@ -2731,7 +2466,7 @@ body.skin-studio .pane-btn.st-remote {
   gap: 7px;
   padding: 0 10px !important;
   border: 1px solid var(--s-line-strong) !important;
-  border-radius: 999px !important;
+  border-radius: 4px !important;
   color: var(--s-dim, #a1a1a6);
 }
 body.skin-studio .pane-btn.st-remote > span.st-remote-label {
@@ -2816,7 +2551,7 @@ body.skin-studio #st-update .st-tip {
   transform: translate(-4px, -50%);
   padding: 5px 10px;
   border: 1px solid rgba(237, 237, 237, 0.08);
-  border-radius: 8px;
+  border-radius: 6px;
   background: #2a2a2c;
   color: #ededed;
   font: 500 12px var(--sans, inherit);

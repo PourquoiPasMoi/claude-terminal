@@ -1,3 +1,4 @@
+import { openRunner, runnerFound } from "./game";
 import { showMenu } from "./menu";
 import { pref, prefJson, setPref, setPrefJson } from "./prefs";
 
@@ -43,6 +44,7 @@ export class OperatorDock {
   private hud = el("hud");
   private state: OperatorState;
   private isOpen = false;
+  private clicked = -1e9;
   /** Where the figure is on screen now (its top-left corner). */
   private x = 0;
   private y = 0;
@@ -57,7 +59,6 @@ export class OperatorDock {
     this.mascot.addEventListener("click", (e) => {
       if (e.detail === 0) this.toggle();
     });
-    this.mascot.addEventListener("dblclick", () => this.setFloat(false));
     this.mascot.addEventListener("contextmenu", (e) => this.menu(e));
     document.addEventListener(
       "pointerdown",
@@ -87,19 +88,6 @@ export class OperatorDock {
 
   get floating(): boolean {
     return this.state.float;
-  }
-
-  /** For saving with a layout. */
-  snapshot(): OperatorState {
-    return { ...this.state };
-  }
-
-  /** Put back a saved layout's operator. */
-  apply(state: OperatorState | undefined): void {
-    const next = { ...DEFAULT, ...(state ?? {}) };
-    this.state = { ...next, float: this.state.float };
-    setPrefJson("opPos", { side: next.side, y: next.y, x: next.x });
-    this.setFloat(next.float);
   }
 
   /** Float Claude over the app, or put it back in the right panel. */
@@ -143,6 +131,7 @@ export class OperatorDock {
     showMenu(event, [
       { label: this.isOpen ? "Hide the details" : "Show the details", action: () => this.toggle() },
       { label: this.host.toolsHidden() ? "Show the tools panel" : "Hide the tools panel", action: () => this.toggleTools() },
+      ...(runnerFound() ? [{ label: "Run", title: "The little runner", action: () => openRunner(this.canvas) }] : []),
       "-",
       { label: "Put Claude back in the panel", action: () => this.setFloat(false) },
     ]);
@@ -218,7 +207,10 @@ export class OperatorDock {
       this.mascot.removeEventListener("pointerup", up);
       this.mascot.removeEventListener("pointercancel", up);
       if (!dragging) {
-        this.toggle();
+        // Several quick clicks are play: the details only answer the first.
+        const now = performance.now();
+        if (now - this.clicked > 400) this.toggle();
+        this.clicked = now;
         return;
       }
       this.root.classList.remove("dragging");

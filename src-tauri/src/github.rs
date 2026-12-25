@@ -615,8 +615,8 @@ pub async fn github_render(state: State<'_, GitHubState>, cwd: String, text: Str
 /// Open a web address in the browser (GitHub pages from the view).
 #[tauri::command]
 pub fn open_url(url: String) -> Result<(), String> {
-    if !url.starts_with("https://") {
-        return Err("Only https addresses are opened".into());
+    if !["https://", "http://", "mailto:"].iter().any(|p| url.starts_with(p)) {
+        return Err("Only web and mail addresses are opened".into());
     }
     #[cfg(windows)]
     let mut command = {

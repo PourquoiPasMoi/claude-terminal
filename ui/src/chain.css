@@ -1,0 +1,675 @@
+/* The thought chain: steps on a rail, and under each a thin tree with one row
+   per call. Colours come from the design's tokens, else from the theme. */
+
+.tc {
+  --tc-text: var(--s-text, var(--bright));
+  --tc-soft: var(--s-soft, var(--fg));
+  --tc-faint: var(--s-faint, var(--dim));
+  --tc-line: var(--s-line-strong, var(--line));
+  --tc-page: var(--s-page, var(--bg));
+  --tc-rail: color-mix(in srgb, var(--tc-faint) 45%, var(--tc-page));
+  --tc-well: color-mix(in srgb, var(--tc-text) 7%, transparent);
+  --tc-accent: var(--clay, var(--fg));
+  --tc-ok: var(--nr-ok, var(--fg));
+  --tc-bad: var(--nr-bad, var(--alert));
+  --tc-mono: var(--mono, var(--font));
+  margin: 6px 0 6px 20px;
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+}
+body.skin-studio .tc {
+  --tc-ok: var(--nr-ok, #6fb07a);
+  --tc-bad: var(--nr-bad, #e5806b);
+  margin-left: 0;
+}
+.tc :where(button) {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  letter-spacing: normal;
+  text-transform: none;
+  text-shadow: none;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.tc :where(button:disabled) {
+  cursor: default;
+}
+.tc button:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--tc-accent) 75%, transparent);
+  outline-offset: 1px;
+  border-radius: 3px;
+}
+.tc .tc-fold {
+  overflow: clip;
+}
+.tc [hidden] {
+  display: none !important;
+}
+
+/* ---- a step ------------------------------------------------------------ */
+.tc-step {
+  display: flex;
+  gap: 8px;
+  min-width: 0;
+}
+.tc-rail {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 18px;
+}
+.tc-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  margin-top: 4px;
+  border: 1.5px solid var(--tc-rail);
+  border-radius: 50%;
+  color: var(--tc-page);
+}
+.tc-step[data-state="done"] > .tc-rail > .tc-icon {
+  border-color: var(--tc-ok);
+  background: var(--tc-ok);
+}
+.tc-step[data-state="failed"] > .tc-rail > .tc-icon {
+  border-color: var(--tc-bad);
+  background: var(--tc-bad);
+}
+.tc-step[data-state="active"] > .tc-rail > .tc-icon {
+  border-width: 2px;
+  border-color: color-mix(in srgb, var(--tc-accent) 25%, transparent);
+  border-top-color: var(--tc-accent);
+  animation: tc-turn 0.75s linear infinite;
+}
+.tc-step[data-state="waiting"] > .tc-rail > .tc-icon {
+  border-color: transparent;
+  color: var(--tc-accent);
+}
+.tc-line {
+  flex: 1;
+  width: 2px;
+  min-height: 6px;
+  margin-top: 4px;
+  border-radius: 1px;
+  background: color-mix(in srgb, var(--tc-faint) 22%, transparent);
+}
+.tc-step[data-state="done"] > .tc-rail > .tc-line {
+  background: color-mix(in srgb, var(--tc-ok) 30%, transparent);
+}
+.tc-step[data-state="active"] > .tc-rail > .tc-line {
+  background: color-mix(in srgb, var(--tc-accent) 28%, transparent);
+}
+.tc-step[data-state="failed"] > .tc-rail > .tc-line {
+  background: color-mix(in srgb, var(--tc-bad) 30%, transparent);
+}
+.tc-step:last-child > .tc-rail > .tc-line {
+  visibility: hidden;
+}
+.tc-main {
+  flex: 1;
+  min-width: 0;
+  padding-bottom: 4px;
+}
+.tc-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 24px;
+  min-width: 0;
+}
+.tc-head > .tc-toggle,
+.tc-head > .tc-name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.tc-title {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: -0.005em;
+  color: var(--tc-soft);
+}
+.tc-step[data-state="done"] > .tc-main > .tc-head .tc-title,
+.tc-step[data-state="failed"] > .tc-main > .tc-head .tc-title {
+  font-weight: 500;
+  color: var(--tc-faint);
+}
+.tc-head button:hover .tc-title {
+  color: var(--tc-text);
+}
+.tc-step[data-state="active"] > .tc-main > .tc-head .tc-title {
+  background-image: linear-gradient(100deg, var(--tc-soft) 42%, var(--tc-text) 50%, var(--tc-soft) 58%);
+  background-size: 220% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: tc-shimmer 3.4s linear infinite;
+}
+.tc-note {
+  flex: none;
+  font: 11px var(--tc-mono);
+  color: var(--tc-faint);
+}
+.tc-note:empty,
+.tc-tools:empty,
+.tc-counts:empty,
+.tc-figure:empty {
+  display: none;
+}
+.tc .ic-chevron {
+  flex: none;
+  color: var(--tc-faint);
+}
+.tc-tag {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0 6px;
+  border: 1px solid var(--tc-line);
+  border-radius: 4px;
+  font-size: 11px;
+  line-height: 16px;
+  white-space: nowrap;
+  color: var(--tc-faint);
+}
+.tc-tag.live {
+  border-color: color-mix(in srgb, var(--tc-accent) 35%, transparent);
+  color: var(--tc-accent);
+}
+.tc-tag.bad {
+  border-color: color-mix(in srgb, var(--tc-bad) 40%, transparent);
+  color: var(--tc-bad);
+}
+.tc-meta {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 10px;
+  font-size: 11.5px;
+  color: var(--tc-faint);
+}
+.tc-tools {
+  flex: none;
+  margin-left: auto;
+}
+.tc-after > .ch-shots:empty {
+  display: none;
+}
+
+/* ---- the tree of calls ------------------------------------------------- */
+.tc-row {
+  position: relative;
+  min-width: 0;
+}
+.tc-tie {
+  position: absolute;
+  left: 0;
+  top: 0;
+  height: 100%;
+  overflow: visible;
+  fill: none;
+  stroke: var(--tc-rail);
+  stroke-width: 1;
+  pointer-events: none;
+}
+.tc-up {
+  display: none;
+}
+.tc-row:first-child > .tc-tie .tc-up {
+  display: inline;
+}
+.tc-row:last-child:not(.open) > .tc-tie .tc-go {
+  display: none;
+}
+.tc-row.failed > .tc-tie {
+  stroke: color-mix(in srgb, var(--tc-bad) 55%, var(--tc-page));
+}
+.tc-row-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  min-width: 0;
+  padding-left: 56px;
+}
+.tc-row.folds > .tc-row-head {
+  cursor: pointer;
+}
+.tc-ico {
+  position: absolute;
+  left: 32px;
+  top: 8px;
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  color: var(--tc-faint);
+}
+.tc-spin {
+  width: 14px;
+  height: 14px;
+  border: 1.5px solid color-mix(in srgb, var(--tc-faint) 35%, transparent);
+  border-top-color: var(--tc-text);
+  border-radius: 50%;
+  animation: tc-turn 0.8s linear infinite;
+}
+.tc-row-head > .tc-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  max-width: 75%;
+  cursor: inherit;
+}
+.tc-label {
+  flex: none;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--tc-faint);
+}
+.tc-row.folds > .tc-row-head:hover .tc-label {
+  color: var(--tc-text);
+}
+.tc-row.failed > .tc-row-head .tc-label,
+.tc-row.failed > .tc-ico {
+  color: var(--tc-bad);
+}
+.tc-pill,
+.tc-detail {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--tc-soft);
+  font-size: 12px;
+}
+.tc-pill {
+  padding: 0 8px;
+  border-radius: 5px;
+  font: 11.5px/22px var(--tc-mono);
+  background: var(--tc-well);
+}
+.tc .tc-file.ch-open {
+  flex: 0 1 auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 60%;
+  height: 22px;
+  padding: 0 7px 0 1px;
+  border-radius: 5px;
+  font-size: 12px;
+  color: var(--tc-soft);
+  background: var(--tc-well);
+}
+.tc .tc-file.ch-open:hover {
+  color: var(--tc-text);
+  background: color-mix(in srgb, var(--tc-text) 12%, transparent);
+}
+.tc-well {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 4px;
+  color: var(--tc-faint);
+  background: var(--tc-page);
+}
+.tc-file-name {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.tc-counts {
+  flex: none;
+  display: inline-flex;
+  gap: 5px;
+  font: 500 11px var(--tc-mono);
+}
+.tc-counts .add {
+  color: var(--tc-ok);
+}
+.tc-counts .del {
+  color: var(--tc-bad);
+}
+.tc-figure {
+  flex: none;
+  font: 11px var(--tc-mono);
+  color: color-mix(in srgb, var(--tc-faint) 80%, transparent);
+}
+.tc-chev {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 18px;
+  opacity: 0;
+  transition: opacity 150ms ease-out;
+}
+.tc-row:not(.folds) > .tc-row-head > .tc-chev {
+  visibility: hidden;
+}
+.tc-row-head:hover > .tc-chev,
+.tc-row-head:focus-within > .tc-chev,
+.tc-row.open > .tc-row-head > .tc-chev {
+  opacity: 1;
+}
+.tc-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  padding: 1px 0 8px 56px;
+}
+.tc-thought .tc-body {
+  padding-left: 48px;
+}
+.pane.tight .tc-body {
+  padding-left: 30px;
+}
+.tc-new {
+  animation: tc-row-in 360ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+/* ---- what a row unfolds to --------------------------------------------- */
+.tc-card {
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--tc-line);
+  border-radius: 6px;
+  font: 12px var(--tc-mono);
+  background: color-mix(in srgb, var(--tc-text) 3%, var(--tc-page));
+  user-select: text;
+}
+.tc-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 4px 8px 4px 10px;
+  border-bottom: 1px solid var(--tc-line);
+  background: color-mix(in srgb, var(--tc-text) 4%, transparent);
+}
+.tc-card-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  color: var(--tc-soft);
+}
+.tc-card-title .ic {
+  flex: none;
+  color: var(--tc-faint);
+}
+.tc-cmdline {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.tc-card-end {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+  color: var(--tc-faint);
+}
+.tc-exit {
+  padding: 0 6px;
+  border-radius: 4px;
+  line-height: 18px;
+  background: var(--tc-well);
+}
+.tc-exit.ok {
+  color: var(--tc-ok);
+  background: color-mix(in srgb, var(--tc-ok) 12%, transparent);
+}
+.tc-exit.bad {
+  color: var(--tc-bad);
+  background: color-mix(in srgb, var(--tc-bad) 14%, transparent);
+}
+.tc .tc-copy {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 3px;
+  color: var(--tc-faint);
+}
+.tc .tc-copy:hover {
+  color: var(--tc-text);
+}
+.tc pre {
+  margin: 0;
+  font: 12px/18px var(--tc-mono);
+  white-space: pre;
+  overflow-x: auto;
+  border: 0;
+  background: none;
+}
+.tc-script {
+  max-height: 120px;
+  padding: 6px 10px;
+  color: var(--tc-soft);
+  border-bottom: 1px solid var(--tc-line) !important;
+}
+.tc-output {
+  min-width: 0;
+  color: var(--tc-faint);
+  user-select: text;
+}
+.tc-output > pre {
+  max-height: 320px;
+  overflow: auto;
+  padding: 6px 0;
+}
+.tc-card > .tc-output > pre {
+  padding: 6px 10px;
+}
+.tc-output.bad > pre {
+  color: color-mix(in srgb, var(--tc-bad) 80%, var(--tc-text));
+}
+.tc .tc-more {
+  padding: 4px 0 0;
+  font: 12px var(--tc-mono);
+  color: var(--tc-faint);
+}
+.tc .tc-card .tc-more {
+  padding-left: 10px;
+}
+.tc .tc-more:hover {
+  color: var(--tc-text);
+}
+.tc-scroll {
+  max-height: 300px;
+  overflow: auto;
+  padding: 4px 0;
+  line-height: 18px;
+}
+.tc-line-row {
+  display: flex;
+  width: max-content;
+  min-width: 100%;
+}
+.tc-line-row code {
+  flex: 1;
+  padding: 0 12px 0 0;
+  border: 0;
+  font: 12px/18px var(--tc-mono);
+  white-space: pre;
+  tab-size: 2;
+  color: var(--tc-soft);
+  background: none;
+}
+.tc-num {
+  flex: none;
+  width: 44px;
+  padding-right: 10px;
+  text-align: right;
+  font-size: 10.5px;
+  color: color-mix(in srgb, var(--tc-faint) 70%, transparent);
+  user-select: none;
+}
+.tc-diff .tc-line-row {
+  display: grid;
+  grid-template-columns: 34px 34px 20px 1fr;
+}
+.tc-diff .tc-num {
+  width: auto;
+  padding-right: 6px;
+}
+.tc-sign {
+  text-align: center;
+  font-weight: 700;
+  user-select: none;
+}
+.tc-line-row.add {
+  background: color-mix(in srgb, var(--tc-ok) 12%, transparent);
+  box-shadow: inset 3px 0 0 var(--tc-ok);
+}
+.tc-line-row.del {
+  background: color-mix(in srgb, var(--tc-bad) 12%, transparent);
+  box-shadow: inset 3px 0 0 var(--tc-bad);
+}
+.tc-line-row.add .tc-sign {
+  color: var(--tc-ok);
+}
+.tc-line-row.del .tc-sign {
+  color: var(--tc-bad);
+}
+.tc-diff .tc-line-row.add code,
+.tc-diff .tc-line-row.del code {
+  color: var(--tc-text);
+}
+.tc-hunk,
+.tc-rest {
+  padding: 0 12px;
+  font-size: 11px;
+  color: var(--tc-faint);
+}
+.tc-code .tk-keyword,
+.tc-code .tk-tag {
+  color: var(--tc-accent);
+}
+.tc-code .tk-string,
+.tc-code .tk-regexp {
+  color: var(--tc-ok);
+}
+.tc-code .tk-comment {
+  font-style: italic;
+  color: var(--tc-faint);
+}
+.tc-code .tk-number,
+.tc-code .tk-special {
+  color: color-mix(in srgb, var(--tc-accent) 55%, var(--tc-text));
+}
+.tc-code .tk-type {
+  color: color-mix(in srgb, var(--tc-ok) 55%, var(--tc-text));
+}
+.tc-code .tk-function {
+  color: var(--tc-text);
+}
+.tc-code .tk-punct {
+  color: var(--tc-faint);
+}
+.tc-sources {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.tc .tc-source {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  padding: 2px 8px;
+  border: 1px solid var(--tc-line);
+  border-radius: 4px;
+  font-size: 11px;
+  color: var(--tc-faint);
+}
+.tc .tc-source > span {
+  max-width: 260px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.tc .tc-source:hover {
+  color: var(--tc-text);
+  border-color: var(--tc-faint);
+}
+.tc-thought-text {
+  max-height: 184px;
+  overflow-y: auto;
+  scrollbar-width: none;
+  font-size: 12.5px;
+  line-height: 20px;
+  color: var(--tc-faint);
+  user-select: text;
+}
+.tc-thought-text.faded {
+  -webkit-mask-image: linear-gradient(to bottom, transparent, #000 18px);
+  mask-image: linear-gradient(to bottom, transparent, #000 18px);
+}
+.tc-thought-text p {
+  margin: 0 0 4px;
+}
+.tc .tc-thought-text code {
+  padding: 0 4px;
+  border: 0;
+  border-radius: 3px;
+  font: 11.5px var(--tc-mono);
+  color: var(--tc-soft);
+  background: var(--tc-well);
+}
+
+@keyframes tc-turn {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes tc-shimmer {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: -100% 0;
+  }
+}
+@keyframes tc-row-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tc .tc-new,
+  .tc .tc-spin,
+  .tc-step .tc-icon,
+  .tc-step .tc-title {
+    animation: none !important;
+  }
+  .tc-chev {
+    transition: none;
+  }
+}
+body.ic-calm .tc .tc-new,
+body.ic-calm .tc .tc-spin,
+body.ic-calm .tc-step .tc-icon,
+body.ic-calm .tc-step .tc-title {
+  animation: none !important;
+}

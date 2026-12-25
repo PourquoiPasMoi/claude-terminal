@@ -1,12 +1,18 @@
 import { loadBackend } from "./backend";
+import { AgentAsks, modeWords } from "./agentask";
+import { agentName, conversationId, runViewHost, runAsAgent } from "./agentruns";
+import type { AgentViewHost, SubAgent } from "./agentview";
 import { playBoot } from "./boot";
 import { Dashboard } from "./dashboard";
 import { Character } from "./character";
+import { runnerReady } from "./game";
+import { confirmBox } from "./confirm";
+import { chatsHome, folderName, isChat, setChatsHome } from "./chats";
 import { clack, clackFor, ui } from "./sound";
 import { Entity } from "./entity";
+import { ParticleFigure, softTint } from "./particlefigure";
 import { fileName, toHtml, toMarkdown } from "./export";
 import { Hud } from "./hud";
-import { Layouts } from "./layouts";
 import { inUse, launchLatest, power } from "./launch";
 import { showMenu } from "./menu";
 import { HudLayout } from "./hudlayout";
@@ -18,10 +24,12 @@ import { Notifier } from "./notify";
 import { Palette } from "./palette";
 import type { Pane } from "./pane";
 import { isMac, keys, mod } from "./platform";
-import { pref, setPref, watchPrefs, zoom } from "./prefs";
+import { makeProject } from "./makeproject";
+import { notifyNeeds, notifySound, pref, setPref, watchPrefs, zoom } from "./prefs";
 import { Rain } from "./rain";
 import { Settings } from "./settings";
 import { Sidebar } from "./sidebar";
+import { onStart, StartPage, wireStartSetting } from "./startpage";
 import { applyTheme, type Theme } from "./theme";
 import { getTheme } from "./themes";
 import { VIOLET, noir } from "./themes/noir";
@@ -29,9 +37,9 @@ import { CLAY, studio } from "./themes/studio";
 import { skin } from "./skin";
 import { Studio } from "./studio";
 import { Noir } from "./noir";
-import { morphPanels } from "./morph";
-import { constructAnimator } from "./construct";
+import { morphPanels, settingsAnimator } from "./morph";
 import { Viewer } from "./viewer";
+import { setTraceHost } from "./agenttrace";
 import { Workspace, type Layout } from "./workspace";
 
 const el = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -79,6 +87,16 @@ function save(key: string, value: string): void {
   }
 }
 
+/** The folder most of these sit in ("" when there are none). */
+function commonParent(folders: string[]): string {
+  const count = new Map<string, number>();
+  for (const folder of folders) {
+    const parent = folder.replace(/[\\/]+$/, "").replace(/[\\/][^\\/]+$/, "");
+    if (parent) count.set(parent, (count.get(parent) ?? 0) + 1);
+  }
+  return [...count].sort((a, b) => b[1] - a[1])[0]?.[0] ?? "";
+}
+
 async function main(): Promise<void> {
   // One theme object shared by every part of the app. Switching theme
   // overwrites its values, so everything that holds it picks up the change.
@@ -94,6 +112,8 @@ async function main(): Promise<void> {
   applyTheme(theme);
 
   const backend = await loadBackend();
+  // Where conversations outside any project run; without it there are none.
+  setChatsHome(await backend.chatsDir().catch((err) => (console.error("chats", err), "")));
   const cwd = load("cwd") || (await backend.defaultCwd());
 
   const rain = new Rain(el<HTMLCanvasElement>("rain"), theme);
@@ -120,12 +140,27 @@ async function main(): Promise<void> {
   });
   document.documentElement.addEventListener("pointerleave", () => character.setPointer(null));
   window.addEventListener("blur", () => character.setPointer(null));
+  // The particle figure stands in the same place and is fed by what Claude
+  // does (hooks below); it takes the drawing over while it is the chosen one.
+  const particle = new ParticleFigure({
+    canvas: figure,
+    pane: () => workspace?.active,
+    hidden: () => !shown,
+    sync: () => ({
+      busy: network.syncingNow.size > 0 || network.synced.some((s) => s.status.syncing),
+      moved: network.synced.map((s) => `${s.status.pulled}/${s.status.pushed}/${s.status.removed}`).join(),
+    }),
+    tint: () => (isNoir ? softTint(VIOLET) : isStudio ? softTint(CLAY) : theme.colors.fg),
+    runnerTheme: Character.theme ?? theme,
+  });
   const entity = {
     setPower: (p: number) => (orb.setPower(p), character.setPower(p)),
     setActivity: (a: Parameters<Entity["setActivity"]>[0]) => (orb.setActivity(a), character.setActivity(a)),
     pulse: () => (orb.pulse(), character.pulse()),
-    poke: () => (orb.poke(), character.poke()),
-    draw: (time: number, dt: number) => (pref("operator") === "orb" ? orb : character).draw(time, dt),
+    poke: () => (orb.poke(), character.poke(), particle.keystroke()),
+    draw: (time: number, dt: number) => {
+      if (!particle.tick()) (pref("operator") === "orb" ? orb : character).draw(time, dt);
+    },
   };
   const viewer = new Viewer(
     backend,
@@ -147,8 +182,13 @@ async function main(): Promise<void> {
           .then((path) => path && viewer.setMeta(`saved to ${path}`))
           .catch((err) => viewer.setMeta(String(err)));
       },
+      fileSaved: (rel) => workspace.active.model.savedByHand(rel),
     },
   );
+  setTraceHost((title, body) => {
+    viewer.openPanel("trace", title, "", body);
+    return (subtitle) => viewer.setMeta(subtitle);
+  });
   const settings = new Settings(backend, () => workspace.active.focus(), {
     run: (command) => {
       viewer.close();
@@ -160,7 +200,7 @@ async function main(): Promise<void> {
   {
     const root = document.getElementById("settings");
     const panel = root?.querySelector<HTMLElement>(".settings-panel");
-    if (root && panel) settings.animator = constructAnimator(root, panel, () => document.getElementById("btn-settings"));
+    if (root && panel) settings.animator = settingsAnimator(root, panel);
   }
   if (isStudio) morphPanels();
   const hud = new Hud(theme, backend, {
@@ -175,7 +215,8 @@ async function main(): Promise<void> {
     },
     showDiff: (title, path, text, meta) => viewer.openDiff(title, path, text, meta),
     openImage: (src, title) => viewer.openImage(src, title, ""),
-    dashboard: (cwd) => void dashboard.open(cwd),
+    // A chat has no project dashboard: the overall one then.
+    dashboard: (cwd) => void dashboard.open(isChat(cwd) ? null : cwd),
   });
   // The right panel: operator part height and which tabs show.
   const hudLayout = new HudLayout(() => {
@@ -195,13 +236,10 @@ async function main(): Promise<void> {
     backend,
     projects: () => sidebar.folders,
     preview: (cwd, session) => {
-      void viewer.openConversation(session, cwd, () => workspace.openSession(cwd, session.id));
+      void viewer.openConversation(session, cwd, () => showChat(cwd, session));
       sidebar.render();
     },
-    resume: (cwd, session) => {
-      viewer.close();
-      workspace.openSession(cwd, session.id);
-    },
+    resume: (cwd, session) => void openChat(cwd, session),
     show: (id, title, meta, body, tools, path) => {
       viewer.openPanel(id, title, meta, body, tools, path);
       document.getElementById("btn-dash")?.setAttribute("aria-pressed", String(id === "dash:all"));
@@ -214,6 +252,11 @@ async function main(): Promise<void> {
     cwd: () => workspace.active.cwd,
     insert: (text, send) => {
       viewer.close();
+      if (startPage?.isOpen) {
+        startPage.insert(text);
+        if (send) startPage.submit();
+        return true;
+      }
       return send ? workspace.active.command(text) : workspace.active.insert(text);
     },
     run: (command) => {
@@ -224,6 +267,69 @@ async function main(): Promise<void> {
     closed: () => workspace.active.focus(),
   });
   const wasOffline = new WeakMap<Pane, string>();
+
+  /** Put a past conversation in a terminal, ready to carry on. */
+  function showChat(cwd: string, session: SessionInfo): void {
+    viewer.close();
+    startPage?.dismiss();
+    workspace.openConversation(cwd, session.id, session.path);
+  }
+
+  /** The latest click wins while the check below runs. */
+  let opening = 0;
+  async function openChat(cwd: string, session: SessionInfo): Promise<void> {
+    const mine = ++opening;
+    const here = workspace.panes.some((p) => !p.blank && p.conversation === session.id);
+    // Two Claudes writing one conversation would mix it up: ask first.
+    if (!here && (await backend.openSessions().catch(() => [] as string[])).includes(session.id)) {
+      const yes = await confirmBox({
+        title: "Open it here too?",
+        text: "This conversation is still open in another window (a terminal or the Claude app). Two copies writing to it at once would mix it up: close it there first.",
+        action: "OPEN ANYWAY",
+      });
+      if (!yes) return;
+    }
+    if (mine === opening) showChat(cwd, session);
+  }
+
+  /** A chat that grew into something: its conversation moves to a project folder. */
+  async function chatToProject(id: string): Promise<void> {
+    const paneOf = () => workspace.panes.find((p) => !p.blank && p.conversation === id);
+    const chats = await backend.listSessions(chatsHome()).catch(() => []);
+    await makeProject(
+      {
+        backend,
+        // Where projects live: as set, else where most of them are.
+        root: () => pref("projectsRoot") || commonParent(sidebar.folders),
+        blocked: async () => {
+          const pane = paneOf();
+          if (pane?.unfinished) return "Claude is still working in this chat. Make it a project once it is done.";
+          if (!pane?.isRunning && (await backend.openSessions().catch(() => [] as string[])).includes(id)) {
+            return "This chat is open in another window (a terminal or the Claude app). Close it there first.";
+          }
+          return null;
+        },
+        move: async (_id, folder, files) => {
+          const run = (positions: number[]) => backend.chatProjectMake(id, folder, files, positions);
+          const pane = paneOf();
+          return pane ? pane.becomeProject(run) : run([]);
+        },
+        done: (_id, made) => {
+          sidebar.addPath(made.cwd);
+          sidebar.reload();
+          viewer.close();
+          startPage?.dismiss();
+          const pane = paneOf();
+          if (pane) workspace.focus(pane);
+          else workspace.openConversation(made.cwd, id, made.transcript);
+          save("cwd", made.cwd);
+          remember();
+        },
+      },
+      id,
+      chats.find((s) => s.id === id)?.title ?? "",
+    );
+  }
 
   /** The rain follows the busiest terminal; the operator follows the focused one. */
   function updateRain(): void {
@@ -247,12 +353,13 @@ async function main(): Promise<void> {
   function watch(pane: Pane): void {
     pane.model.onChange = (what, pulse) => {
       if (what === "activity") {
+        if (pane.model.activity === "waiting") runnerReady();
         pane.showActivity();
         if (pane.relaunchWhenIdle && !pane.model.busy && pane.isRunning) void pane.relaunch();
         updateRain();
         // Starting or ending a session changes what the sidebar marks as live.
         // So does Claude starting or stopping work (the walking icon).
-        const state = pane.model.activity === "offline" ? "offline" : pane.model.working ? "working" : "on";
+        const state = pane.model.activity === "offline" || pane.model.activity === "waiting" ? pane.model.activity : pane.model.working ? "working" : "on";
         if (wasOffline.get(pane) !== state) {
           wasOffline.set(pane, state);
           sidebar.render();
@@ -281,9 +388,33 @@ async function main(): Promise<void> {
   // back the same after a restart or an update.
   let restored = false;
   const remember = () => {
-    if (!restored || !workspace?.active) return;
+    // The start page is not an arrangement: what was last open stays saved.
+    if (!restored || !workspace?.active || workspace.blank) return;
     save("lastLayout", JSON.stringify(workspace.snapshot()));
   };
+  // Studio and Noir have a start page over the terminals.
+  let startPage: StartPage | null = null;
+  // A connected agent starts only once the question in its conversation is answered.
+  const asks: AgentAsks = new AgentAsks({
+    panes: () => workspace.panes,
+    active: () => workspace.active,
+    focus: (pane) => {
+      startPage?.dismiss();
+      workspace.focus(pane);
+    },
+    answer: (ask, allow, remember) => backend.agentAnswer(ask, allow, remember),
+    attention(ask, seen) {
+      sidebar.render();
+      runnerReady();
+      if (seen) return ui("alert");
+      if (!notifyNeeds()) return;
+      const project = folderName(ask.cwd);
+      const title = `${project}: ${agentName(ask.agent)} is asking to run a task`;
+      const body = `${modeWords(ask.mode, ask.cwd)}. ${ask.prompt.trim().split("\n")[0].slice(0, 160)}`;
+      backend.attention(title, body, true, notifySound()).catch((err) => console.error("notify", err));
+    },
+  });
+
   const workspace: Workspace = new Workspace(
     el("workspace"),
     {
@@ -304,6 +435,7 @@ async function main(): Promise<void> {
         void viewer.open(file);
       },
       openImage: (src, title, path) => viewer.openImage(src, title, path),
+      openAgent: (pane, transcript, agent) => showAgent(pane.cwd, folderName(pane.cwd), transcript, agent),
       showText: (title, path, text, meta) => viewer.openDiff(title, path, text, meta),
       appShortcut: (which) => {
         if (which === "prompts") palette.toggle();
@@ -314,6 +446,11 @@ async function main(): Promise<void> {
         else if (which === "zoom-in") zoom(1, theme.terminal.fontSize);
         else if (which === "zoom-out") zoom(-1, theme.terminal.fontSize);
         else if (which === "zoom-reset") zoom(0, theme.terminal.fontSize);
+      },
+      makeProject: (pane) => {
+        const id = pane.conversation;
+        if (id) void chatToProject(id);
+        else void confirmBox({ title: "Nothing to move yet", text: "Say something in this chat first, then make it a project.", action: "OK" });
       },
       cwdChanged: (pane) => {
         if (pane === workspace.active) save("cwd", pane.cwd);
@@ -334,11 +471,62 @@ async function main(): Promise<void> {
     () => {
       for (const pane of workspace.panes) watch(pane);
       remember();
-      document.body.classList.toggle("multi", workspace.panes.length > 1);
+      document.body.classList.toggle("multi", workspace.panes.filter((p) => !workspace.isAway(p)).length > 1);
       updateRain();
       sidebar.syncPanes();
+      startPage?.show(workspace.blank);
+      asks.place();
     },
   );
+
+
+  /** An agent's conversation in the viewer, from the sidebar or the chat. */
+  function showAgent(cwd: string, title: string, transcript: string, agent: SubAgent): void {
+    const host = agent.run ? runViewHost(backend, agentHost(cwd), conversationId(transcript), agent.id) : agentHost(cwd);
+    viewer.openAgent(host, transcript, agent, title);
+    watched = transcript;
+    document.getElementById("btn-dash")?.setAttribute("aria-pressed", "false");
+    sidebar.render();
+  }
+
+  // The agent on screen is kept up to date while it is open.
+  let watched = "";
+  window.setInterval(() => {
+    const transcript = watched;
+    if (!viewer.agent || document.hidden) return;
+    void Promise.all([
+      backend.subAgents(transcript).catch(() => []),
+      backend.agentRuns(conversationId(transcript)).catch(() => []),
+    ]).then(([own, runs]) => viewer.updateAgents(transcript, [...own, ...runs.map(runAsAgent)]));
+  }, 2000);
+
+  // The read-only view of an agent: files open as they do from the chat.
+  const agentHost = (dir: string): AgentViewHost => {
+    const relative = (path: string) => {
+      const text = path.replace(/\\/g, "/");
+      const base = `${dir.replace(/\\/g, "/").replace(/\/+$/, "")}/`;
+      return text.toLowerCase().startsWith(base.toLowerCase()) ? text.slice(base.length) : text;
+    };
+    return {
+      listSubAgents: (transcript) => backend.subAgents(transcript),
+      readChat: (path, offset) => backend.chatSince(path, offset, true),
+      readOlder: (path, before) => backend.chatBefore(path, before, true),
+      openFile: (path) => void viewer.open({ path, rel: relative(path), fresh: false, edits: 0, time: "" }),
+      relative,
+      openPath: (path) => backend.openPath(path),
+      revealPath: (path) => backend.revealFile(path),
+      imageData: (path) =>
+        backend
+          .readFile(path)
+          .then((view) => (view.kind === "image" ? view.data : null))
+          .catch(() => null),
+      glyphs: () => theme.rain.glyphs,
+      showAsk(id) {
+        viewer.close();
+        asks.show(id);
+      },
+    };
+  };
 
   let remoteProjects: () => RemoteProject[] = () => [];
   // Filled in once the network part exists, further down.
@@ -367,20 +555,22 @@ async function main(): Promise<void> {
     previewRemote: (project, session) => previewRemote(project, session),
     panes: () => workspace.panes,
     active: () => workspace.active,
+    away: (pane) => workspace.isAway(pane),
+    needsYou: (pane) => pane.model.activity === "waiting" || asks.waitingIn(pane),
     focus: (pane) => {
       viewer.close();
+      startPage?.dismiss();
       workspace.focus(pane);
     },
     newSession: (cwd) => {
       viewer.close();
       workspace.openSession(cwd);
     },
-    resume: (cwd, session) => {
-      viewer.close();
-      workspace.openSession(cwd, session.id);
-    },
+    resume: (cwd, session) => void openChat(cwd, session),
+    makeProject: (chat) => void chatToProject(chat.id),
     preview: (cwd, session, find) => {
-      void viewer.openConversation(session, cwd, () => workspace.openSession(cwd, session.id), find);
+      startPage?.dismiss();
+      void viewer.openConversation(session, cwd, () => showChat(cwd, session), find);
       sidebar.render();
     },
     previewing: () => viewer.conversation,
@@ -400,6 +590,14 @@ async function main(): Promise<void> {
     },
   });
 
+  backend.onAgentRun((run) => {
+    asks.runChanged(run);
+    particle.runChanged(run);
+    for (const pane of workspace.panes) pane.runChanged(run);
+    sidebar.render();
+  });
+  backend.onAgentAsk((ask) => asks.add(ask));
+
   // Every folder Claude has worked in (this app, the CLI or the Claude app)
   // shows up in the sessions panel, with cost and time per conversation.
   async function findProjects(all: boolean): Promise<void> {
@@ -411,44 +609,6 @@ async function main(): Promise<void> {
   }
   window.setTimeout(() => void findProjects(false), 2500);
   window.setInterval(() => void findProjects(false), 5 * 60_000);
-
-  // Saved layouts, at the bottom of the sessions panel.
-  const layouts = new Layouts({
-    snapshot: () => workspace.snapshot(),
-    load: (layout, resume) => {
-      viewer.close();
-      void workspace.load(layout, resume);
-    },
-    busy: () => workspace.panes.some((p) => p.model.working),
-    panels: () => ({
-      side: document.body.classList.contains("side-on"),
-      hud: document.body.classList.contains("hud-on"),
-      sideWidth: Number(load("sideWidth")) || null,
-      hudWidth: Number(load("hudWidth")) || null,
-      hudPanel: hudLayout.snapshot(),
-      operator: operator.snapshot(),
-    }),
-    setPanels: (state) => {
-      const show = (button: string, key: string, className: string, on: boolean) => {
-        document.body.classList.toggle(className, on);
-        el(button).setAttribute("aria-pressed", String(on));
-        save(key, on ? "1" : "0");
-      };
-      show("btn-side", "side", "side-on", state.side);
-      show("btn-hud", "hud", "hud-on", state.hud);
-      for (const [id, key, width] of [
-        ["side", "sideWidth", state.sideWidth],
-        ["hud", "hudWidth", state.hudWidth],
-      ] as const) {
-        el(id).style.width = width ? `${width}px` : "";
-        save(key, width ? String(width) : "");
-      }
-      if (state.hudPanel) hudLayout.apply(state.hudPanel);
-      if (state.operator) operator.apply(state.operator);
-      for (const pane of workspace.panes) pane.fit();
-    },
-  });
-  el("side").append(layouts.el);
 
   // Network sync: shared projects stay in step; the other computers'
   // projects show in the sessions panel and come over when asked.
@@ -477,7 +637,7 @@ async function main(): Promise<void> {
   fileSync.set = (path, on) => network.setFileSync(path, on);
   fileSync.now = (path) => network.syncNow(path);
   fileSync.progress = (path) => network.syncProgress(path);
-  // The bell: entries about syncs, conflicts and computers coming and going.
+  // The bell: entries about syncs, conflicts and problems.
   new NoticeCenter({
     backend,
     open: (n) => {
@@ -542,7 +702,7 @@ async function main(): Promise<void> {
 
   // ---- interface sounds: clicks, selections, folders, menus, panels ----
   const CLICKABLE =
-    "button, [role=tab], [role=button], input[type=checkbox], .node, .sess, .hit, .layout, .dash-col, .chip, .palette-item";
+    "button, [role=tab], [role=button], input[type=checkbox], .node, .sess, .hit, .dash-col, .chip, .palette-item";
   window.addEventListener(
     "click",
     (event) => {
@@ -551,11 +711,9 @@ async function main(): Promise<void> {
       const hit = target.closest(CLICKABLE) as HTMLElement | null;
       if (!hit) return;
       // Folders and lists that fold: an opening or closing sound.
-      const chevron = hit.matches(".node.dir, .proj-chev, .layouts-title")
-        ? hit.querySelector("i")?.textContent ?? hit.textContent ?? ""
-        : "";
-      if (chevron) {
-        ui(chevron.includes("▾") ? "close" : "open");
+      const fold = hit.matches(".node.dir, .proj-chev") ? hit.querySelector(".ic-chevron") : null;
+      if (fold) {
+        ui(fold.classList.contains("open") ? "close" : "open");
       } else if (hit.matches("input[type=checkbox]")) {
         ui("toggle");
       } else if (hit.closest(".ctx-menu") || hit.matches("[role=tab], .chip, .dash-range, .palette-item, [aria-pressed]")) {
@@ -675,7 +833,10 @@ async function main(): Promise<void> {
     const pane = workspace.panes.find((p) => p.isRunning && p.id === event.session);
     if (!pane) return;
     pane.handleHook(event);
+    particle.hook(pane, event, pane === workspace.active);
     notifier.handle(pane, event);
+    asks.place();
+    if (["Stop", "PermissionRequest", "Notification"].includes(event.event)) runnerReady();
     // While you are in the app: a chime when Claude is done, a call when it needs you.
     if (document.hasFocus()) {
       if (event.event === "Stop") ui("done");
@@ -690,12 +851,18 @@ async function main(): Promise<void> {
     }
   });
 
-  // Conversation live time: counts while the window is on screen, and while
-  // it is hidden in the tray only when Claude is working.
+  // Conversation time: counts while Claude is working in it, and for the
+  // focused one while you are using the app (window in front, on screen,
+  // touched in the last minute).
   let shown = true;
+  let usedAt = Date.now();
+  for (const type of ["pointermove", "pointerdown", "keydown", "wheel"]) {
+    window.addEventListener(type, () => (usedAt = Date.now()), { capture: true, passive: true });
+  }
   window.setInterval(() => {
     void backend.windowShown().then((v) => (shown = v)).catch(() => {});
-    for (const pane of workspace.panes) pane.model.countLive(shown);
+    const present = shown && !document.hidden && document.hasFocus() && Date.now() - usedAt < 60_000;
+    for (const pane of workspace.panes) pane.model.countLive(present && pane === workspace.active);
   }, 1000);
 
   // A dashboard on screen follows new usage, at most every 15 seconds.
@@ -717,13 +884,15 @@ async function main(): Promise<void> {
   // Files dragged over the window: the pane they would land in lights up.
   let dropTarget: HTMLElement | null = null;
   backend.onFileDrag((at) => {
-    const pane = at ? (workspace.paneAt(at.x, at.y) ?? workspace.active).el : null;
+    const pane = at && !startPage?.isOpen ? (workspace.paneAt(at.x, at.y) ?? workspace.active).el : null;
     if (pane === dropTarget) return;
     dropTarget?.classList.remove("drop-target");
     pane?.classList.add("drop-target");
     dropTarget = pane;
   });
   backend.onFileDrop((paths, x, y) => {
+    // Not into a conversation that the start page is covering.
+    if (startPage?.isOpen) return;
     (workspace.paneAt(x, y) ?? workspace.active).pasteFiles(paths);
   });
 
@@ -824,8 +993,7 @@ async function main(): Promise<void> {
     }
     if (asking) return;
     asking = true;
-    const name = (p: string) => p.replace(/[\\/]+$/, "").split(/[\\/]/).pop() || p;
-    const where = [...new Set(busy.map((p) => name(p.cwd)))].join(", ");
+    const where = [...new Set(busy.map((p) => folderName(p.cwd)))].join(", ");
     const shade = document.createElement("div");
     shade.className = "confirm-shade";
     const box = document.createElement("div");
@@ -897,13 +1065,15 @@ async function main(): Promise<void> {
   });
   let trayText = "";
   const pushTray = () => {
-    const name = (p: string) => p.replace(/[\\/]+$/, "").split(/[\\/]/).pop() || p;
     const waiting = workspace.panes.find((p) => p.model.activity === "waiting");
     const busy = workspace.panes.filter((p) => p.model.working);
+    const question = asks.first();
     const text = waiting
-      ? `Claude needs you in ${name(waiting.cwd)}`
-      : busy.length
-        ? `Claude is working${busy.length > 1 ? ` in ${busy.length} terminals` : ` in ${name(busy[0].cwd)}: ${busy[0].model.status.toLowerCase()}`}`
+      ? `Claude needs you in ${folderName(waiting.cwd)}`
+      : question
+        ? `${agentName(question.agent)} is waiting for your answer in ${folderName(question.cwd)}`
+        : busy.length
+        ? `Claude is working${busy.length > 1 ? ` in ${busy.length} terminals` : ` in ${folderName(busy[0].cwd)}: ${busy[0].model.status.toLowerCase()}`}`
         : `Claude Terminal: ${workspace.panes.length} terminal${workspace.panes.length === 1 ? "" : "s"}, idle`;
     const key = `${text}|${pref("muted")}`;
     if (key === trayText) return;
@@ -937,7 +1107,8 @@ async function main(): Promise<void> {
     const relabel = (root: ParentNode) => {
       const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
       for (let n = walker.nextNode(); n; n = walker.nextNode()) {
-        if (/Ctrl\+/.test(n.nodeValue ?? "")) n.nodeValue = keys(n.nodeValue ?? "");
+        // A file's own text (the editor and previews) stays as written.
+        if (/Ctrl\+/.test(n.nodeValue ?? "") && !n.parentElement?.closest(".fv")) n.nodeValue = keys(n.nodeValue ?? "");
       }
       root.querySelectorAll?.("[title], [placeholder]").forEach((e) => {
         for (const attr of ["title", "placeholder"]) {
@@ -969,31 +1140,68 @@ async function main(): Promise<void> {
     }
     return { cwd: dir, id: null };
   }
-  const lastLayout = launchLatest() ? withConversations(storedLayout(load("lastLayout"))) : null;
+  const startMode = isStudio && onStart() === "start";
+  const reopen = isStudio ? !startMode : launchLatest();
+  wireStartSetting();
+  if (isStudio) {
+    workspace.startPage = true;
+    startPage = new StartPage(el("work"), el("workspace"), {
+      lastFolder: () => load("cwd") || cwd,
+      projects: async () => {
+        try {
+          sidebar.discover(await backend.projectStats(), false);
+        } catch (err) {
+          console.error("find projects", err);
+        }
+        return sidebar.recentFolders();
+      },
+      sessions: (dir) => backend.listSessions(dir),
+      pickFolder: (start) => backend.pickFolder(start),
+      theme: () => theme,
+      saveImage: (bytes, extension) => backend.saveImage(bytes, extension),
+      send: (dir, text, pick) => {
+        viewer.close();
+        workspace.openSession(dir, null, pick).sendWhenReady(text);
+      },
+      resume: (dir, session) => void openChat(dir, session),
+      closed: () => workspace.active.focus(),
+    });
+  }
+
+  const lastLayout = reopen ? withConversations(storedLayout(load("lastLayout"))) : null;
   let first: Pane;
-  if (lastLayout) {
+  if (startMode) {
+    first = workspace.open(cwd, null, true);
+  } else if (lastLayout) {
     await workspace.load(lastLayout, true);
     first = workspace.active;
   } else {
-    const start = launchLatest() ? await latestConversation(cwd) : { cwd, id: null };
+    const start = reopen ? await latestConversation(cwd) : { cwd, id: null };
     first = workspace.open(start.cwd, start.id);
     void first.start();
   }
   restored = true;
+  // Questions asked before the window was reloaded are still waiting.
+  void backend
+    .agentRuns("")
+    .then((runs) => asks.recover(runs))
+    .catch((err) => console.error("agent runs", err));
   remember();
   window.setInterval(remember, 5000);
+  // Sessions that ended out of sight are let go.
+  window.setInterval(() => workspace.sweep(), 5000);
   window.addEventListener("beforeunload", remember);
   if (isStudio) {
     document.getElementById("boot")?.remove();
     new Studio({
+      // The start page asks where: a project, or none.
       newChat: () => {
         viewer.close();
-        workspace.openSession(workspace.active?.cwd ?? cwd);
+        startPage?.open();
       },
     });
     if (isNoir) {
       new Noir({
-        backend,
         attachImage: (file) => void workspace.active?.attachImageFile(file),
         openPrompts: () => palette.toggle(),
       });
@@ -1014,7 +1222,8 @@ async function main(): Promise<void> {
     return;
   }
   // The dashboard greets you on start (can be turned off in Settings).
-  if (pref("dashStart") !== "0") void dashboard.open(null);
+  if (startPage?.isOpen) startPage.focus();
+  else if (pref("dashStart") !== "0") void dashboard.open(null);
 }
 
 main().catch((err) => {

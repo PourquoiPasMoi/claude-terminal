@@ -13,6 +13,7 @@ import { type MenuEntry, showMenu, showMenuBelow } from "./menu";
 import { MapCrew } from "./mapcrew";
 import { ghostBox, ghostCard, ghostFile } from "./mapghost";
 import { type Kind, MapWatch } from "./mapwatch";
+import { chevron, glyph } from "./icons";
 
 export interface MapHost {
   backend: Backend;
@@ -55,6 +56,13 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls = "", text = ""):
   if (cls) e.className = cls;
   if (text) e.textContent = text;
   return e;
+}
+
+function closeButton(action: () => void): HTMLButtonElement {
+  const b = button("map-x", "", "Close (Esc)", action);
+  b.setAttribute("aria-label", "Close");
+  b.append(glyph("close", 12));
+  return b;
 }
 
 function button(cls: string, text: string, title: string, action: () => void): HTMLButtonElement {
@@ -135,7 +143,7 @@ export class ProjectMap {
     // Toolbar, top left.
     this.bar = el("div", "map-bar");
     const mark = el("span", "map-mark");
-    mark.innerHTML = '<svg viewBox="0 0 14 12"><rect x="1" y="1.5" width="4" height="3"/><rect x="9" y="1.5" width="4" height="3"/><rect x="5" y="7.5" width="4" height="3"/><path d="M5 3h4M3 4.5l3 3M11 4.5l-3 3"/></svg>';
+    mark.append(glyph("map", 16));
     const names = el("div", "map-names");
     this.title = el("span", "map-title");
     this.meta = el("span", "map-meta");
@@ -158,7 +166,7 @@ export class ProjectMap {
       e.stopPropagation();
     });
     this.searchCount = el("span", "map-search-count");
-    this.folderButton = button("map-btn map-folder-btn", "ALL FOLDERS ▾", "Show one folder only (its links to the rest stay)", () => this.chooseFolder());
+    this.folderButton = button("map-btn map-folder-btn", "ALL FOLDERS", "Show one folder only (its links to the rest stay)", () => this.chooseFolder());
     this.updateButton = button("map-btn map-primary", "UPDATE", "Read the project again and mark what is new", () => void this.build());
     const tidy = button("map-btn", "TIDY", "Put everything back in its place", () => this.tidy());
     const modes = el("div", "map-modes");
@@ -166,7 +174,8 @@ export class ProjectMap {
     this.foldersButton = button("map-btn", "FOLDERS", "Files packed in a frame per folder", () => this.setMode("folders"));
     modes.append(this.boardButton, this.foldersButton);
     this.fullButton = button("map-btn map-full-btn", "", "Full screen (Esc to leave)", () => this.host.toggleFull());
-    this.fullButton.innerHTML = '<svg viewBox="0 0 12 12"><path d="M1 4.5V1h3.5M7.5 1H11v3.5M11 7.5V11H7.5M4.5 11H1V7.5"/></svg><span>FULL</span>';
+    this.fullButton.append(glyph("fullscreen", 12), el("span", "", "FULL"));
+    this.folderButton.append(chevron(true, 11));
     const find = el("div", "map-find");
     find.append(this.search, this.searchCount);
     this.bar.append(mark, names, find, this.folderButton, modes, this.updateButton, tidy, this.fullButton);
@@ -269,6 +278,7 @@ export class ProjectMap {
     this.full = on;
     this.fullButton.setAttribute("aria-pressed", String(on));
     this.fullButton.querySelector("span")!.textContent = on ? "EXIT" : "FULL";
+    this.fullButton.querySelector("svg")?.replaceWith(glyph(on ? "collapse" : "fullscreen", 12));
     this.fullButton.title = on ? "Leave full screen (Esc)" : "Full screen (Esc to leave)";
     this.focus();
     // The board has a new size: show all of it again.
@@ -568,7 +578,7 @@ export class ProjectMap {
     }
     const edges = this.saved.scan.edges;
     const head = el("div", "map-info-head");
-    head.append(el("span", "map-info-name", cardName(path)), button("map-x", "×", "Close (Esc)", () => this.select(null)));
+    head.append(el("span", "map-info-name", cardName(path)), closeButton(() => this.select(null)));
     const where = el("div", "map-info-path", path);
     const stats = el("div", "map-info-stats", `${f.lang.toUpperCase()} · ${f.lines} LINES · ${f.symbols} SYMBOLS`);
     const parts: HTMLElement[] = [head, where, stats];
@@ -597,11 +607,12 @@ export class ProjectMap {
         list("USED BY", shown.filter((e) => e.to === path), (e) => e.from),
       );
     const actions = el("div", "map-info-actions");
-    const ask = button("map-btn", "ASK CLAUDE ▾", "Put a question about this file in Claude's prompt box (nothing is sent)", () =>
+    const ask = button("map-btn", "ASK CLAUDE", "Put a question about this file in Claude's prompt box (nothing is sent)", () =>
       showMenuBelow(ask, this.askEntries(path)),
     );
     const blast = button("map-btn map-blast-btn", "BLAST RADIUS", "Everything a change to this file could reach (B)", () => this.toggleBlast());
     blast.setAttribute("aria-pressed", String(this.blastOn));
+    ask.append(chevron(true, 11));
     actions.append(button("map-btn map-primary", "OPEN", "Show the file", () => this.host.openFile(this.absolute(path))), ask, blast);
     parts.push(actions);
     this.info.replaceChildren(...parts);
@@ -702,7 +713,7 @@ export class ProjectMap {
     for (const [path, card] of this.cardEls) card.classList.toggle("out", !inFolder(path, folder));
     for (const [group, frame] of this.frameEls) frame.classList.toggle("out", !!folder && group !== UNLINKED && !inFolder(group, folder));
     this.el.classList.toggle("filtered", !!folder);
-    this.folderButton.textContent = folder ? `${folder.split("/").pop()} ▾` : "ALL FOLDERS ▾";
+    this.folderButton.replaceChildren(folder ? (folder.split("/").pop() ?? folder) : "ALL FOLDERS", chevron(true, 11));
     this.folderButton.title = folder ? `Showing ${folder} only (and its links to the rest). Click to change.` : "Show one folder only (its links to the rest stay)";
     this.folderButton.setAttribute("aria-pressed", String(!!folder));
     this.links.setFilter(this.filter);

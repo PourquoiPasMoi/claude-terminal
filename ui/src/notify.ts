@@ -1,8 +1,7 @@
 import type { Backend, HookEvent } from "./backend";
 import type { Pane } from "./pane";
+import { folderName } from "./chats";
 import { notifyDone, notifyNeeds, notifySound } from "./prefs";
-
-const nameOf = (path: string) => path.replace(/[\\/]+$/, "").split(/[\\/]/).pop() || path;
 
 /**
  * Tell the user when a terminal needs them or is done, while the window is
@@ -18,7 +17,7 @@ export class Notifier {
     const detail = (event.detail ?? "").trim();
     let title = "";
     let body = "";
-    const project = nameOf(pane.cwd);
+    const project = folderName(pane.cwd);
     if (event.event === "PermissionRequest" || event.event === "Notification") {
       // "Waiting for your input" comes a minute after a reply: Stop covered it.
       if (event.event === "Notification" && /waiting for your input/i.test(detail)) return;

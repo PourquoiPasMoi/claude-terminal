@@ -1,11 +1,14 @@
 mod account;
+mod agents;
 mod bili;
 mod brain;
 mod bundle;
 mod chat;
+mod chats;
 mod claude_settings;
 mod chatsync;
 mod commands;
+mod edits;
 mod files;
 mod filesync;
 mod git;
@@ -21,9 +24,15 @@ mod live;
 mod notify;
 mod plans;
 mod pty;
+mod rehome;
+mod runner;
 mod sessions;
+#[cfg(windows)]
+mod sound_name;
 mod setup;
 mod storage;
+mod subagents;
+mod trace;
 mod tray;
 mod updater;
 mod usage;
@@ -74,7 +83,11 @@ pub fn run() {
         .manage(updater::Pending::default())
         .setup(|app| {
             if let Ok(dir) = app.path().app_data_dir() {
+                chats::init(&dir);
+                edits::init(&dir);
+                rehome::init(&dir);
                 filesync::init(dir.clone());
+                agents::init(app.handle(), &dir);
                 notices::init(dir, Some(app.handle().clone()));
             }
             let server = hooks::start(app.handle().clone())?;
@@ -86,6 +99,9 @@ pub fn run() {
             // app with "start in the tray".
             let minimized = std::env::args().any(|a| a == tray::MINIMIZED_ARG);
             if let Some(window) = app.get_webview_window("main") {
+                // The volume mixer shows our name, not WebView2's.
+                #[cfg(windows)]
+                sound_name::spawn(&window);
                 if !minimized {
                     let _ = window.show();
                     let _ = window.set_focus();
@@ -98,13 +114,20 @@ pub fn run() {
         // Closing the window (the X, Alt+F4, the taskbar) is handled by the
         // page: it hides to the tray or asks before quitting.
         .on_window_event(|window, event| {
+            // The game window just closes.
+            if window.label() != "main" {
+                return;
+            }
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                if let Some(game) = window.app_handle().get_webview_window(runner::LABEL) {
+                    let _ = game.close();
+                }
                 api.prevent_close();
                 let _ = window.emit("close-requested", ());
             }
         })
         .on_page_load(|webview, payload| {
-            if payload.event() == PageLoadEvent::Started {
+            if webview.label() == "main" && payload.event() == PageLoadEvent::Started {
                 webview.state::<pty::PtyState>().kill_all();
             }
         })
@@ -115,10 +138,21 @@ pub fn run() {
             pty::pty_kill,
             pick_folder,
             default_cwd,
+            chats::chats_dir,
+            rehome::chat_project_plan,
+            rehome::chat_project_make,
             usage::project_usage,
             bili::bili_status,
             commands::list_commands,
             files::read_file,
+            edits::editor_folder,
+            edits::editor_open,
+            edits::editor_bytes,
+            edits::editor_stat,
+            edits::editor_save,
+            edits::editor_history,
+            edits::editor_version,
+            edits::editor_diff,
             projectmap::map_scan,
             projectmap::map_load,
             projectmap::map_save,
@@ -135,6 +169,8 @@ pub fn run() {
             sessions::search_sessions,
             chat::chat_since,
             chat::chat_before,
+            subagents::subagents_list,
+            trace::agent_trace,
             chat::vision_since,
             usage::usage_history,
             usage::session_time,
@@ -161,6 +197,7 @@ pub fn run() {
             updater::update_check,
             updater::update_install,
             updater::open_releases,
+            runner::runner_window,
             tray::tray_state,
             tray::autostart_get,
             tray::autostart_set,
@@ -216,12 +253,25 @@ pub fn run() {
             toolsync::toolsync_setup_dir,
             storage::storage_info,
             storage::storage_move,
+            agents::agents_status,
+            agents::agent_install_plan,
+            agents::agent_install,
+            agents::agent_login,
+            agents::agent_login_cancel,
+            agents::agent_logout,
+            agents::agent_connect,
+            agents::agent_usage,
+            agents::agent_runs,
+            agents::agent_run_since,
+            agents::agent_stop,
+            agents::agent_answer,
         ])
         .build(tauri::generate_context!())
         .expect("error while building Claude Terminal")
         .run(|app, event| {
             if let RunEvent::Exit = event {
                 app.state::<pty::PtyState>().kill_all();
+                agents::stop_all(app);
             }
         });
 }

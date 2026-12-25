@@ -6,12 +6,6 @@
    these rules the weight to win over Studio's !important in places.
    ========================================================================== */
 
-@property --nr-a {
-  syntax: "<number>";
-  inherits: false;
-  initial-value: 0.42;
-}
-
 /* ---- tokens ------------------------------------------------------------ */
 body.skin-noir.skin-studio {
   --font: "Inter", "SF Pro Text", -apple-system, "Segoe UI", system-ui, sans-serif;
@@ -43,22 +37,14 @@ body.skin-noir.skin-studio {
   --clay-hi: var(--nr-violet-hi);
   --clay-rgb: 167, 139, 250;
 
-  /* composer border: four soft colours around one hairline */
-  --nr-ring-a: 0.34;
-  --nr-ring-green: 74 222 128;
-  --nr-ring-violet: 167 139 250;
-  --nr-ring-orange: 251 146 60;
-  --nr-ring-blue: 96 165 250;
-
   /* shape */
-  --r-lg: 20px;
-  --r-md: 12px;
-  --r-sm: 10px;
+  --r-lg: 6px;
+  --r-md: 5px;
+  --r-sm: 4px;
   --nr-send: #ffffff;
   --nr-send-ink: #0a0a0b;
   --nr-ok: #7bc08a;
   --nr-timeline: rgba(255, 255, 255, 0.3);
-  --nr-clock: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Cpath d='M12 7v5l3 2'/%3E%3C/svg%3E");
   --nr-bad: #e5736f;
 
   letter-spacing: -0.005em;
@@ -76,7 +62,7 @@ body.skin-noir.skin-studio #stage {
 body.skin-noir.skin-studio #work,
 body.skin-noir.skin-studio #hud {
   border: 1px solid var(--s-line) !important;
-  border-radius: 20px !important;
+  border-radius: 6px !important;
   overflow: hidden;
 }
 body.skin-noir.skin-studio #work {
@@ -86,20 +72,6 @@ body.skin-noir.skin-studio #side-divider,
 body.skin-noir.skin-studio #hud-divider {
   width: 6px;
   margin: 0;
-}
-body.skin-noir.skin-studio .rail-btn {
-  border-radius: 12px;
-}
-body.skin-noir.skin-studio .rail-btn:hover {
-  background: var(--s-hover);
-}
-body.skin-noir.skin-studio .rail-new {
-  color: var(--nr-send-ink);
-  background: var(--nr-send);
-  border-radius: 12px;
-}
-body.skin-noir.skin-studio .rail-new:hover {
-  background: #e6e6e8;
 }
 body.skin-noir.skin-studio .pane-head {
   height: 48px;
@@ -120,8 +92,8 @@ body.skin-noir.skin-studio .pane-head .pane-up::before {
   width: 12px;
   height: 12px;
   background: currentColor;
-  -webkit-mask: var(--nr-clock) center / contain no-repeat;
-  mask: var(--nr-clock) center / contain no-repeat;
+  -webkit-mask: url("./icons8/clock@2x.png") center / contain no-repeat;
+  mask: url("./icons8/clock@2x.png") center / contain no-repeat;
 }
 body.skin-noir.skin-studio .pane-head .pane-up:empty {
   display: none;
@@ -132,62 +104,10 @@ body.skin-noir.skin-studio .pane-head .pane-cwd {
   max-width: 150px;
 }
 
-/* ---- sidebar: shortcut rows, small-caps section headers ---------------- */
-body.skin-noir.skin-studio .nr-nav {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-  padding: 4px 4px 14px;
-}
-body.skin-noir.skin-studio .nr-row {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  width: 100%;
-  height: 34px;
-  padding: 0 10px;
-  border: 0;
-  border-radius: 10px;
-  background: none;
-  font: 500 13.5px var(--font);
-  color: var(--s-soft);
-  text-align: left;
-  cursor: pointer;
-  transition: background-color 140ms var(--s-ease), color 140ms var(--s-ease);
-}
-body.skin-noir.skin-studio .nr-row svg {
-  flex: none;
-  color: var(--s-faint);
-  transition: color 140ms var(--s-ease);
-}
-body.skin-noir.skin-studio .nr-row:hover {
-  color: var(--s-text);
-  background: var(--s-hover);
-}
-body.skin-noir.skin-studio .nr-row:hover svg {
-  color: var(--s-soft);
-}
-body.skin-noir.skin-studio .nr-row-label {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-body.skin-noir.skin-studio .nr-kbd {
-  flex: none;
-  margin-left: auto;
-  padding: 0;
-  border: 0;
-  font: 400 11.5px var(--font);
-  color: var(--s-faint);
-  background: none;
-}
-
+/* ---- sidebar: small-caps section headers -------------------------------- */
 body.skin-noir.skin-studio .side-head > span,
 body.skin-noir.skin-studio .remote-head,
-body.skin-noir.skin-studio .older-head,
-body.skin-noir.skin-studio .layouts-title {
+body.skin-noir.skin-studio .older-head {
   font-size: 11px;
   font-weight: 600;
   letter-spacing: 0.09em !important;
@@ -199,7 +119,7 @@ body.skin-noir.skin-studio .side-head > span::first-letter {
 }
 body.skin-noir.skin-studio .side-search {
   height: 34px;
-  border-radius: 12px;
+  border-radius: 6px;
   background-color: rgba(255, 255, 255, 0.035);
 }
 body.skin-noir.skin-studio .side-search input {
@@ -208,7 +128,7 @@ body.skin-noir.skin-studio .side-search input {
 }
 body.skin-noir.skin-studio .proj-row,
 body.skin-noir.skin-studio .sess {
-  border-radius: 10px;
+  border-radius: 6px;
 }
 body.skin-noir.skin-studio .proj-row .proj-name b {
   font-weight: 500;
@@ -253,7 +173,7 @@ body.skin-noir.skin-studio .ch-user {
   margin: 30px 0 14px auto;
   padding: 11px 18px;
   border: 1px solid var(--s-line);
-  border-radius: 22px 22px 6px 22px !important;
+  border-radius: 6px 6px 3px 6px !important;
   background: var(--s-raised);
 }
 /* long messages: cut short with a fade, a button opens the rest */
@@ -274,7 +194,7 @@ body.skin-noir.skin-studio .nr-more {
   margin: 10px 0 0 auto;
   padding: 3px 12px;
   border: 1px solid var(--s-line-strong);
-  border-radius: 999px;
+  border-radius: 4px;
   font: 500 12px var(--font);
   color: var(--s-soft);
   background: var(--s-card);
@@ -350,7 +270,7 @@ body.skin-noir.skin-studio .md ol > li::before {
   width: 25px;
   height: 25px;
   border: 1px solid var(--s-line-strong);
-  border-radius: 8px;
+  border-radius: 6px;
   font: 600 12px var(--font);
   color: var(--s-soft);
   background: var(--s-raised);
@@ -366,7 +286,7 @@ body.skin-noir.skin-studio .md-table {
   padding: 14px 16px;
   border: 1px solid var(--s-line);
   border-left: 1px solid var(--s-line);
-  border-radius: 14px;
+  border-radius: 6px;
   font-size: 12.5px;
   line-height: 1.65;
   background: var(--nr-well) !important;
@@ -414,7 +334,7 @@ body.skin-noir.skin-studio .nr-copy {
   height: 26px;
   padding: 0;
   border: 0;
-  border-radius: 8px;
+  border-radius: 6px;
   color: var(--s-faint);
   background: none;
   cursor: pointer;
@@ -426,59 +346,7 @@ body.skin-noir.skin-studio .nr-copy:hover {
 }
 
 /* ---- agent steps: a timeline with inset cards -------------------------- */
-body.skin-noir.skin-studio .ch-steps {
-  margin: 10px 0;
-}
-body.skin-noir.skin-studio .ch-steps-head {
-  padding: 5px 12px 5px 10px;
-  border: 1px solid var(--s-line);
-  border-radius: 999px;
-  font-size: 12.5px;
-  background: rgba(255, 255, 255, 0.03);
-  transition: background-color 140ms var(--s-ease);
-}
-body.skin-noir.skin-studio .ch-steps-head:hover {
-  background: var(--s-hover);
-}
-body.skin-noir.skin-studio .ch-steps-body {
-  position: relative;
-  margin: 8px 0 0 12px;
-  padding-left: 24px;
-  border-left: 0;
-}
 /* the line itself: one continuous stroke from the first dot to the last */
-body.skin-noir.skin-studio .ch-steps-body::before {
-  content: "";
-  position: absolute;
-  left: 0;
-  top: 14px;
-  bottom: 14px;
-  width: 2px;
-  border-radius: 2px;
-  background: var(--nr-timeline);
-}
-body.skin-noir.skin-studio .ch-steps-body > .ch-tool {
-  position: relative;
-  margin: 2px 0 10px;
-}
-body.skin-noir.skin-studio .ch-steps-body > .ch-tool::before {
-  content: "";
-  position: absolute;
-  left: -28px;
-  top: 8px;
-  width: 9px;
-  height: 9px;
-  border: 2px solid var(--s-soft);
-  border-radius: 50%;
-  background: var(--s-page);
-}
-body.skin-noir.skin-studio .ch-steps-body > .ch-tool.done::before {
-  background: var(--s-soft);
-}
-body.skin-noir.skin-studio .ch-steps-body > .ch-tool.failed::before {
-  border-color: var(--nr-bad);
-  background: var(--nr-bad);
-}
 body.skin-noir.skin-studio .ch-tool-head {
   min-height: 26px;
   align-items: center;
@@ -492,7 +360,7 @@ body.skin-noir.skin-studio .ch-tool-body {
   margin: 6px 0 4px;
   padding: 10px 12px;
   border: 1px solid var(--s-line);
-  border-radius: 14px;
+  border-radius: 6px;
   background: var(--nr-well);
 }
 body.skin-noir.skin-studio .ch-out,
@@ -506,26 +374,15 @@ body.skin-noir.skin-studio .ch-code {
 
 /* ---- composer ----------------------------------------------------------- */
 body.skin-noir.skin-studio .ch-input {
-  --nr-a: var(--nr-ring-a);
   gap: 6px;
   padding: 16px 12px 12px 22px;
-  border: 1px solid transparent !important;
-  border-radius: 28px !important;
-  background:
-    linear-gradient(var(--s-card), var(--s-card)) padding-box,
-    linear-gradient(
-        115deg,
-        rgb(var(--nr-ring-green) / var(--nr-a)),
-        rgb(var(--nr-ring-violet) / var(--nr-a)) 38%,
-        rgb(var(--nr-ring-orange) / var(--nr-a)) 68%,
-        rgb(var(--nr-ring-blue) / var(--nr-a))
-      )
-      border-box !important;
-  transition: --nr-a 200ms var(--s-ease);
+  border: 1px solid var(--s-line-strong) !important;
+  border-radius: 6px !important;
+  background: var(--s-card) !important;
+  transition: border-color 160ms var(--s-ease);
 }
 body.skin-noir.skin-studio .ch-input:focus-within {
-  --nr-a: 0.75;
-  border-color: transparent !important;
+  border-color: rgba(255, 255, 255, 0.28) !important;
 }
 body.skin-noir.skin-studio .ch-input textarea {
   min-height: 48px;
@@ -549,7 +406,7 @@ body.skin-noir.skin-studio .nr-tool {
   height: 34px;
   padding: 0;
   border: 0;
-  border-radius: 10px;
+  border-radius: 6px;
   color: var(--s-faint);
   background: none;
   cursor: pointer;
@@ -559,14 +416,13 @@ body.skin-noir.skin-studio .nr-tool:hover {
   color: var(--s-text);
   background: var(--s-hover);
 }
-body.skin-noir.skin-studio .nr-tool:focus-visible,
-body.skin-noir.skin-studio .nr-avatar:focus-visible {
+body.skin-noir.skin-studio .nr-tool:focus-visible {
   outline: 2px solid rgba(var(--clay-rgb), 0.75);
   outline-offset: 2px;
 }
 body.skin-noir.skin-studio .nr-tool:first-child {
   border: 1px solid var(--s-line-strong);
-  border-radius: 50%;
+  border-radius: 6px;
   width: 30px;
   height: 30px;
   margin-right: 4px;
@@ -591,7 +447,7 @@ body.skin-noir.skin-studio .st-pick-slot .pane-pick {
   height: 30px;
   padding: 0 12px;
   border: 1px solid var(--s-line);
-  border-radius: 999px;
+  border-radius: 4px;
   font-size: 12.5px;
   color: var(--s-soft);
   background: rgba(255, 255, 255, 0.04);
@@ -603,7 +459,7 @@ body.skin-noir.skin-studio .st-pick-slot .pane-pick:hover {
 body.skin-noir.skin-studio .st-send {
   width: 40px;
   height: 40px;
-  border-radius: 14px;
+  border-radius: 6px;
   color: var(--s-faint);
   background: rgba(255, 255, 255, 0.1);
 }
@@ -626,7 +482,7 @@ body.skin-noir.skin-studio .ch-follow {
   height: 38px;
   padding: 0;
   border: 1px solid var(--s-line-strong);
-  border-radius: 50% !important;
+  border-radius: 6px !important;
   font-size: 0;
   color: var(--s-text);
   background: var(--s-raised);
@@ -635,9 +491,9 @@ body.skin-noir.skin-studio .ch-follow {
   left: 50%;
   transform: translateX(-50%);
 }
-body.skin-noir.skin-studio .ch-follow::before {
-  content: "\2193";
-  font: 500 17px/1 var(--font);
+body.skin-noir.skin-studio .ch-follow .ic {
+  width: 16px;
+  height: 16px;
 }
 body.skin-noir.skin-studio .ch-follow[hidden] {
   display: none;
@@ -683,32 +539,7 @@ body.skin-noir.skin-studio .nr-tick.on {
   background: var(--s-text);
 }
 
-/* ---- account avatar at the foot of the rail ----------------------------- */
-body.skin-noir.skin-studio .nr-avatar {
-  display: grid;
-  place-items: center;
-  width: 32px;
-  height: 32px;
-  margin: 6px 0 4px;
-  padding: 0;
-  border: 1px solid var(--s-line-strong);
-  border-radius: 50%;
-  font: 600 13px var(--font);
-  color: var(--s-soft);
-  background: var(--s-raised);
-  cursor: pointer;
-  transition: border-color 140ms var(--s-ease), color 140ms var(--s-ease);
-}
-body.skin-noir.skin-studio .nr-avatar:hover {
-  color: var(--s-text);
-  border-color: var(--nr-violet);
-}
-body.skin-noir.skin-studio .nr-initial {
-  color: var(--nr-violet-hi);
-}
-
 /* ---- keyboard focus and reduced motion --------------------------------- */
-body.skin-noir.skin-studio .nr-row:focus-visible,
 body.skin-noir.skin-studio .nr-more:focus-visible,
 body.skin-noir.skin-studio .nr-copy:focus-visible,
 body.skin-noir.skin-studio .ch-follow:focus-visible,
@@ -718,9 +549,6 @@ body.skin-noir.skin-studio .st-send:focus-visible {
 }
 @media (prefers-reduced-motion: reduce) {
   body.skin-noir.skin-studio .nr-tool,
-  body.skin-noir.skin-studio .nr-avatar,
-  body.skin-noir.skin-studio .nr-row,
-  body.skin-noir.skin-studio .nr-row svg,
   body.skin-noir.skin-studio .nr-more,
   body.skin-noir.skin-studio .nr-copy,
   body.skin-noir.skin-studio .nr-tick,

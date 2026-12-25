@@ -126,6 +126,9 @@ fn waiting(ledger: &Ledger, own: &[PathBuf]) -> Vec<Talk> {
     let now = now_ms();
     let mut out = Vec::new();
     for dir in fs::read_dir(&root).into_iter().flatten().flatten() {
+        if crate::chats::is_store(&dir.path()) {
+            continue;
+        }
         for entry in fs::read_dir(dir.path()).into_iter().flatten().flatten() {
             let file = entry.path();
             if file.extension().map(|e| e != "jsonl").unwrap_or(true) {

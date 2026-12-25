@@ -9,5 +9,7 @@ export default defineConfig({
     outDir: "../dist",
     emptyOutDir: true,
     target: "es2022",
+    // The app, and the game's own window..
+    rollupOptions: { input: { main: "ui/index.html", runner: "ui/runner.html" } },
   },
 });

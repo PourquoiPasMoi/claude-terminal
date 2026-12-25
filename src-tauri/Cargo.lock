@@ -717,7 +717,7 @@ dependencies = [
 
 [[package]]
 name = "claude-terminal"
-version = "0.62.0"
+version = "0.63.0"
 dependencies = [
  "argon2",
  "blake3",
@@ -734,6 +734,7 @@ dependencies = [
  "tauri-plugin-updater",
  "tokio",
  "windows",
+ "windows-core 0.62.2",
  "zstd",
 ]
 

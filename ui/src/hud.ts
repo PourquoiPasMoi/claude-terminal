@@ -7,6 +7,8 @@ import { inUse } from "./launch";
 import { type MenuEntry, showMenu } from "./menu";
 import type { Change, FileEntry, PaneModel } from "./model";
 import type { Theme } from "./theme";
+import { chevron } from "./icons";
+import { isChat } from "./chats";
 
 const keyOf = (path: string) => path.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
 
@@ -114,6 +116,8 @@ export class Hud {
   /** What is loaded into context for the project on screen. */
   private ctxInfo: { cwd: string; info: ContextInfo; skills: CommandInfo[] } | null = null;
   private ctxBusy = "";
+  /** The tab a chat hid, to go back to in a project. */
+  private parked: Tab | null = null;
 
   private onOpenFile: (file: FileEntry) => void;
 
@@ -201,9 +205,24 @@ export class Hud {
     });
   }
 
+  /** A chat has no project: no plans or repository to show. */
+  private fitTabs(chat: boolean): void {
+    this.tabPlan.parentElement!.classList.toggle("for-chat", chat);
+    if (chat && (this.tab === "plan" || this.tab === "git")) {
+      this.parked = this.tab;
+      this.tab = "files";
+    } else if (!chat && this.parked) {
+      if (this.tab === "files") this.tab = this.parked;
+      this.parked = null;
+    } else return;
+    this.markTabs();
+    this.renderList();
+  }
+
   /** Show a different terminal's state. */
   bind(model: PaneModel): void {
     this.model = model;
+    this.fitTabs(isChat(model.cwd));
     for (const part of ["activity", "status", "stats", "log", "files", "usage"] as Change[]) {
       this.render(part);
     }
@@ -576,6 +595,8 @@ export class Hud {
       const seg = document.createElement("span");
       seg.className = cls;
       seg.style.width = limit ? `${(n / limit) * 100}%` : "0";
+      // A part too small to see still gets a sliver.
+      if (limit && n) seg.style.minWidth = "2px";
       bar.append(seg);
     }
     items.push(bar);
@@ -663,11 +684,12 @@ export class Hud {
     if (keyOf(root) !== this.treeRoot) {
       this.treeRoot = keyOf(root);
       this.dirs.clear();
+      void this.backend.editorFolder(root).catch((err) => console.error(err));
     }
     if (!this.dirs.has(this.treeRoot)) this.load(root);
 
     const name = root.split("/").pop() || root;
-    const items = [this.heading(`PROJECT  ${name}`, true)];
+    const items = [this.heading(isChat(root) ? "CHAT FOLDER" : `PROJECT  ${name}`, true)];
     items[0].title = root;
     items[0].addEventListener("contextmenu", (event) => showMenu(event, this.nodeMenu(root, true, root)));
 
@@ -699,7 +721,7 @@ export class Hud {
         label.textContent = entry.name;
         button.append(mark, label);
         if (entry.dir) {
-          mark.textContent = open ? "▾" : "▸";
+          mark.append(chevron(open, 11));
           button.title = entry.path;
           button.addEventListener("click", () => this.toggleDir(entry.path));
         } else {
@@ -864,5 +886,6 @@ export class Hud {
     const m = Math.floor((total % 3600) / 60);
     const uptime = h ? `${h}:${pad(m)}:${pad(total % 60)}` : `${pad(m)}:${pad(total % 60)}`;
     if (uptime !== this.uptimeEl.textContent) this.uptimeEl.textContent = uptime;
+    this.uptimeEl.classList.toggle("paused", !model.counting);
   }
 }

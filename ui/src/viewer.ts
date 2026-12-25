@@ -1,14 +1,10 @@
+import { AgentView, type AgentViewHost, type SubAgent } from "./agentview";
 import type { Backend, SessionInfo, Turn } from "./backend";
+import type { FileView } from "./editor/fileview";
 import { showMenuBelow } from "./menu";
 import type { FileEntry } from "./model";
 
 const el = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
-
-function size(bytes: number): string {
-  if (bytes >= 1024 * 1024) return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
-  if (bytes >= 1024) return `${Math.round(bytes / 1024)} KB`;
-  return `${bytes} B`;
-}
 
 function when(ms: number): string {
   const d = new Date(ms);
@@ -20,11 +16,14 @@ type Shown =
   | { kind: "image"; path: string }
   | { kind: "diff"; path: string }
   | { kind: "panel"; id: string; path: string | null }
+  | { kind: "agent"; parent: string; path: string; view: AgentView | null }
   | { kind: "chat"; session: SessionInfo; cwd: string; resume: () => void; turns: Turn[] };
 
 export interface ViewerHost {
   /** Save a conversation as Markdown or HTML, or copy it as Markdown. */
   exportChat(session: SessionInfo, cwd: string, turns: Turn[], as: "md" | "html" | "copy"): void;
+  /** A file was saved by hand in the editor. */
+  fileSaved(rel: string): void;
 }
 
 /** Wrap each occurrence of `find` (any case) in a <mark>. */
@@ -48,8 +47,9 @@ function mark(item: HTMLElement, text: string, find: string): void {
 }
 
 /**
- * Read-only preview over the terminals: a file (reloaded if Claude touches
- * it again), or a past conversation that can be reopened in a terminal.
+ * What opens over the terminals: a file (previewed and edited, see
+ * editor/fileview.ts), or a past conversation that can be reopened in a
+ * terminal.
  */
 export class Viewer {
   private root = el("viewer");
@@ -61,6 +61,9 @@ export class Viewer {
   private revealButton = el("viewer-reveal");
   private tools = el("viewer-tools");
   private current: Shown | null = null;
+  /** The editor, loaded when the first file is opened. */
+  private files: Promise<FileView> | null = null;
+  private fileView: FileView | null = null;
 
   constructor(
     private backend: Backend,
@@ -78,7 +81,7 @@ export class Viewer {
         { label: "Copy as Markdown", action: () => go("copy") },
       ]);
     });
-    el("viewer-close").addEventListener("click", () => this.close());
+    el("viewer-close").addEventListener("click", () => void this.dismiss());
     el("viewer-reveal").addEventListener("click", () => {
       const shown = this.current;
       if (!shown) return;
@@ -112,9 +115,12 @@ export class Viewer {
       "keydown",
       (event) => {
         if (event.key === "Escape" && this.isOpen) {
+          // A question on top of the viewer, or the editor's own Esc.
+          if (document.querySelector(".confirm-shade")) return;
+          if (this.current?.kind === "file" && this.fileView?.escape(event)) return;
           event.preventDefault();
           event.stopPropagation();
-          this.close();
+          void this.dismiss();
         }
       },
       true,
@@ -150,7 +156,50 @@ export class Viewer {
     return this.isOpen && this.current?.kind === "chat" ? this.current.session.id : null;
   }
 
+  /** Id of the agent on screen, if any. */
+  get agent(): string | null {
+    return this.isOpen && this.current?.kind === "agent" ? (this.current.view?.id ?? null) : null;
+  }
+
+  /** Watch an agent started by the conversation in `parent`, to read only. */
+  openAgent(host: AgentViewHost, parent: string, agent: SubAgent, title: string): void {
+    if (this.agent === agent.id) return;
+    const shown: Extract<Shown, { kind: "agent" }> = { kind: "agent", parent, path: agent.transcript, view: null };
+    this.show(shown, title, title);
+    this.meta.textContent = "Agent, read only";
+    this.body.className = "agent";
+    this.body.replaceChildren();
+    shown.view = new AgentView(this.body, host, parent, agent);
+  }
+
+  /** Newer records of a conversation's agents, for the one on screen. */
+  updateAgents(parent: string, agents: SubAgent[]): void {
+    const shown = this.current;
+    if (shown?.kind !== "agent" || shown.parent !== parent) return;
+    const now = agents.find((a) => a.id === shown.view?.id);
+    if (now) shown.view?.update(now);
+  }
+
+  /** Stop the view of an agent before something else takes its place. */
+  private drop(): void {
+    if (this.current?.kind === "agent") this.current.view?.destroy();
+  }
+
+  /** The user asked to close: unsaved changes are asked about first. */
+  private async dismiss(): Promise<void> {
+    if (this.current?.kind === "file" && this.fileView && !(await this.fileView.confirmClose())) return;
+    this.close();
+  }
+
+  /** Stop showing the editor (its files and unsaved text stay). */
+  private leaveFiles(): void {
+    this.fileView?.detach();
+    this.root.classList.remove("files", "unsaved");
+  }
+
   private show(shown: Shown, title: string, tip: string): void {
+    this.drop();
+    if (shown.kind !== "file") this.leaveFiles();
     this.current = shown;
     this.root.hidden = false;
     this.title.textContent = title;
@@ -214,37 +263,50 @@ export class Viewer {
 
   async open(file: FileEntry): Promise<void> {
     const shown: Shown = { kind: "file", file };
-    this.show(shown, file.rel, file.path);
+    // Already on the files: only the file in front changes.
+    if (this.isOpen && this.current?.kind === "file") this.current = shown;
+    else {
+      this.show(shown, file.rel, file.path);
+      this.meta.textContent = "";
+    }
     try {
-      const view = await this.backend.readFile(file.path);
+      this.files ??= this.loadFiles();
+      const view = await this.files;
       if (this.current !== shown) return;
-      this.meta.textContent = `${size(view.size)}${view.truncated ? " - first 400 KB shown" : ""}`;
-
-      if (view.kind === "image") {
-        const image = document.createElement("img");
-        image.src = view.data;
-        image.alt = file.rel;
-        this.body.className = "image";
-        this.body.replaceChildren(image);
-      } else if (view.kind === "text") {
-        const lines = view.text.split("\n");
-        if (lines[lines.length - 1] === "") lines.pop();
-        const gutter = document.createElement("pre");
-        gutter.className = "gutter";
-        gutter.textContent = lines.map((_, i) => i + 1).join("\n");
-        const code = document.createElement("pre");
-        code.className = "code";
-        code.textContent = lines.join("\n");
-        this.body.className = "text";
-        this.body.replaceChildren(gutter, code);
-      } else {
-        this.body.className = "note";
-        this.body.textContent = "This file can't be previewed here. Use REVEAL to find it in Explorer.";
+      if (view.el.parentElement !== this.body) {
+        this.root.classList.add("files");
+        this.body.className = "file";
+        this.body.replaceChildren(view.el);
+        view.attach();
       }
-      this.body.scrollTop = 0;
+      await view.open(file.path, file.rel);
     } catch (err) {
+      this.files = this.fileView ? this.files : null;
       this.fail(err);
     }
+  }
+
+  private async loadFiles(): Promise<FileView> {
+    const { FileView } = await import("./editor/fileview");
+    this.fileView = new FileView(this.backend, {
+      header: (tools) => {
+        if (this.current?.kind === "file") this.tools.replaceChildren(...tools);
+      },
+      meta: (text) => {
+        if (this.current?.kind === "file") this.meta.textContent = text;
+      },
+      showing: (path, rel) => {
+        if (this.current?.kind !== "file") return;
+        this.current = { kind: "file", file: { path, rel, fresh: false, edits: 0, time: "" } };
+        this.title.textContent = rel;
+        this.title.title = path;
+      },
+      unsaved: (on) => this.root.classList.toggle("unsaved", on),
+      openFile: (path) => void this.open({ path, rel: path.replace(/\\/g, "/").split("/").pop() ?? path, fresh: false, edits: 0, time: "" }),
+      close: () => this.close(),
+      saved: (rel) => this.host.fileSaved(rel),
+    });
+    return this.fileView;
   }
 
   /** Show an image that is already loaded (a pasted one), full size. */
@@ -288,7 +350,8 @@ export class Viewer {
         note.textContent = "This conversation has no messages yet.";
         items.push(note);
       }
-      this.body.className = "chat";
+      // Not "chat": that class is the terminal's chat view, hidden until switched on.
+      this.body.className = "transcript";
       this.body.replaceChildren(...items);
       const hit = find ? this.body.querySelector("mark") : null;
       if (hit) {
@@ -328,6 +391,8 @@ export class Viewer {
   close(): void {
     if (!this.isOpen) return;
     this.root.hidden = true;
+    this.drop();
+    this.leaveFiles();
     this.body.replaceChildren();
     this.current = null;
     this.onClose();

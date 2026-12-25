@@ -333,6 +333,9 @@ pub(crate) fn read_talk(path: &str) -> Result<String, String> {
 const PROTOCOL: &str = "2025-06-18";
 
 fn instructions(app: &AppHandle) -> String {
+    if only_agents(app) {
+        return crate::agents::instructions(app).trim_start().to_string();
+    }
     let (me, peers, _) = paired(app);
     let others: Vec<String> = peers.iter().map(|p| format!("{} ({})", p.name(), p.os())).collect();
     let mut text = format!(
@@ -345,6 +348,8 @@ fn instructions(app: &AppHandle) -> String {
     );
     text.push_str(&crate::plans::instructions(app));
     text.push_str(&crate::filesync::instructions());
+    text.push_str(crate::edits::instructions());
+    text.push_str(&crate::agents::instructions(app));
     if enabled(app) {
         if let Ok(index) = fs::read_to_string(dir(app).join("INDEX.md")) {
             let index: String = index.chars().take(6000).collect();
@@ -413,7 +418,7 @@ fn remote_text(peer: &Peer, link: &Arc<Link>, path: &str) -> Result<String, Stri
 
 /// Projects this computer has: path and folder name.
 pub(crate) fn project_list() -> Value {
-    Value::Array(known_projects().into_iter().filter(|p| Path::new(p).is_dir()).map(|p| json!(p)).collect())
+    Value::Array(known_projects().into_iter().filter(|p| Path::new(p).is_dir() && !crate::chats::is_home(p)).map(|p| json!(p)).collect())
 }
 
 fn call(app: &AppHandle, name: &str, args: &Value) -> Result<String, String> {
@@ -537,12 +542,33 @@ fn call(app: &AppHandle, name: &str, args: &Value) -> Result<String, String> {
     }
 }
 
+/// Every tool here except the other agents'.
+fn own_tools() -> Vec<Value> {
+    let mut list = tools().as_array().cloned().unwrap_or_default();
+    list.extend(crate::plans::tools());
+    list.extend(crate::filesync::tools());
+    list.extend(crate::edits::tools());
+    list
+}
+
+/// The shared memory is off and the tools are only here for another agent:
+/// nothing else is offered then, as before.
+fn only_agents(app: &AppHandle) -> bool {
+    !enabled(app) && crate::agents::any_connected(app)
+}
+
+/// Names of the tools that run without asking.
+pub(crate) fn quiet_tools() -> Vec<String> {
+    let own = own_tools().into_iter().filter_map(|t| t["name"].as_str().map(str::to_string));
+    own.chain(crate::agents::QUIET_TOOLS.iter().map(|n| n.to_string())).collect()
+}
+
 /// Answer one JSON-RPC message to the MCP endpoint; None for notifications.
-pub(crate) fn mcp(app: &AppHandle, body: &[u8]) -> Option<Value> {
+pub(crate) fn mcp(app: &AppHandle, pane: Option<u32>, body: &[u8]) -> Option<Value> {
     let msg: Value = serde_json::from_slice(body).ok()?;
     if msg.is_array() {
         // Batches: answer each request.
-        let answers: Vec<Value> = msg.as_array()?.iter().filter_map(|m| mcp(app, m.to_string().as_bytes())).collect();
+        let answers: Vec<Value> = msg.as_array()?.iter().filter_map(|m| mcp(app, pane, m.to_string().as_bytes())).collect();
         return (!answers.is_empty()).then_some(Value::Array(answers));
     }
     let id = msg.get("id").cloned()?;
@@ -559,15 +585,14 @@ pub(crate) fn mcp(app: &AppHandle, body: &[u8]) -> Option<Value> {
         }
         "ping" => json!({}),
         "tools/list" => {
-            let mut list = tools().as_array().cloned().unwrap_or_default();
-            list.extend(crate::plans::tools());
-            list.extend(crate::filesync::tools());
+            let mut list = if only_agents(app) { Vec::new() } else { own_tools() };
+            list.extend(crate::agents::tools(app));
             json!({ "tools": list })
         }
         "tools/call" => {
             let name = msg["params"]["name"].as_str().unwrap_or("");
             let args = msg["params"].get("arguments").cloned().unwrap_or(json!({}));
-            let answer = crate::plans::call(app, name, &args).or_else(|| crate::filesync::call(name, &args)).unwrap_or_else(|| call(app, name, &args));
+            let answer = crate::agents::call(app, pane, name, &args).or_else(|| crate::plans::call(app, name, &args)).or_else(|| crate::filesync::call(name, &args)).or_else(|| crate::edits::call(name, &args)).unwrap_or_else(|| call(app, name, &args));
             match answer {
                 Ok(text) => json!({ "content": [{ "type": "text", "text": text }] }),
                 Err(text) => json!({ "content": [{ "type": "text", "text": text }], "isError": true }),
@@ -597,6 +622,14 @@ mod tests {
         assert!(text_file("src/hero.tsx"));
         assert!(!text_file("public/logo.png"));
         assert!(!text_file("dist/app.min.js"));
+    }
+
+    #[test]
+    fn our_tools_are_allowed_by_name() {
+        let quiet = quiet_tools();
+        for name in ["memory_read", "memory_write", "read_conversation", "plan_update", "project_sync_status", "manual_edits", "agent_result", "agent_run"] {
+            assert!(quiet.iter().any(|q| q == name), "{name}");
+        }
     }
 
     #[test]

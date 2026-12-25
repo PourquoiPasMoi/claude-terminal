@@ -1,0 +1,210 @@
+/* Settings > Agents: one card per agent. Colours follow the theme; the
+   --s-* names are used when the design defines them. */
+
+.set-row.agent-card {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
+  gap: 12px;
+  margin: 0 0 10px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+.set-row.agent-card[hidden] {
+  display: none;
+}
+
+.agent-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+.agent-head .set-text {
+  flex: 1;
+}
+.agent-mark {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  color: var(--s-text, var(--bright));
+  border: 1px solid var(--line);
+  border-radius: 4px;
+}
+.agent-state {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  font-size: 11.5px;
+  color: var(--s-faint, var(--dim));
+  border: 1px solid var(--line);
+  border-radius: 3px;
+}
+.agent-state.on {
+  color: var(--s-text, var(--bright));
+}
+.agent-state.outdated,
+.agent-state.error {
+  color: var(--alert);
+}
+
+.agent-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+.agent-body.enter {
+  animation: agent-in 160ms ease-out;
+}
+@keyframes agent-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+
+.agent-note,
+.agent-source,
+.agent-problem,
+.agent-asks {
+  margin: 0;
+  line-height: 1.45;
+  color: var(--s-faint, var(--dim));
+  overflow-wrap: anywhere;
+}
+.agent-problem {
+  color: var(--alert);
+}
+.agent-asks {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.agent-asks .ic {
+  flex: none;
+}
+
+.agent-command {
+  margin: 0;
+  padding: 8px 10px;
+  font-family: "Cascadia Mono", Consolas, ui-monospace, monospace;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--s-text, var(--bright));
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.agent-log {
+  height: 120px;
+  overflow-y: auto;
+}
+
+.agent-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 24px;
+  margin: 0;
+}
+.agent-facts:empty {
+  display: none;
+}
+.agent-facts div {
+  display: flex;
+  gap: 7px;
+}
+.agent-facts dt {
+  color: var(--s-faint, var(--dim));
+}
+.agent-facts dd {
+  margin: 0;
+  color: var(--s-text, var(--bright));
+}
+
+.agent-limits {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 12px 24px;
+}
+.agent-limit-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  color: var(--s-text, var(--bright));
+}
+.agent-limit-value {
+  font-variant-numeric: tabular-nums;
+}
+.agent-bar {
+  height: 4px;
+  margin: 6px 0 4px;
+  overflow: hidden;
+  background: var(--line);
+  border-radius: 3px;
+}
+.agent-bar i {
+  display: block;
+  height: 100%;
+  background: var(--clay, var(--fg));
+  transform-origin: left;
+}
+.agent-limit.high .agent-bar i {
+  background: var(--alert);
+}
+.agent-limit-reset {
+  font-size: 11.5px;
+  color: var(--s-faint, var(--dim));
+}
+
+.agent-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.agent-card .set-btn.agent-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 28px;
+  letter-spacing: normal;
+  border-radius: 4px;
+  transition: background-color 140ms ease-out, color 140ms ease-out, opacity 140ms ease-out;
+}
+.agent-card .set-btn.agent-btn.primary {
+  color: var(--bg);
+  background: var(--s-text, var(--fg));
+  border-color: var(--s-text, var(--fg));
+}
+.agent-card .set-btn.agent-btn.primary:hover {
+  opacity: 0.85;
+}
+.agent-card .set-btn.agent-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.agent-card .set-btn.agent-btn.agent-out {
+  margin-left: auto;
+}
+
+body.ic-calm .agent-body.enter {
+  animation: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .agent-body.enter {
+    animation: none;
+  }
+  .agent-card .set-btn.agent-btn {
+    transition: none;
+  }
+}

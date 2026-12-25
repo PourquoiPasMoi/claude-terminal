@@ -1,0 +1,283 @@
+/* The effort slider (effortslider.ts). Colours follow the theme: the Classic
+   ones by their own names, Studio and Noir by theirs. */
+
+.eff-panel {
+  --eff-accent: var(--fg);
+  --eff-glint: var(--bright);
+  --eff-card: var(--bg);
+  --eff-text: var(--bright);
+  --eff-muted: color-mix(in srgb, var(--fg) 62%, var(--bg));
+  --eff-line: color-mix(in srgb, var(--fg) 45%, var(--bg));
+  --eff-well: color-mix(in srgb, var(--fg) 14%, var(--bg));
+  --eff-knob: var(--bright);
+  --eff-shadow: 0 10px 30px -10px rgba(0, 0, 0, 0.55), 0 2px 6px -2px rgba(0, 0, 0, 0.35);
+  box-sizing: border-box;
+  display: grid;
+  gap: 10px;
+  width: 248px;
+  max-width: calc(100vw - 16px);
+  padding: 12px 12px 10px;
+  border: 1px solid var(--eff-line);
+  border-radius: 6px;
+  background: var(--eff-card);
+  box-shadow: var(--eff-shadow);
+  font: 400 13px/1.3 var(--font);
+  text-align: left;
+  color: var(--eff-text);
+  cursor: default;
+  -webkit-tap-highlight-color: transparent;
+  user-select: none;
+}
+body.skin-studio .eff-panel {
+  --eff-accent: var(--clay);
+  --eff-glint: color-mix(in srgb, var(--clay) 35%, #fff);
+  --eff-card: var(--s-card);
+  --eff-text: var(--s-text);
+  --eff-muted: var(--s-faint);
+  --eff-line: var(--s-line-strong);
+  --eff-well: var(--s-raised);
+  --eff-knob: #fff;
+}
+.eff-pop {
+  position: fixed;
+  z-index: 120;
+  animation: eff-in 140ms ease-out;
+}
+@keyframes eff-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+
+.eff-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 22px;
+}
+.eff-title {
+  color: var(--eff-muted);
+}
+
+/* The name rolls in a window whose top and bottom fade, like a picker wheel. */
+.eff-names {
+  position: relative;
+  display: inline-grid;
+  justify-items: start;
+  margin: -6px 0;
+  padding: 6px 0;
+  font-weight: 600;
+  perspective: 180px;
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 6px, #000 calc(100% - 6px), transparent 100%);
+  mask-image: linear-gradient(to bottom, transparent 0, #000 6px, #000 calc(100% - 6px), transparent 100%);
+}
+.eff-word {
+  grid-area: 1 / 1;
+  color: color-mix(in srgb, var(--eff-accent) var(--eff-tint, 0%), var(--eff-text));
+  display: inline-block;
+  white-space: nowrap;
+  transform-origin: 50% 50% -11px;
+  backface-visibility: hidden;
+}
+/* The top level shimmers. */
+.eff-word.top {
+  background-image: linear-gradient(100deg, var(--eff-accent) 0%, var(--eff-accent) 38%, var(--eff-glint) 50%, var(--eff-accent) 62%, var(--eff-accent) 100%);
+  background-size: 260% 100%;
+  background-position: 100% 0;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.eff-panel button.eff-help {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  min-width: 0;
+  margin-left: auto;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  box-shadow: none;
+  background: none;
+  color: var(--eff-muted);
+  cursor: pointer;
+}
+.eff-panel button.eff-help:hover,
+.eff-panel button.eff-help[aria-expanded="true"] {
+  background: color-mix(in srgb, var(--eff-text) 8%, transparent);
+  color: var(--eff-text);
+}
+.eff-panel button.eff-help:focus-visible {
+  outline: 2px solid var(--eff-accent);
+  outline-offset: 1px;
+}
+.eff-help svg {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.3;
+  stroke-linecap: round;
+}
+.eff-help .eff-point {
+  fill: currentColor;
+  stroke: none;
+}
+.eff-panel p.eff-note {
+  margin: -4px 0 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--eff-muted);
+}
+.eff-panel p.eff-note[hidden] {
+  display: none;
+}
+
+.eff-ends {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12px;
+  color: var(--eff-muted);
+}
+
+.eff-track {
+  position: relative;
+  height: 22px;
+  border-radius: 4px;
+  background: var(--eff-well);
+  outline: none;
+  cursor: pointer;
+  touch-action: none;
+}
+.eff-track:focus-visible {
+  box-shadow:
+    0 0 0 2px var(--eff-card),
+    0 0 0 4px var(--eff-accent);
+}
+.eff-track[data-dragging] {
+  cursor: grabbing;
+}
+.eff-dots {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 4px;
+}
+.eff-ticks {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.eff-tick {
+  position: absolute;
+  top: 8px;
+  width: 2px;
+  height: 6px;
+  margin-left: -1px;
+  border-radius: 1px;
+  background: color-mix(in srgb, var(--eff-text) 26%, transparent);
+  /* They step back as the trail comes forward. */
+  opacity: calc(1 - var(--eff-heat, 0) * 0.55);
+}
+.eff-tick.mark {
+  top: 6px;
+  height: 10px;
+  background: color-mix(in srgb, var(--eff-text) 50%, transparent);
+}
+/* Reaches past the track, for the sparks. */
+.eff-fx {
+  position: absolute;
+  top: -40px;
+  left: -32px;
+  z-index: 1;
+  display: block;
+  width: calc(100% + 64px);
+  height: calc(100% + 80px);
+  pointer-events: none;
+}
+.eff-thumb {
+  position: absolute;
+  top: 0;
+  z-index: 2;
+  width: 16px;
+  height: 22px;
+  pointer-events: none;
+  will-change: transform;
+}
+.eff-knob {
+  position: absolute;
+  inset: 0;
+  border-radius: 4px;
+  background: var(--eff-knob);
+  /* --eff-glow runs from 0 (plain) to 1 (the top level). */
+  box-shadow:
+    0 1px 2px rgba(0, 0, 0, 0.28),
+    0 0 0 0.5px rgba(0, 0, 0, 0.18),
+    0 0 0 1px color-mix(in srgb, var(--eff-accent) calc(var(--eff-glow, 0) * 55%), transparent),
+    0 0 calc(var(--eff-glow, 0) * 14px) calc(var(--eff-glow, 0) * 2px) color-mix(in srgb, var(--eff-accent) calc(var(--eff-glow, 0) * 50%), transparent);
+  transition: transform 0.18s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.eff-track[data-dragging] .eff-knob {
+  transform: scale(0.9, 0.94);
+}
+.eff-flash {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 64px;
+  height: 64px;
+  margin: -32px 0 0 -32px;
+  border-radius: 50%;
+  background: radial-gradient(circle, var(--eff-glint) 0%, color-mix(in srgb, var(--eff-accent) 70%, transparent) 30%, transparent 68%);
+  opacity: 0;
+}
+.eff-ring {
+  position: absolute;
+  inset: 0;
+  border: 2px solid var(--eff-accent);
+  border-radius: 5px;
+  opacity: 0;
+}
+
+.eff-under {
+  position: relative;
+  height: 15px;
+}
+.eff-caption {
+  position: absolute;
+  top: 0;
+  transform: translateX(-50%);
+  font-size: 11.5px;
+  white-space: nowrap;
+  color: var(--eff-muted);
+}
+
+/* The effort word inside a "model / effort" control opens the slider itself. */
+.pick-effort {
+  margin: -3px -4px;
+  padding: 3px 4px;
+  border-radius: 3px;
+}
+.pick-effort:hover,
+[data-effort-open] .pick-effort {
+  background: color-mix(in srgb, currentColor 14%, transparent);
+}
+/* In Settings: the level, and the way to change it. */
+.eff-field .ic {
+  margin-left: 6px;
+  vertical-align: -2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .eff-pop {
+    animation: none;
+  }
+  .eff-knob {
+    transition: none;
+  }
+}

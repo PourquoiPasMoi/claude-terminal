@@ -1,11 +1,12 @@
 //! The notification centre: a short list of dated entries about things that
-//! happened in the background (a sync finished, a computer needs to sync, a
-//! conflict was kept), kept across restarts.
+//! need the owner (a computer needs to sync, a conflict was kept, something
+//! failed), kept across restarts.
 //!
 //! Anything can post to it: Rust code with `post`, the interface with the
 //! `notices_post` command. Entries are newest first, at most `KEEP` of them.
 //! Posting again with the same `tag` replaces the earlier entry instead of
 //! adding a second one, so a state that is announced every round stays one line.
+//! An entry that says the same as an earlier one takes its place and counts.
 
 use std::fs;
 use std::path::PathBuf;
@@ -43,6 +44,9 @@ pub struct Notice {
     /// Posting again with this tag replaces the earlier entry.
     #[serde(default)]
     pub tag: String,
+    /// How many times this same entry was posted.
+    #[serde(default)]
+    pub count: u32,
 }
 
 /// What a poster gives: the rest is filled in.
@@ -86,14 +90,11 @@ fn cut(text: &str, max: usize) -> String {
     out
 }
 
-/// Add an entry to a list (newest first), replacing the one with the same tag,
-/// and keep at most `keep`.
+/// Add an entry to a list (newest first), replacing the one with the same tag
+/// or the same words, and keep at most `keep`.
 fn add(items: &mut Vec<Notice>, next: &mut u64, spec: Spec, at: u64, keep: usize) -> Notice {
-    if !spec.tag.is_empty() {
-        items.retain(|n| n.tag != spec.tag);
-    }
     *next += 1;
-    let notice = Notice {
+    let mut notice = Notice {
         id: *next,
         at,
         kind: cut(&spec.kind, 40),
@@ -103,7 +104,15 @@ fn add(items: &mut Vec<Notice>, next: &mut u64, spec: Spec, at: u64, keep: usize
         action: cut(&spec.action, 20),
         read: false,
         tag: cut(&spec.tag, 200),
+        count: 1,
     };
+    items.retain(|n| {
+        let same = n.kind == notice.kind && n.title == notice.title && n.body == notice.body && n.project == notice.project && n.action == notice.action;
+        if same {
+            notice.count = notice.count.saturating_add(n.count.max(1));
+        }
+        !same && (notice.tag.is_empty() || n.tag != notice.tag)
+    });
     items.insert(0, notice.clone());
     items.truncate(keep);
     notice
@@ -117,6 +126,13 @@ fn mark_read(items: &mut [Notice], ids: &[u64]) -> bool {
         changed = true;
     }
     changed
+}
+
+/// Earlier versions kept an entry each time a computer came or went.
+fn drop_comings(items: &mut Vec<Notice>) -> bool {
+    let stored = items.len();
+    items.retain(|n| n.kind != "online" && n.kind != "offline");
+    items.len() != stored
 }
 
 fn with_store<T>(f: impl FnOnce(&mut Store) -> T) -> Option<T> {
@@ -139,9 +155,14 @@ fn changed(store: &Store) {
 
 /// Load the entries. `dir`: the app's data folder.
 pub(crate) fn init(dir: PathBuf, app: Option<AppHandle>) {
-    let items: Vec<Notice> = fs::read(dir.join(FILE)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+    let mut items: Vec<Notice> = fs::read(dir.join(FILE)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
     let next = items.iter().map(|n| n.id).max().unwrap_or(0);
-    *STORE.lock().unwrap_or_else(|e| e.into_inner()) = Some(Store { dir, items, next, app });
+    let dropped = drop_comings(&mut items);
+    let store = Store { dir, items, next, app };
+    if dropped {
+        save(&store);
+    }
+    *STORE.lock().unwrap_or_else(|e| e.into_inner()) = Some(store);
 }
 
 /// Post an entry from Rust code.
@@ -207,7 +228,7 @@ mod tests {
     fn only_the_newest_are_kept() {
         let (mut items, mut next) = (Vec::new(), 0);
         for i in 0..(KEEP + 25) {
-            add(&mut items, &mut next, spec("x", ""), i as u64, KEEP);
+            add(&mut items, &mut next, spec(&format!("x{i}"), ""), i as u64, KEEP);
         }
         assert_eq!(items.len(), KEEP);
         assert_eq!(items[0].id, (KEEP + 25) as u64);
@@ -227,10 +248,30 @@ mod tests {
     }
 
     #[test]
+    fn the_same_entry_again_stays_one_line_and_counts() {
+        let (mut items, mut next) = (Vec::new(), 0);
+        add(&mut items, &mut next, spec("failed", ""), 1, KEEP);
+        add(&mut items, &mut next, spec("other", ""), 2, KEEP);
+        add(&mut items, &mut next, spec("failed", ""), 3, KEEP);
+        add(&mut items, &mut next, spec("failed", ""), 4, KEEP);
+        assert_eq!(items.len(), 2);
+        assert_eq!((items[0].kind.as_str(), items[0].at, items[0].count), ("failed", 4, 3));
+        assert_eq!(items[1].count, 1);
+    }
+
+    #[test]
+    fn stored_entries_about_computers_coming_and_going_are_dropped() {
+        let mut items: Vec<Notice> = serde_json::from_str(r#"[{"id":3,"at":3,"kind":"online","title":"a"},{"id":2,"at":2,"kind":"failed","title":"b"},{"id":1,"at":1,"kind":"offline","title":"c"}]"#).unwrap();
+        assert!(drop_comings(&mut items));
+        assert_eq!(items.iter().map(|n| n.id).collect::<Vec<_>>(), vec![2]);
+        assert!(!drop_comings(&mut items));
+    }
+
+    #[test]
     fn read_marks_some_or_all() {
         let (mut items, mut next) = (Vec::new(), 0);
-        for _ in 0..3 {
-            add(&mut items, &mut next, spec("x", ""), 1, KEEP);
+        for kind in ["x", "y", "z"] {
+            add(&mut items, &mut next, spec(kind, ""), 1, KEEP);
         }
         assert!(mark_read(&mut items, &[2]));
         assert_eq!(items.iter().filter(|n| n.read).map(|n| n.id).collect::<Vec<_>>(), vec![2]);

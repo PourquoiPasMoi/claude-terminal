@@ -1,4 +1,4 @@
-import { glyphHTML, hasGlyph } from "./icons";
+import { glyph } from "./icons";
 import "github-markdown-css/github-markdown-dark.css";
 import "./repo.css";
 import type { Backend, GhEntry, GhRepo, LocalEntry, LocalOverview } from "./backend";
@@ -61,25 +61,6 @@ const LANG_COLORS: Record<string, string> = {
   GLSL: "#5686a5",
 };
 
-const SVG = {
-  folder: '<svg viewBox="0 0 16 16"><path d="M1.75 2.5h4l1.5 1.5h7a.75.75 0 0 1 .75.75v8.5a.75.75 0 0 1-.75.75H1.75A.75.75 0 0 1 1 13.25V3.25a.75.75 0 0 1 .75-.75z"/></svg>',
-  file: '<svg viewBox="0 0 16 16"><path class="line" d="M3.5 1.5h6l3 3v10h-9z M9.5 1.5v3h3"/></svg>',
-  branch:
-    '<svg viewBox="0 0 16 16"><path class="line" d="M4.5 3v10M4.5 9c0-2 7-1 7-4.5M4.5 3a1.5 1.5 0 1 0 0 .01M11.5 4.5a1.5 1.5 0 1 0 0 .01M4.5 13a1.5 1.5 0 1 0 0 .01"/></svg>',
-  tag: '<svg viewBox="0 0 16 16"><path class="line" d="M1.75 1.75h5.5l7 7-5.5 5.5-7-7zM5 5h.01"/></svg>',
-  history: '<svg viewBox="0 0 16 16"><path class="line" d="M1.75 8a6.25 6.25 0 1 0 1.8-4.4M1.5 2v3h3M8 4.5V8l2.5 1.5"/></svg>',
-  star: '<svg viewBox="0 0 16 16"><path class="line" d="M8 1.5l1.9 4 4.35.5-3.2 3 .85 4.3L8 11.2l-3.9 2.1.85-4.3-3.2-3 4.35-.5z"/></svg>',
-  fork: '<svg viewBox="0 0 16 16"><path class="line" d="M4.5 3.5v2c0 1.5 7 1.5 7 0v-2M8 7v5.5M4.5 2a1.5 1.5 0 1 0 0 .01M11.5 2a1.5 1.5 0 1 0 0 .01M8 13.5a1.5 1.5 0 1 0 0 .01"/></svg>',
-  eye: '<svg viewBox="0 0 16 16"><path class="line" d="M1 8s2.5-5 7-5 7 5 7 5-2.5 5-7 5-7-5-7-5zM8 6a2 2 0 1 0 0 4 2 2 0 0 0 0-4z"/></svg>',
-  book: '<svg viewBox="0 0 16 16"><path class="line" d="M1.75 2.5h4a2.25 2.25 0 0 1 2.25 2.25v9a1.5 1.5 0 0 0-1.5-1.5h-4.75zM14.25 2.5h-4A2.25 2.25 0 0 0 8 4.75v9a1.5 1.5 0 0 1 1.5-1.5h4.75z"/></svg>',
-  link: '<svg viewBox="0 0 16 16"><path class="line" d="M7 9a3 3 0 0 0 4.2 0l2.3-2.3a3 3 0 0 0-4.2-4.2L8.5 3.3M9 7a3 3 0 0 0-4.2 0L2.5 9.3a3 3 0 0 0 4.2 4.2l.8-.8"/></svg>',
-  up: '<svg viewBox="0 0 16 16"><path class="line" d="M8 13V3M4 7l4-4 4 4"/></svg>',
-  down: '<svg viewBox="0 0 16 16"><path class="line" d="M8 3v10M4 9l4 4 4-4"/></svg>',
-  refresh: '<svg viewBox="0 0 16 16"><path class="line" d="M13.5 8a5.5 5.5 0 1 1-1.6-3.9M12 1.5v3h-3"/></svg>',
-  external: '<svg viewBox="0 0 16 16"><path class="line" d="M9.5 2.5h4v4M13.5 2.5 7.5 8.5M12 9.5v4H2.5V4h4"/></svg>',
-  play: '<svg viewBox="0 0 16 16"><path class="line" d="M8 1.75a6.25 6.25 0 1 0 0 12.5 6.25 6.25 0 0 0 0-12.5zM6.5 5.5v5l4-2.5z"/></svg>',
-};
-
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls = "", text = ""): HTMLElementTagNameMap[K] {
   const node = document.createElement(tag);
   if (cls) node.className = cls;
@@ -87,10 +68,11 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls = "", text = ""):
   return node;
 }
 
-function svg(name: keyof typeof SVG): HTMLElement {
+type IconName = "folder" | "file" | "branch" | "tag" | "history" | "star" | "fork" | "eye" | "book" | "link" | "up" | "down" | "refresh" | "external" | "play";
+
+function svg(name: IconName): HTMLElement {
   const i = el("i", "repo-ico");
-  const key = name === "folder" ? "local" : name;
-  i.innerHTML = hasGlyph(key) ? glyphHTML(key, 16) : SVG[name];
+  i.append(glyph(name, 16));
   return i;
 }
 
@@ -358,7 +340,7 @@ export class RepoView {
       right.append(bad);
     }
     if (gh && this.mode === "github") {
-      const stat = (icon: keyof typeof SVG, label: string, n: number) => {
+      const stat = (icon: IconName, label: string, n: number) => {
         const s = el("span", "repo-stat");
         s.append(svg(icon), document.createTextNode(label), el("b", "", String(n)));
         return s;
@@ -395,7 +377,7 @@ export class RepoView {
     bar.append(branch);
     const counts = this.mode === "github" ? gh?.counts : local;
     if (counts) {
-      const meta = (icon: keyof typeof SVG, n: number, one: string) => {
+      const meta = (icon: IconName, n: number, one: string) => {
         const m = el("span", "repo-meta");
         m.append(svg(icon), el("b", "", n.toLocaleString()), document.createTextNode(` ${n === 1 ? one : `${one}es`.replace("Tages", "Tags").replace("Branches", "Branches")}`));
         return m;
@@ -651,7 +633,7 @@ export class RepoView {
       about.append(topics);
     }
     const facts = el("ul", "repo-facts");
-    const fact = (icon: keyof typeof SVG, text: string) => {
+    const fact = (icon: IconName, text: string) => {
       const li = el("li");
       li.append(svg(icon), document.createTextNode(text));
       facts.append(li);
@@ -748,7 +730,7 @@ export class RepoView {
     }
     const where = this.card("Where it lives");
     const facts = el("ul", "repo-facts");
-    const fact = (icon: keyof typeof SVG, text: string, tip = "") => {
+    const fact = (icon: IconName, text: string, tip = "") => {
       const li = el("li");
       li.append(svg(icon), document.createTextNode(text));
       if (tip) li.title = tip;

@@ -217,7 +217,7 @@ fn index_of(cache: &SessionCache, name: &str) -> Value {
     if let Some(root) = projects_root() {
         for entry in fs::read_dir(&root).into_iter().flatten().flatten() {
             let dir = entry.path();
-            if !dir.is_dir() {
+            if !dir.is_dir() || crate::chats::is_store(&dir) {
                 continue;
             }
             let Some(cwd) = project_cwd(&dir) else { continue };
@@ -252,7 +252,7 @@ fn index_digest() -> String {
     if let Some(root) = projects_root() {
         for entry in fs::read_dir(&root).into_iter().flatten().flatten() {
             let dir = entry.path();
-            if !dir.is_dir() {
+            if !dir.is_dir() || crate::chats::is_store(&dir) {
                 continue;
             }
             let mut found = Vec::new();
@@ -509,7 +509,7 @@ pub(crate) fn local_dirs(shared: &HashMap<String, String>) -> HashMap<String, St
         let cache = cache.get_or_insert_with(HashMap::new);
         for entry in fs::read_dir(&root).into_iter().flatten().flatten() {
             let dir = entry.path();
-            if !dir.is_dir() {
+            if !dir.is_dir() || crate::chats::is_store(&dir) {
                 continue;
             }
             let cwd = cache.entry(dir.clone()).or_insert_with(|| project_cwd(&dir)).clone();

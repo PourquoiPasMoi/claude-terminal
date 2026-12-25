@@ -1,6 +1,6 @@
 [package]
 name = "claude-terminal"
-version = "0.62.0"
+version = "0.63.0"
 edition = "2021"
 description = "Claude Terminal - a themed terminal for the Claude CLI"
 publish = false
@@ -33,7 +33,9 @@ blake3 = "1.8.8"
 tokio = { version = "1", features = ["io-util", "time", "sync", "rt", "macros"] }
 
 [target.'cfg(windows)'.dependencies]
-windows = { version = "0.62", features = ["Foundation", "Data_Xml_Dom", "UI_Notifications"] }
+windows = { version = "0.62", features = ["Foundation", "Data_Xml_Dom", "UI_Notifications", "Win32_Foundation", "Win32_Security", "Win32_System_JobObjects", "Win32_System_Threading", "Wdk_System_Threading", "Win32_Media_Audio", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_Variant"] }
+# The COM macro in sound_name.rs names this crate; already in the tree.
+windows-core = "0.62"
 
 [profile.release]
 codegen-units = 16

@@ -1,0 +1,266 @@
+/* One icon family: Icons8 Fluent Systems Regular, drawn as masks so every
+   icon takes the text colour of its theme. 32px for 1x, 64px for 2x.
+   Written from the files in ./icons8; one rule per name. */
+
+.ic.i8 {
+  background-color: currentColor;
+  -webkit-mask-position: center;
+  mask-position: center;
+  -webkit-mask-size: contain;
+  mask-size: contain;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+}
+
+.i8-plus {
+  -webkit-mask-image: -webkit-image-set(url("./icons8/plus.png") 1x, url("./icons8/plus@2x.png") 2x);
+  mask-image: image-set(url("./icons8/plus.png") 1x, url("./icons8/plus@2x.png") 2x);
+}
+.i8-new-chat {
+  -webkit-mask-image: -webkit-image-set(url("./icons8/new-chat.png") 1x, url("./icons8/new-chat@2x.png") 2x);
+  mask-image: image-set(url("./icons8/new-chat.png") 1x, url("./icons8/new-chat@2x.png") 2x);
+}
+.i8-pencil {
+  -webkit-mask-image: -webkit-image-set(url("./icons8/pencil.png") 1x, url("./icons8/pencil@2x.png") 2x);
+  mask-image: image-set(url("./icons8/pencil.png") 1x, url("./icons8/pencil@2x.png") 2x);
+}
+.i8-panel-left {
+  -webkit-mask-image: -webkit-image-set(url("./icons8/panel-left.png") 1x, url("./icons8/panel-left@2x.png") 2x);
+  mask-image: image-set(url("./icons8/panel-left.png") 1x, url("./icons8/panel-left@2x.png") 2x);
+}
+.i8-panel-right {
+  -webkit-mask-image: -webkit-image-set(url("./icons8/panel-right.png") 1x, url("./icons8/panel-right@2x.png") 2x);
+  mask-image: image-set(url("./icons8/panel-right.png") 1x, url("./icons8/panel-right@2x.png") 2x);
+}
+.i8-chart {
+  -webkit-mask-image: -webkit-image-set(url("./icons8/chart.png") 1x, url("./icons8/chart@2x.png") 2x);
+  mask-image: image-set(url("./icons8/chart.png") 1x, url("./icons8/chart@2x.png") 2x);
+}
+.i8-bookmark {
+  -webkit-mask-image: -webkit-image-set(url("./icons8/bookmark.png") 1x, url("./icons8/bookmark@2x.png") 2x);
+  mask-image: image-set(url("./icons8/bookmark.png") 1x, url("./icons8/bookmark@2x.png") 2x);
+}
+.i8-bell {
+  -webkit-mask-image: -webkit-image-set(url("./icons8/bell.png") 1x, url("./icons8/bell@2x.png") 2x);
+  mask-image: image-set(url("./icons8/bell.png") 1x, url("./icons8/bell@2x.png") 2x);
+}
+.i8-settings {
+  -webkit-mask-image: -webkit-image-set(url("./icons8/settings.png") 1x, url("./icons8/settings@2x.png") 2x);
+  mask-image: image-set(url("./icons8/settings.png") 1x, url("./icons8/settings@2x.png") 2x);
+}
+.i8-download {
+  -webkit-mask-image: -webkit-image-set(url("./icons8/download.png") 1x, url("./icons8/download@2x.png") 2x);
+  mask-image: image-set(url("./icons8/download.png") 1x, url("./icons8/download@2x.png") 2x);
+}
+.i8-chat {
+  -webkit-mask-image: -webkit-image-set(url("./icons8/chat.png") 1x, url("./icons8/chat@2x.png") 2x);
+  mask-image: image-set(url("./icons8/chat.png") 1x, url("./icons8/chat@2x.png") 2x);
+}
+.i8-terminal {
+  -webkit-mask-image: -webkit-image-set(url("./icons8/terminal.png") 1x, url("./icons8/terminal@2x.png") 2x);
+  mask-image: image-set(url("./icons8/terminal.png") 1x, url("./icons8/terminal@2x.png") 2x);
+}
+.i8-flow {
+  -webkit-mask-image: -webkit-image-set(url("./icons8/flow.png") 1x, url("./icons8/flow@2x.png") 2x);
+  mask-image: image-set(url("./icons8/flow.png") 1x, url("./icons8/flow@2x.png") 2x);
+}
+.i8-todo {
+  -webkit-mask-image: -webkit-image-set(url("./icons8/todo.png") 1x, url("./icons8/todo@2x.png") 2x);
+  mask-image: image-set(url("./icons8/todo.png") 1x, url("./icons8/todo@2x.png") 2x);
+}
+.i8-folder {
+  -webkit-mask-image: -webkit-image-set(url("./icons8/folder.png") 1x, url("./icons8/folder@2x.png") 2x);
+  mask-image: image-set(url("./icons8/folder.png") 1x, url("./icons8/folder@2x.png") 2x);
+}
+.i8-github {
+  -webkit-mask-image: -webkit-image-set(url("./icons8/github.png") 1x, url("./icons8/github@2x.png") 2x);
+  mask-image: image-set(url("./icons8/github.png") 1x, url("./icons8/github@2x.png") 2x);
+}
+.i8-phone {
+  -webkit-mask-image: -webkit-image-set(url("./icons8/phone.png") 1x, url("./icons8/phone@2x.png") 2x);
+  mask-image: image-set(url("./icons8/phone.png") 1x, url("./icons8/phone@2x.png") 2x);
+}
+.i8-more {
+  -webkit-mask-image: -webkit-image-set(url("./icons8/more.png") 1x, url("./icons8/more@2x.png") 2x);
+  mask-image: image-set(url("./icons8/more.png") 1x, url("./icons8/more@2x.png") 2x);
+}
+.i8-columns {
+  -webkit-mask-image: -webkit-image-set(url("./icons8/columns.png") 1x, url("./icons8/columns@2x.png") 2x);
+  mask-image: image-set(url("./icons8/columns.png") 1x, url("./icons8/columns@2x.png") 2x);
+}
+.i8-work {
+  -webkit-mask-image: -webkit-image-set(url("./icons8/work.png") 1x, url("./icons8/work@2x.png") 2x);
+  mask-image: image-set(url("./icons8/work.png") 1x, url("./icons8/work@2x.png") 2x);
+}
+.i8-close {
+  -webkit-mask-image: -webkit-image-set(url("./icons8/close.png") 1x, url("./icons8/close@2x.png") 2x);
+  mask-image: image-set(url("./icons8/close.png") 1x, url("./icons8/close@2x.png") 2x);
+}
+.i8-search {
+  -webkit-mask-image: -webkit-image-set(url("./icons8/search.png") 1x, url("./icons8/search@2x.png") 2x);
+  mask-image: image-set(url("./icons8/search.png") 1x, url("./icons8/search@2x.png") 2x);
+}
+.i8-chevron {
+  -webkit-mask-image: -webkit-image-set(url("./icons8/chevron.png") 1x, url("./icons8/chevron@2x.png") 2x);
+  mask-image: image-set(url("./icons8/chevron.png") 1x, url("./icons8/chevron@2x.png") 2x);
+}
+.i8-refresh {
+  -webkit-mask-image: -webkit-image-set(url("./icons8/refresh.png") 1x, url("./icons8/refresh@2x.png") 2x);
+  mask-image: image-set(url("./icons8/refresh.png") 1x, url("./icons8/refresh@2x.png") 2x);
+}
+.i8-sync {
+  -webkit-mask-image: -webkit-image-set(url("./icons8/sync.png") 1x, url("./icons8/sync@2x.png") 2x);
+  mask-image: image-set(url("./icons8/sync.png") 1x, url("./icons8/sync@2x.png") 2x);
+}
+.i8-trash {
+  -webkit-mask-image: -webkit-image-set(url("./icons8/trash.png") 1x, url("./icons8/trash@2x.png") 2x);
+  mask-image: image-set(url("./icons8/trash.png") 1x, url("./icons8/trash@2x.png") 2x);
+}
+.i8-computer {
+  -webkit-mask-image: -webkit-image-set(url("./icons8/computer.png") 1x, url("./icons8/computer@2x.png") 2x);
+  mask-image: image-set(url("./icons8/computer.png") 1x, url("./icons8/computer@2x.png") 2x);
+}
+.i8-up {
+  -webkit-mask-image: -webkit-image-set(url("./icons8/up.png") 1x, url("./icons8/up@2x.png") 2x);
+  mask-image: image-set(url("./icons8/up.png") 1x, url("./icons8/up@2x.png") 2x);
+}
+.i8-down {
+  -webkit-mask-image: -webkit-image-set(url("./icons8/down.png") 1x, url("./icons8/down@2x.png") 2x);
+  mask-image: image-set(url("./icons8/down.png") 1x, url("./icons8/down@2x.png") 2x);
+}
+.i8-attach {
+  -webkit-mask-image: -webkit-image-set(url("./icons8/attach.png") 1x, url("./icons8/attach@2x.png") 2x);
+  mask-image: image-set(url("./icons8/attach.png") 1x, url("./icons8/attach@2x.png") 2x);
+}
+.i8-copy {
+  -webkit-mask-image: -webkit-image-set(url("./icons8/copy.png") 1x, url("./icons8/copy@2x.png") 2x);
+  mask-image: image-set(url("./icons8/copy.png") 1x, url("./icons8/copy@2x.png") 2x);
+}
+.i8-check {
+  -webkit-mask-image: -webkit-image-set(url("./icons8/check.png") 1x, url("./icons8/check@2x.png") 2x);
+  mask-image: image-set(url("./icons8/check.png") 1x, url("./icons8/check@2x.png") 2x);
+}
+.i8-undo {
+  -webkit-mask-image: -webkit-image-set(url("./icons8/undo.png") 1x, url("./icons8/undo@2x.png") 2x);
+  mask-image: image-set(url("./icons8/undo.png") 1x, url("./icons8/undo@2x.png") 2x);
+}
+.i8-external {
+  -webkit-mask-image: -webkit-image-set(url("./icons8/external.png") 1x, url("./icons8/external@2x.png") 2x);
+  mask-image: image-set(url("./icons8/external.png") 1x, url("./icons8/external@2x.png") 2x);
+}
+.i8-clock {
+  -webkit-mask-image: -webkit-image-set(url("./icons8/clock.png") 1x, url("./icons8/clock@2x.png") 2x);
+  mask-image: image-set(url("./icons8/clock.png") 1x, url("./icons8/clock@2x.png") 2x);
+}
+.i8-file {
+  -webkit-mask-image: -webkit-image-set(url("./icons8/file.png") 1x, url("./icons8/file@2x.png") 2x);
+  mask-image: image-set(url("./icons8/file.png") 1x, url("./icons8/file@2x.png") 2x);
+}
+.i8-branch {
+  -webkit-mask-image: -webkit-image-set(url("./icons8/branch.png") 1x, url("./icons8/branch@2x.png") 2x);
+  mask-image: image-set(url("./icons8/branch.png") 1x, url("./icons8/branch@2x.png") 2x);
+}
+.i8-tag {
+  -webkit-mask-image: -webkit-image-set(url("./icons8/tag.png") 1x, url("./icons8/tag@2x.png") 2x);
+  mask-image: image-set(url("./icons8/tag.png") 1x, url("./icons8/tag@2x.png") 2x);
+}
+.i8-history {
+  -webkit-mask-image: -webkit-image-set(url("./icons8/history.png") 1x, url("./icons8/history@2x.png") 2x);
+  mask-image: image-set(url("./icons8/history.png") 1x, url("./icons8/history@2x.png") 2x);
+}
+.i8-star {
+  -webkit-mask-image: -webkit-image-set(url("./icons8/star.png") 1x, url("./icons8/star@2x.png") 2x);
+  mask-image: image-set(url("./icons8/star.png") 1x, url("./icons8/star@2x.png") 2x);
+}
+.i8-fork {
+  -webkit-mask-image: -webkit-image-set(url("./icons8/fork.png") 1x, url("./icons8/fork@2x.png") 2x);
+  mask-image: image-set(url("./icons8/fork.png") 1x, url("./icons8/fork@2x.png") 2x);
+}
+.i8-eye {
+  -webkit-mask-image: -webkit-image-set(url("./icons8/eye.png") 1x, url("./icons8/eye@2x.png") 2x);
+  mask-image: image-set(url("./icons8/eye.png") 1x, url("./icons8/eye@2x.png") 2x);
+}
+.i8-book {
+  -webkit-mask-image: -webkit-image-set(url("./icons8/book.png") 1x, url("./icons8/book@2x.png") 2x);
+  mask-image: image-set(url("./icons8/book.png") 1x, url("./icons8/book@2x.png") 2x);
+}
+.i8-link {
+  -webkit-mask-image: -webkit-image-set(url("./icons8/link.png") 1x, url("./icons8/link@2x.png") 2x);
+  mask-image: image-set(url("./icons8/link.png") 1x, url("./icons8/link@2x.png") 2x);
+}
+.i8-play {
+  -webkit-mask-image: -webkit-image-set(url("./icons8/play.png") 1x, url("./icons8/play@2x.png") 2x);
+  mask-image: image-set(url("./icons8/play.png") 1x, url("./icons8/play@2x.png") 2x);
+}
+.i8-user {
+  -webkit-mask-image: -webkit-image-set(url("./icons8/user.png") 1x, url("./icons8/user@2x.png") 2x);
+  mask-image: image-set(url("./icons8/user.png") 1x, url("./icons8/user@2x.png") 2x);
+}
+.i8-fullscreen {
+  -webkit-mask-image: -webkit-image-set(url("./icons8/fullscreen.png") 1x, url("./icons8/fullscreen@2x.png") 2x);
+  mask-image: image-set(url("./icons8/fullscreen.png") 1x, url("./icons8/fullscreen@2x.png") 2x);
+}
+.i8-collapse {
+  -webkit-mask-image: -webkit-image-set(url("./icons8/collapse.png") 1x, url("./icons8/collapse@2x.png") 2x);
+  mask-image: image-set(url("./icons8/collapse.png") 1x, url("./icons8/collapse@2x.png") 2x);
+}
+.i8-minimize {
+  -webkit-mask-image: -webkit-image-set(url("./icons8/minimize.png") 1x, url("./icons8/minimize@2x.png") 2x);
+  mask-image: image-set(url("./icons8/minimize.png") 1x, url("./icons8/minimize@2x.png") 2x);
+}
+.i8-maximize {
+  -webkit-mask-image: -webkit-image-set(url("./icons8/maximize.png") 1x, url("./icons8/maximize@2x.png") 2x);
+  mask-image: image-set(url("./icons8/maximize.png") 1x, url("./icons8/maximize@2x.png") 2x);
+}
+.i8-lock {
+  -webkit-mask-image: -webkit-image-set(url("./icons8/lock.png") 1x, url("./icons8/lock@2x.png") 2x);
+  mask-image: image-set(url("./icons8/lock.png") 1x, url("./icons8/lock@2x.png") 2x);
+}
+.i8-image {
+  -webkit-mask-image: -webkit-image-set(url("./icons8/image.png") 1x, url("./icons8/image@2x.png") 2x);
+  mask-image: image-set(url("./icons8/image.png") 1x, url("./icons8/image@2x.png") 2x);
+}
+.i8-warning {
+  -webkit-mask-image: -webkit-image-set(url("./icons8/warning.png") 1x, url("./icons8/warning@2x.png") 2x);
+  mask-image: image-set(url("./icons8/warning.png") 1x, url("./icons8/warning@2x.png") 2x);
+}
+.i8-alert {
+  -webkit-mask-image: -webkit-image-set(url("./icons8/alert.png") 1x, url("./icons8/alert@2x.png") 2x);
+  mask-image: image-set(url("./icons8/alert.png") 1x, url("./icons8/alert@2x.png") 2x);
+}
+.i8-offline {
+  -webkit-mask-image: -webkit-image-set(url("./icons8/offline.png") 1x, url("./icons8/offline@2x.png") 2x);
+  mask-image: image-set(url("./icons8/offline.png") 1x, url("./icons8/offline@2x.png") 2x);
+}
+.i8-bot {
+  -webkit-mask-image: -webkit-image-set(url("./icons8/bot.png") 1x, url("./icons8/bot@2x.png") 2x);
+  mask-image: image-set(url("./icons8/bot.png") 1x, url("./icons8/bot@2x.png") 2x);
+}
+.i8-sound {
+  -webkit-mask-image: -webkit-image-set(url("./icons8/sound.png") 1x, url("./icons8/sound@2x.png") 2x);
+  mask-image: image-set(url("./icons8/sound.png") 1x, url("./icons8/sound@2x.png") 2x);
+}
+.i8-keyboard {
+  -webkit-mask-image: -webkit-image-set(url("./icons8/keyboard.png") 1x, url("./icons8/keyboard@2x.png") 2x);
+  mask-image: image-set(url("./icons8/keyboard.png") 1x, url("./icons8/keyboard@2x.png") 2x);
+}
+.i8-stop {
+  -webkit-mask-image: -webkit-image-set(url("./icons8/stop.png") 1x, url("./icons8/stop@2x.png") 2x);
+  mask-image: image-set(url("./icons8/stop.png") 1x, url("./icons8/stop@2x.png") 2x);
+}
+.i8-palette {
+  -webkit-mask-image: -webkit-image-set(url("./icons8/palette.png") 1x, url("./icons8/palette@2x.png") 2x);
+  mask-image: image-set(url("./icons8/palette.png") 1x, url("./icons8/palette@2x.png") 2x);
+}
+.i8-globe {
+  -webkit-mask-image: -webkit-image-set(url("./icons8/globe.png") 1x, url("./icons8/globe@2x.png") 2x);
+  mask-image: image-set(url("./icons8/globe.png") 1x, url("./icons8/globe@2x.png") 2x);
+}
+.i8-brain {
+  -webkit-mask-image: -webkit-image-set(url("./icons8/brain.png") 1x, url("./icons8/brain@2x.png") 2x);
+  mask-image: image-set(url("./icons8/brain.png") 1x, url("./icons8/brain@2x.png") 2x);
+}
+.i8-wrench {
+  -webkit-mask-image: -webkit-image-set(url("./icons8/wrench.png") 1x, url("./icons8/wrench@2x.png") 2x);
+  mask-image: image-set(url("./icons8/wrench.png") 1x, url("./icons8/wrench@2x.png") 2x);
+}

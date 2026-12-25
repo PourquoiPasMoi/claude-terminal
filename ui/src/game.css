@@ -1,0 +1,42 @@
+/* The hidden runner: part of the start page, or filling its own window. */
+.runner {
+  position: relative;
+  overflow: hidden;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  outline: none;
+}
+.runner.in-page {
+  width: min(520px, 100%);
+  margin-bottom: 16px;
+}
+/* It stands where the figure and the greeting were. */
+.sp-col.running > .sp-stage,
+.sp-col.running > .sp-hello {
+  display: none;
+}
+.runner:focus {
+  border-color: var(--fg);
+}
+.runner canvas {
+  position: absolute;
+  display: block;
+  touch-action: none;
+  cursor: pointer;
+}
+.runner-close {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  line-height: 18px;
+  color: var(--dim);
+  border-radius: 3px;
+}
+.runner-close:hover,
+.runner-close:focus-visible {
+  color: var(--bright);
+}

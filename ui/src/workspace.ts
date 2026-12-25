@@ -23,11 +23,6 @@ export type Layout =
   | { cwd: string; resume: string | null }
   | { dir: Direction; ratio: number; a: Layout; b: Layout };
 
-/** Number of terminals in a layout. */
-export function countPanes(layout: Layout): number {
-  return "cwd" in layout ? 1 : countPanes(layout.a) + countPanes(layout.b);
-}
-
 const elementOf = (node: Node) => (node.kind === "leaf" ? node.pane.el : node.el);
 
 /**
@@ -36,8 +31,34 @@ const elementOf = (node: Node) => (node.kind === "leaf" ? node.pane.el : node.el
  * and the dividers can be dragged.
  */
 export class Workspace {
+  /** Running terminals with no place on screen: closed, or left while working. */
+  private readonly away = new Set<Pane>();
+
+  /** Is this one running out of sight? */
+  isAway(pane: Pane): boolean {
+    return this.away.has(pane);
+  }
+
+  /** Drop the ones out of sight whose session has ended by itself. */
+  sweep(): void {
+    const gone = [...this.away].filter((p) => !p.isRunning && !p.starting);
+    if (!gone.length) return;
+    for (const pane of gone) {
+      this.away.delete(pane);
+      this.retire(pane);
+    }
+    this.onPanes();
+  }
+
   readonly panes: Pane[] = [];
   active!: Pane;
+  /** There is a start page: closing the last conversation goes back to it. */
+  startPage = false;
+
+  /** The only terminal has nothing in it yet: the start page lies over it. */
+  get blank(): boolean {
+    return this.panes.length - this.away.size === 1 && this.active.blank;
+  }
 
   private leaves = new Map<Pane, Leaf>();
 
@@ -54,7 +75,7 @@ export class Workspace {
         ...this.host,
         focus: (p) => this.focus(p),
         shortcut: (p, which) => {
-          if (which === "close") void this.close(p);
+          if (which === "close") this.close(p);
           else if (which === "work") p.toggleWork();
           else if (which === "split-right" || which === "split-down") this.split(p, which === "split-right" ? "row" : "col");
           else this.host.appShortcut(which);
@@ -69,9 +90,10 @@ export class Workspace {
     return leaf;
   }
 
-  /** Open the first terminal. */
-  open(cwd: string, resume: string | null = null): Pane {
+  /** Open the first terminal. `blank`: it waits for the start page to start it. */
+  open(cwd: string, resume: string | null = null, blank = false): Pane {
     const leaf = this.create(cwd, resume);
+    leaf.pane.blank = blank;
 
     this.container.append(leaf.pane.el);
     this.focus(leaf.pane);
@@ -84,13 +106,21 @@ export class Workspace {
    * an old one reopened with `resume`. The focused terminal is split along
    * its longer side.
    */
-  openSession(cwd: string, resume: string | null = null): Pane {
+  openSession(cwd: string, resume: string | null = null, pick?: { model: string; effort: string }): Pane {
     const pane = this.active;
     const box = pane.el.getBoundingClientRect();
-    return this.split(pane, box.width >= box.height * 1.4 ? "row" : "col", cwd, resume);
+    return this.split(pane, box.width >= box.height * 1.4 ? "row" : "col", cwd, resume, pick);
   }
 
-  split(pane: Pane, dir: Direction, cwd = pane.cwd, resume: string | null = null): Pane {
+  split(pane: Pane, dir: Direction, cwd = pane.cwd, resume: string | null = null, pick?: { model: string; effort: string }): Pane {
+    // A terminal still waiting is used as it is, not split.
+    if (pane.blank) {
+      if (pick) pane.prefer(pick);
+      pane.begin(cwd, resume);
+      this.onPanes();
+      this.focus(pane);
+      return pane;
+    }
     const leaf = this.leaves.get(pane)!;
     const fresh = this.create(cwd, resume);
 
@@ -110,13 +140,59 @@ export class Workspace {
     this.makeDraggable(split, divider);
 
     this.onPanes();
+    if (pick) fresh.pane.prefer(pick);
     void fresh.pane.start();
     this.focus(fresh.pane);
     return fresh.pane;
   }
 
-  async close(pane: Pane): Promise<void> {
-    if (this.panes.length <= 1) return; // always keep one terminal
+  /**
+   * Show a past conversation: the terminal that has it already, else a new
+   * one in the focused terminal's place. `transcript` is its file, shown
+   * while Claude starts.
+   */
+  openConversation(cwd: string, id: string, transcript: string): void {
+    const open = this.panes.find((p) => !p.blank && p.conversation === id);
+    if (open) return this.focus(open);
+    const pane = this.active;
+    if (pane.blank) return this.openSession(cwd, id).expect(transcript);
+    const next = this.create(cwd, id).pane;
+    this.swap(pane, next);
+    void next.start();
+    next.expect(transcript);
+    this.focus(next);
+    this.onPanes();
+  }
+
+  /** `next` takes the place of `pane`, which leaves the screen. */
+  private swap(pane: Pane, next: Pane): void {
+    const leaf = this.leaves.get(pane)!;
+    this.leaves.delete(pane);
+    leaf.pane = next;
+    this.leaves.set(next, leaf);
+    this.away.delete(next);
+    next.el.style.flex = pane.el.style.flex;
+    pane.el.replaceWith(next.el);
+    this.retire(pane);
+  }
+
+  /** Off the screen: it runs on while something in it goes on, else it ends. */
+  private retire(pane: Pane): void {
+    if (pane.keeps) {
+      pane.setActive(false);
+      pane.el.remove();
+      this.away.add(pane);
+      return;
+    }
+    this.panes.splice(this.panes.indexOf(pane), 1);
+    void pane.dispose();
+  }
+
+  /** Take a terminal off the screen; a working one carries on out of sight. */
+  close(pane: Pane): void {
+    if (this.away.has(pane)) return;
+    // There is always one on screen; with a start page, an empty one.
+    if (this.panes.length - this.away.size <= 1) return this.clear(pane);
     const leaf = this.leaves.get(pane)!;
     const parent = leaf.parent!;
     const sibling = parent.a === leaf ? parent.b : parent.a;
@@ -129,10 +205,20 @@ export class Workspace {
     if (sibling.parent) this.applyRatio(sibling.parent);
 
     this.leaves.delete(pane);
-    this.panes.splice(this.panes.indexOf(pane), 1);
-    if (this.active === pane) this.focus(this.firstPane(sibling));
+    const wasActive = this.active === pane;
+    this.retire(pane);
+    if (wasActive) this.focus(this.firstPane(sibling));
     this.onPanes();
-    await pane.dispose();
+  }
+
+  /** Close the last conversation on screen: the start page takes over. */
+  private clear(pane: Pane): void {
+    if (!this.startPage || pane.blank) return;
+    const fresh = this.create(pane.cwd).pane;
+    fresh.blank = true;
+    this.swap(pane, fresh);
+    this.focus(fresh);
+    this.onPanes();
   }
 
   /** The current arrangement, for saving. */
@@ -154,6 +240,7 @@ export class Workspace {
     const old = [...this.panes];
     this.panes.length = 0;
     this.leaves.clear();
+    this.away.clear();
     const build = (l: Layout, parent: Split | null): Node => {
       if ("cwd" in l) {
         const leaf = this.create(l.cwd, resume ? l.resume : null);
@@ -181,12 +268,19 @@ export class Workspace {
   }
 
   focus(pane: Pane): void {
+    // One running out of sight comes back into the focused terminal's place.
+    const back = this.away.has(pane);
+    if (back) this.swap(this.active, pane);
     if (this.active !== pane) {
       this.active = pane;
       for (const p of this.panes) p.setActive(p === pane);
       this.onActive(pane);
     }
     pane.focus();
+    if (back) {
+      this.onPanes();
+      pane.returned();
+    }
   }
 
   /** The terminal under a point of the window, if any. */

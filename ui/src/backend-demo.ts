@@ -1,4 +1,6 @@
 import type { Backend, HookEvent, LinkEvent, MapScan, Notice, NowReport, Peer, PeerSyncState, PlanDoc, PlanOp, ProjectSync, SpawnOptions, SyncProgress, ToolReport } from "./backend";
+import { demoAgentChat, demoAgentMethods, demoChat, demoSubAgents } from "./demoagents";
+import { demoEditor, demoProjectFiles } from "./demofiles";
 import { demoMap } from "./mapdemo";
 
 let demoPeers: Peer[] = [
@@ -65,15 +67,16 @@ const demoApproved = new Set<string>();
 let demoNotices: Notice[] = [
   { id: 5, at: Date.now() - 4 * MIN, kind: "newer-work", title: "MacBook Air has newer work on project", body: "This computer is behind. Press SYNC on project to bring MacBook Air's work here.", project: "C:/demo/project", action: "sync", read: false, tag: "behind:project|mac" },
   { id: 4, at: Date.now() - 38 * MIN, kind: "conflict", title: "project: 1 file changed on both computers", body: "src/auth.ts. The newer version was kept; the other is in the backups next to the project.", project: "C:/demo/project", action: "project", read: false, tag: "" },
-  { id: 3, at: Date.now() - 62 * MIN, kind: "sync-done", title: "site synced", body: "0 files received, 2 sent\n1 chat updated", project: "C:/projects/site", action: "project", read: true, tag: "" },
-  { id: 2, at: Date.now() - 3 * 60 * MIN, kind: "offline", title: "Home PC went offline", body: "Its projects catch up when it is back.", project: "", action: "settings", read: true, tag: "" },
   { id: 1, at: Date.now() - 26 * 60 * MIN, kind: "held", title: "project: deletions are waiting", body: "Many files were deleted on one computer. Nothing was removed on MacBook Air.", project: "C:/demo/project", action: "apply", read: true, tag: "" },
 ];
 let demoNextNotice = 6;
 let noticeListener: () => void = () => {};
 let progressListener: (p: SyncProgress) => void = () => {};
 const demoNotice = (n: Omit<Notice, "id" | "at" | "read">) => {
-  demoNotices = [{ ...n, id: demoNextNotice++, at: Date.now(), read: false }, ...demoNotices].slice(0, 200);
+  const same = (o: Notice) => o.kind === n.kind && o.title === n.title && o.body === n.body && o.project === n.project && o.action === n.action;
+  const count = demoNotices.filter(same).reduce((sum, o) => sum + (o.count ?? 1), 1);
+  const rest = demoNotices.filter((o) => !same(o) && (!n.tag || o.tag !== n.tag));
+  demoNotices = [{ ...n, id: demoNextNotice++, at: Date.now(), read: false, count }, ...rest].slice(0, 200);
   noticeListener();
 };
 let demoPast = false;
@@ -105,6 +108,8 @@ export function createBackend(): Backend {
   let nextId = 0;
 
   const root = "C:/demo/project";
+  const chats = "C:/demo/chats";
+  let pasted = 0;
   const reply =
     "The expiry check compared with < instead of <=, so a token that expired exactly now " +
     "was still accepted. I changed the comparison and added a note about it. ";
@@ -236,20 +241,17 @@ export function createBackend(): Backend {
       mine.push(
         window.setTimeout(() => {
           if (step.out) options.onData(encoder.encode(step.out));
-          if (step.hook) hookListener({ session: id, transcript: "demo-1", ...step.hook });
+          // A reopened conversation keeps its own file, as the CLI does.
+          const args = options.args ?? [];
+          const transcript = args.includes("--resume") ? args[args.indexOf("--resume") + 1] : "demo-1";
+          if (step.hook) hookListener({ session: id, transcript, ...step.hook });
         }, step.at),
       );
     }
     mine.push(window.setTimeout(() => play(id, options), loopLength));
   }
 
-  const sample: Record<string, string> = {
-    [`${root}/src/auth/session.ts`]:
-      'import { now } from "../clock";\n\nexport function validateSession(token: Token): Session | null {\n' +
-      "  if (token.expires <= now()) return null;\n  return { user: token.user };\n}\n",
-    [`${root}/docs/expiry-note.md`]:
-      "# Session expiry\n\nA token is invalid from the exact moment it expires.\n",
-  };
+  const sample = demoProjectFiles(root);
 
   return {
     demo: true,
@@ -262,7 +264,8 @@ export function createBackend(): Backend {
             "Run the desktop app to talk to Claude.\x1b[0m\r\n\r\n",
         ),
       );
-      play(id, options);
+      // A chat sits idle; the recorded loop is work on the demo project.
+      if (options.cwd !== chats) play(id, options);
       return id;
     },
     write() {},
@@ -277,6 +280,20 @@ export function createBackend(): Backend {
     onFileDrag() {},
     async defaultCwd() {
       return root;
+    },
+    async chatsDir() {
+      return chats;
+    },
+    async chatProjectPlan() {
+      return {
+        name: "Plan a long weekend away",
+        parent: "C:/demo",
+        suggestions: [{ path: "C:/demo/weekend-planner", made: true }],
+        files: [{ name: "itinerary", dir: true }, { name: "packing-list.md", dir: false }],
+      };
+    },
+    async chatProjectMake(_id, folder) {
+      return { cwd: folder, transcript: `${folder}/chat.jsonl`, offsets: [], moved: [], warnings: [] };
     },
     async pickFolder() {
       return null;
@@ -297,18 +314,30 @@ export function createBackend(): Backend {
       return null;
     },
     async readFile(path) {
+      if (/\/agents\/images\/|mockup\.png$/.test(path)) {
+        const art = path.endsWith("mockup.png")
+          ? '<rect width="960" height="600" fill="#201f1d"/><rect x="280" y="90" width="400" height="420" rx="6" fill="#2c2a27"/><rect x="330" y="150" width="190" height="22" fill="#e9e4da"/><rect x="330" y="220" width="300" height="46" rx="4" fill="#3a3733"/><rect x="330" y="286" width="300" height="46" rx="4" fill="#3a3733"/><rect x="330" y="370" width="300" height="48" rx="4" fill="#c96f4a"/>'
+          : '<rect width="960" height="720" fill="#16191f"/><path d="M390 330v-60a90 90 0 0 1 180 0v60" fill="none" stroke="#9aa6b8" stroke-width="34"/><rect x="340" y="330" width="280" height="220" rx="12" fill="#d9a441"/><circle cx="480" cy="420" r="30" fill="#16191f"/><rect x="466" y="430" width="28" height="70" fill="#16191f"/>';
+        const size = path.endsWith("mockup.png") ? 'width="960" height="600"' : 'width="960" height="720"';
+        const svg = `<svg xmlns="http://www.w3.org/2000/svg" ${size}>${art}</svg>`;
+        return { kind: "image", text: "", data: `data:image/svg+xml;base64,${btoa(svg)}`, size: svg.length, truncated: false };
+      }
       if (/\.png$/.test(path)) {
         const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="160" height="100"><rect width="160" height="100" fill="#031"/><rect x="10" y="10" width="90" height="8" fill="#3f8"/><rect x="10" y="26" width="130" height="5" fill="#3f8" opacity=".5"/><rect x="10" y="38" width="110" height="5" fill="#3f8" opacity=".5"/></svg>';
         return { kind: "image", text: "", data: `data:image/svg+xml;base64,${btoa(svg)}`, size: svg.length, truncated: false };
       }
       const text = sample[path] ?? "(demo file)\n";
+      if (path.endsWith(".svg")) return { kind: "image", text: "", data: `data:image/svg+xml;base64,${btoa(text)}`, size: text.length, truncated: false };
       return { kind: "text", text, data: "", size: text.length, truncated: false };
     },
+    ...demoEditor(root, sample),
     async listDir(path) {
       const tree: Record<string, [string, boolean][]> = {
-        [root]: [["docs", true], ["src", true], ["tests", true], ["package.json", false], ["README.md", false]],
+        [root]: [["assets", true], ["data", true], ["docs", true], ["src", true], ["tests", true], ["Cargo.toml", false], ["config.yaml", false], ["index.html", false], ["package.json", false], ["README.md", false]],
+        [`${root}/assets`]: [["logo.svg", false]],
+        [`${root}/data`]: [["users.csv", false]],
         [`${root}/docs`]: [["expiry-note.md", false]],
-        [`${root}/src`]: [["auth", true], ["clock.ts", false], ["index.ts", false]],
+        [`${root}/src`]: [["auth", true], ["clock.ts", false], ["index.ts", false], ["server.rs", false]],
         [`${root}/src/auth`]: [["session.ts", false], ["token.ts", false]],
         [`${root}/tests`]: [["login.test.ts", false]],
       };
@@ -322,9 +351,16 @@ export function createBackend(): Backend {
       return false;
     },
     async allowOutsideReads() {},
-    async listSessions() {
+    async listSessions(cwd) {
       const hour = 3_600_000;
       const now = Date.now();
+      if (cwd === chats) {
+        return [
+          { id: "chat-1", path: "chat-1", title: "Explain DNS in plain words", modified: now - 1.5 * hour, prompts: 3, source: "cli" as const },
+          { id: "chat-2", path: "chat-2", title: "Plan a long weekend away", modified: now - 20 * hour, prompts: 8, source: "cli" as const },
+          { id: "chat-3", path: "chat-3", title: "Gift ideas for a ten year old", modified: now - 100 * hour, prompts: 2, source: "cli" as const },
+        ];
+      }
       return [
         { id: "demo-1", path: "demo-1", title: "Fix the failing login test", modified: now - 0.2 * hour, prompts: 4, source: "cli" as const },
         { id: "demo-2", path: "demo-2", title: "Add rate limiting to the API", modified: now - 26 * hour, prompts: 11, source: "desktop" as const },
@@ -383,10 +419,16 @@ export function createBackend(): Backend {
     async chatBefore(_path, before) {
       return { entries: [], offset: before, skipped: false, start: 0 };
     },
-    async chatSince(_path, offset) {
+    async subAgents(transcript) {
+      return demoSubAgents(transcript);
+    },
+    ...demoAgentMethods(),
+    async chatSince(path, offset, agent) {
+      if (agent) return demoChat(path, offset);
       if (offset > 0) return { entries: [], offset, skipped: false, start: offset };
-      const e = (kind: "user" | "text" | "tool" | "result", uuid: string, extra: object) => ({
-        kind, uuid, time: "", text: "", name: "", toolId: "", input: null, error: false, ...extra,
+      // A few seconds apart, so commands and thoughts show how long they took.
+      const e = (kind: "user" | "text" | "tool" | "result" | "thought", uuid: string, extra: object) => ({
+        kind, uuid, time: new Date(Date.now() - 600_000 + Number(uuid) * 3_200).toISOString(), text: "", name: "", toolId: "", input: null as Record<string, unknown> | null, error: false, ...extra,
       });
       return {
         offset: 1,
@@ -395,10 +437,17 @@ export function createBackend(): Backend {
         entries: [
           e("user", "1", { text: "fix the failing login test" }),
           e("text", "2", { text: "I'll look at the test first, then the **session** check in `session.ts`." }),
+          e("thought", "2.5", { text: "The test names an expired token, so the comparison in `session.ts` is the first suspect.\nRead the test, then search for every place that compares `expires`." }),
           e("tool", "3", { name: "Read", toolId: "r1", input: { file_path: `${root}/tests/login.test.ts` } }),
-          e("result", "4", { toolId: "r1", text: "1	test('expired token', ...)" }),
+          e("result", "4", { toolId: "r1", text: "12\timport { validateSession } from \"../src/auth/session\";\n13\t\n14\t// The token expires at this very moment.\n15\ttest(\"expired token\", () => {\n16\t  const token = { user: \"ada\", expires: now() };\n17\t  expect(validateSession(token)).toBeNull();\n18\t});" }),
+          e("tool", "4.1", { name: "Grep", toolId: "g1", input: { pattern: "expires\\s*<", path: `${root}/src` } }),
+          e("result", "4.2", { toolId: "g1", text: "src/auth/session.ts:2:  if (token.expires < now()) return null;" }),
+          e("tool", "4.3", { name: "WebSearch", toolId: "w1", input: { query: "JWT exp claim boundary is it inclusive" } }),
+          e("result", "4.4", { toolId: "w1", text: 'Web search results\n\nLinks: [{"title":"RFC 7519, section 4.1.4","url":"https://www.rfc-editor.org/rfc/rfc7519"},{"title":"Token expiry at the boundary","url":"https://example.com/expiry"}]' }),
           e("tool", "5", { name: "Edit", toolId: "e1", input: { file_path: `${root}/src/auth/session.ts`, old_string: "  if (token.expires < now()) return null;", new_string: "  if (token.expires <= now()) return null;" } }),
-          e("result", "6", { toolId: "e1", text: "ok" }),
+          e("result", "6", { toolId: "e1", text: "ok", detail: [{ old: 1, new: 1, lines: [" export function validateSession(token: Token): Session | null {", "-  if (token.expires < now()) return null;", "+  if (token.expires <= now()) return null;", "   return { user: token.user };"] }] }),
+          e("tool", "6.1", { name: "Bash", toolId: "b0", input: { command: "npm test -- login" } }),
+          e("result", "6.2", { toolId: "b0", error: true, text: "Exit code 1\n> demo@1.0.0 test\n> vitest run login\n\n \u2717 tests/login.test.ts > expired token\n   expected null, received { user: 'ada' }" }),
           e("tool", "7", { name: "Bash", toolId: "b1", input: { command: "npm test" } }),
           e("result", "8", { toolId: "b1", text: "PASS tests/login.test.ts\n  4 passed" }),
           e("text", "9", { text: "Fixed. The check used `<` where an expired token needs `<=`.\n\n- one line changed\n- all 4 tests pass" }),
@@ -412,6 +461,7 @@ export function createBackend(): Backend {
           e("tool", "17", { name: "Bash", toolId: "b4", input: { command: "node scripts/release.mjs notes/v1.md", run_in_background: true } }),
           e("result", "18", { toolId: "b4", text: "Command running in background with ID: abc" }),
           e("user", "19", { text: '<task-notification>\n<task-id>abc</task-id>\n<tool-use-id>b4</tool-use-id>\n<status>completed</status>\n<summary>Background command "cd \"/Users/me/project\"; export X=1; node scripts/release.mjs notes/v1.md 2>&1 | tail -4" completed (exit code 0)</summary>\n</task-notification>' }),
+          ...demoAgentChat(),
         ],
       };
     },
@@ -419,7 +469,7 @@ export function createBackend(): Backend {
     async openPath() {},
     async openTerminal() {},
     async saveImage() {
-      return `${root}/pasted-image.png`;
+      return `${root}/pasted-${++pasted}.png`;
     },
     async listCommands() {
       return [
@@ -427,15 +477,16 @@ export function createBackend(): Backend {
         { name: "humanizer", description: "Rewrite text so it reads like a person wrote it", scope: "user", kind: "skill" },
       ];
     },
-    async searchSessions(_cwds, query) {
+    async searchSessions(cwds, query) {
       const q = query.toLowerCase();
       const all = await this.listSessions(root);
+      if (cwds.includes(chats)) all.push(...(await this.listSessions(chats)));
       return all
         .filter((s) => s.title.toLowerCase().includes(q) || "the login test was failing".includes(q))
         .map((session) => {
           const snippet = `…we found why the login test was failing: ${session.title.toLowerCase()}`;
           const at = snippet.toLowerCase().indexOf(q);
-          return { cwd: root, session, snippet, start: Math.max(0, at), end: at < 0 ? 0 : at + q.length, matches: 1 };
+          return { cwd: session.id.startsWith("chat-") ? chats : root, session, snippet, start: Math.max(0, at), end: at < 0 ? 0 : at + q.length, matches: 1 };
         });
     },
     async mapScan(_root, index) {
@@ -689,7 +740,6 @@ export function createBackend(): Backend {
         computers: [{ id: "mac", name: "MacBook Air", filesIn: 7, filesOut: 2, removed: 0, chatsIn: 2, chatsOut: 1, bytesIn: 412_000, bytesOut: 38_000, conflicts: ["src/auth.ts"], held: hold, problems: [], older: false }],
         offline: ["Home PC"],
       };
-      demoNotice({ kind: "sync-done", title: `${key} synced`, body: "MacBook Air: 7 files received, 2 sent, 3 chats updated.\nHome PC: not reachable, not synced.", project: path, action: "project", tag: "" });
       progressListener({ key, peer: "", stage: "done" });
       return report;
     },

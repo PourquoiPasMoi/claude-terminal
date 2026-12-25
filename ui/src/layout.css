@@ -244,10 +244,14 @@ body:not(.multi) .pane-close-btn {
   padding: 0 22px 0 8px;
 }
 .attach-file::before {
-  content: "▤";
+  content: "";
   flex: none;
+  width: 14px;
+  height: 14px;
   margin-right: 6px;
-  color: var(--dim);
+  background: var(--dim);
+  -webkit-mask: url("./icons8/file@2x.png") center / contain no-repeat;
+  mask: url("./icons8/file@2x.png") center / contain no-repeat;
 }
 .attach-thumb.attach-file span {
   position: static;
@@ -1126,7 +1130,7 @@ body.side-on #side {
 }
 
 /* ---- conversation view ------------------------------------------------- */
-#viewer-body.chat {
+#viewer-body.transcript {
   padding: 14px 20px 24px;
 }
 #viewer-body .turn {
@@ -1597,9 +1601,16 @@ body.side-on #side {
   padding-left: 24px;
 }
 .ctx-menu button.checked::before {
-  content: "▸";
+  content: "";
   position: absolute;
-  left: 10px;
+  left: 7px;
+  top: 50%;
+  width: 13px;
+  height: 13px;
+  margin-top: -7px;
+  background: currentColor;
+  -webkit-mask: url("./icons8/check@2x.png") center / contain no-repeat;
+  mask: url("./icons8/check@2x.png") center / contain no-repeat;
 }
 .ctx-menu button.checked {
   color: var(--bright);
@@ -1627,8 +1638,12 @@ body.side-on #side {
   background: rgba(var(--fg-rgb), 0.1);
 }
 .pane-pick::after {
-  content: "▾";
-  color: var(--dim);
+  content: "";
+  width: 10px;
+  height: 10px;
+  background: var(--dim);
+  -webkit-mask: url("./icons8/chevron@2x.png") center / contain no-repeat;
+  mask: url("./icons8/chevron@2x.png") center / contain no-repeat;
 }
 
 /* ---- working mascot ------------------------------------------------------ */
@@ -1883,9 +1898,14 @@ body.dragging-x .term-box {
   margin: 4px 0 8px;
   background: rgba(var(--fg-rgb), 0.1);
 }
-.ctx-stack span,
 .ctx-row i {
   display: block;
+  height: 100%;
+}
+/* The segments are empty spans, which the list hides everywhere else. */
+:is(#hud-list, .plan-page) .ctx-stack span {
+  display: block;
+  flex: none;
   height: 100%;
 }
 .ctx-stack .conv,

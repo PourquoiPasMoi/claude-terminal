@@ -1,0 +1,550 @@
+/* The trace of a run: one row per span on a time axis. Colours come from the
+   Studio and Noir tokens when a design sets them, else from the theme.
+   Column widths answer to the view's own width, not the window's. */
+
+.ic.i8-pause {
+  -webkit-mask-image: -webkit-image-set(url("./icons8/pause.png") 1x, url("./icons8/pause@2x.png") 2x);
+  mask-image: image-set(url("./icons8/pause.png") 1x, url("./icons8/pause@2x.png") 2x);
+}
+.ic.i8-play-solid {
+  -webkit-mask-image: -webkit-image-set(url("./icons8/play-solid.png") 1x, url("./icons8/play-solid@2x.png") 2x);
+  mask-image: image-set(url("./icons8/play-solid.png") 1x, url("./icons8/play-solid@2x.png") 2x);
+}
+
+.at {
+  --at-text: var(--s-text, var(--bright));
+  --at-soft: var(--s-soft, var(--fg));
+  --at-faint: var(--s-faint, var(--dim));
+  --at-line: var(--s-line, var(--line));
+  --at-card: var(--s-card, var(--panel));
+  --at-hover: var(--s-hover, rgba(var(--fg-rgb), 0.08));
+  --at-active: var(--s-active, rgba(var(--fg-rgb), 0.14));
+  --at-accent: var(--clay, var(--fg));
+  --at-bad: var(--nr-bad, var(--alert));
+  --at-ghost: color-mix(in srgb, var(--at-text) 12%, transparent);
+  --at-pad: 12px;
+  --at-row: 30px;
+  --t: 0;
+
+  container: at / inline-size;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+  color: var(--at-text);
+  background: var(--at-card);
+  border: 1px solid var(--at-line);
+  border-radius: 6px;
+  font-variant-numeric: tabular-nums;
+  text-align: left;
+}
+.at [hidden] {
+  display: none !important;
+}
+.at button {
+  font: inherit;
+  margin: 0;
+  cursor: pointer;
+}
+.at-note {
+  margin: 0;
+  padding: 24px 16px;
+  text-align: center;
+  color: var(--s-faint, var(--dim));
+}
+
+/* ---- header ------------------------------------------------------------ */
+.at-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  flex: none;
+  padding: 8px var(--at-pad);
+  border-bottom: 1px solid var(--at-line);
+  min-width: 0;
+}
+.at-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 2px;
+  background: var(--at-faint);
+  transition: background-color 300ms ease-out;
+}
+.at[data-run="running"] .at-dot {
+  background: var(--at-accent);
+}
+.at-run {
+  font: 500 13px/1 var(--mono, monospace);
+  white-space: nowrap;
+}
+.at-sub {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  color: var(--at-faint);
+}
+.at-picker {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: auto;
+  flex: none;
+  font: 11px/1 var(--mono, monospace);
+  color: var(--at-soft);
+}
+.at-step {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  color: var(--at-soft);
+  background: none;
+  border: 0;
+  border-radius: 4px;
+}
+.at-step.back .ic {
+  rotate: 180deg;
+}
+.at-step:hover:not(:disabled) {
+  color: var(--at-text);
+  background: var(--at-hover);
+}
+.at-step:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+.at-pick-text {
+  padding: 0 2px;
+  white-space: nowrap;
+}
+.at-tag {
+  flex: none;
+  padding: 1px 7px;
+  font: 11px/16px var(--mono, monospace);
+  color: var(--at-faint);
+  border: 1px solid var(--at-line);
+  border-radius: 4px;
+}
+.at-picker[hidden] + .at-tag {
+  margin-left: auto;
+}
+
+/* ---- columns ----------------------------------------------------------- */
+.at-body {
+  --at-gutter: 96px;
+  --at-result: 64px;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden auto;
+}
+.at-track {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc(var(--at-gutter) + var(--at-pad));
+  right: calc(var(--at-result) + var(--at-pad));
+}
+@container at (min-width: 340px) {
+  .at-body {
+    --at-gutter: 140px;
+    --at-result: 80px;
+  }
+}
+@container at (min-width: 500px) {
+  .at-body {
+    --at-gutter: 200px;
+    --at-result: 156px;
+  }
+}
+
+/* ---- ruler and rows ---------------------------------------------------- */
+.at-ruler {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  height: 26px;
+  background: var(--s-card, var(--s-window, #050c08));
+  border-bottom: 1px solid var(--at-line);
+  cursor: ew-resize;
+  touch-action: none;
+  user-select: none;
+}
+.at-ruler span {
+  position: absolute;
+  top: 8px;
+  translate: -50% 0;
+  font: 10px/1 var(--mono, monospace);
+  color: var(--at-faint);
+  white-space: nowrap;
+}
+.at-stage {
+  position: relative;
+  padding: 4px 0;
+}
+.at-grid i {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: var(--at-line);
+}
+.at-rows {
+  position: relative;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.at-rows li {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 30px;
+}
+.at-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: var(--at-row);
+  padding: 0 var(--at-pad);
+  --p: 0;
+  transition: background-color 150ms ease-out;
+}
+.at-rows li.selected .at-row {
+  background: var(--at-hover);
+}
+.at-row[data-state="running"] {
+  background: var(--at-active);
+}
+.at-guides {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: var(--at-pad);
+  pointer-events: none;
+}
+.at-guides i {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: var(--at-line);
+}
+.at-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* The name column is above the drag surface's left edge, so it stays clickable. */
+.at-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  box-sizing: border-box;
+  width: var(--at-gutter);
+  min-width: 0;
+  padding: 3px 8px 3px 4px;
+  color: var(--at-text);
+  background: none;
+  border: 0;
+  border-radius: 4px;
+  text-align: left;
+  transition: color 200ms ease-out;
+}
+.at-label:hover {
+  background: var(--at-hover);
+}
+.at-label:focus-visible,
+.at-rail:focus-visible,
+.at-play:focus-visible,
+.at-step:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--at-accent) 70%, transparent);
+  outline-offset: -1px;
+}
+.at-label .ic {
+  flex: none;
+  color: var(--at-faint);
+  transition: color 200ms ease-out;
+}
+.at-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: 12px/18px var(--mono, monospace);
+}
+.at-retry {
+  flex: none;
+  padding: 0 4px;
+  font: 10px/14px var(--mono, monospace);
+  color: var(--at-soft);
+  border: 1px solid var(--at-line);
+  border-radius: 3px;
+}
+.at-row:is([data-kind="agent"], [data-kind="model"]):not([data-state="queued"]) .at-label .ic {
+  color: var(--at-accent);
+}
+.at-row[data-state="queued"] .at-label {
+  color: var(--at-faint);
+}
+
+/* ---- bars -------------------------------------------------------------- */
+.at-lane {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+}
+.at-bar {
+  position: absolute;
+  top: calc(50% - 4px);
+  height: 8px;
+  min-width: 3px;
+  overflow: hidden;
+  border-radius: 3px;
+}
+.at-bar span {
+  position: absolute;
+  inset: 0;
+}
+.at-ghost {
+  background: var(--at-ghost);
+}
+.at-done {
+  background: color-mix(in srgb, var(--at-text) 52%, transparent);
+  transform-origin: left;
+  transform: scaleX(var(--p));
+}
+.at-row:is([data-kind="agent"], [data-kind="model"]) .at-done {
+  background: var(--at-accent);
+}
+.at-row[data-status="cached"] .at-done {
+  background: color-mix(in srgb, var(--at-text) 26%, transparent);
+}
+.at-row[data-status="error"] .at-done {
+  background: var(--at-bad);
+}
+
+/* ---- results ----------------------------------------------------------- */
+.at-result {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  flex: none;
+  box-sizing: border-box;
+  width: var(--at-result);
+  padding-left: 8px;
+  overflow: hidden;
+  font: 11px/16px var(--mono, monospace);
+  transition: opacity 200ms ease-out;
+}
+.at-result .ic {
+  flex: none;
+  color: var(--at-faint);
+}
+.at-meta {
+  display: none;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--at-faint);
+}
+.at-dur {
+  flex: none;
+  color: var(--at-soft);
+}
+.at-row[data-status="error"] .at-result .ic,
+.at-row[data-status="error"] .at-dur {
+  color: var(--at-bad);
+}
+.at-row[data-state="queued"] .at-result {
+  opacity: 0;
+}
+@container at (min-width: 500px) {
+  .at-meta {
+    display: block;
+  }
+}
+
+/* ---- playhead and drag surface ----------------------------------------- */
+.at-head-line {
+  pointer-events: none;
+}
+/* Placed by its left edge: a full-width box moved across would widen the
+   scroll area. */
+.at-mover {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc(var(--t) * 100%);
+  width: 0;
+}
+.at-line {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 1px;
+  background: color-mix(in srgb, var(--at-text) 65%, transparent);
+}
+.at-knob {
+  position: absolute;
+  top: 0;
+  left: -2.5px;
+  width: 6px;
+  height: 6px;
+  rotate: 45deg;
+  background: var(--at-text);
+}
+.at-scrub {
+  cursor: ew-resize;
+  touch-action: none;
+  user-select: none;
+}
+
+/* ---- selection and transport ------------------------------------------- */
+.at-info {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex: none;
+  padding: 6px var(--at-pad);
+  border-top: 1px solid var(--at-line);
+  overflow: hidden;
+  white-space: nowrap;
+  font-size: 12px;
+}
+.at-info b {
+  font: 500 12px var(--mono, monospace);
+}
+.at-info span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--at-soft);
+}
+.at-foot {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex: none;
+  padding: 6px var(--at-pad);
+  border-top: 1px solid var(--at-line);
+}
+.at-play {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  color: var(--at-card);
+  background: var(--at-text);
+  border: 0;
+  border-radius: 5px;
+  transition: scale 150ms ease-out, opacity 150ms ease-out;
+}
+/* The card colour can be see-through in the classic themes. */
+.at-play .ic {
+  color: var(--s-window, #050c08);
+}
+.at-play:hover {
+  opacity: 0.88;
+}
+.at-play:active {
+  scale: 0.96;
+}
+.at-rail {
+  position: relative;
+  flex: 1;
+  height: 30px;
+  min-width: 0;
+  border-radius: 4px;
+  cursor: ew-resize;
+  touch-action: none;
+  user-select: none;
+}
+.at-groove,
+.at-thumbs {
+  position: absolute;
+  left: 6px;
+  right: 6px;
+}
+.at-groove {
+  top: calc(50% - 2px);
+  height: 4px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--at-ghost);
+}
+.at-fill {
+  width: 100%;
+  height: 100%;
+  background: var(--at-text);
+  transform-origin: left;
+  transform: scaleX(var(--t));
+}
+.at-thumbs {
+  top: 0;
+  bottom: 0;
+  pointer-events: none;
+}
+.at-thumb {
+  position: absolute;
+  top: calc(50% - 7px);
+  left: -4px;
+  width: 8px;
+  height: 14px;
+  border-radius: 3px;
+  background: var(--at-text);
+}
+.at-clock {
+  flex: none;
+  min-width: 13ch;
+  text-align: right;
+  font: 11px/1 var(--mono, monospace);
+  color: var(--at-faint);
+}
+@container at (max-width: 383px) {
+  .at-ruler,
+  .at-grid,
+  .at-sub {
+    display: none;
+  }
+  .at-clock {
+    min-width: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .at,
+  .at * {
+    transition: none !important;
+  }
+}
+
+/* ---- where it sits ------------------------------------------------------ */
+.av-panel.av-trace {
+  box-sizing: border-box;
+  padding: 8px 10px 10px;
+}
+/* The agent view keeps its other tabs laid out: a hidden trace must rest. */
+.av-panel.off .at {
+  display: none;
+}
+#viewer-body > .at {
+  border: 0;
+  border-radius: 0;
+}

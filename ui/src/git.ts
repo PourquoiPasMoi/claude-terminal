@@ -1,5 +1,6 @@
 import type { Backend, GitFile, GitStatus } from "./backend";
 import { showMenu } from "./menu";
+import { glyph } from "./icons";
 
 export interface GitHost {
   backend: Backend;
@@ -190,7 +191,8 @@ export class GitView {
     const discard = document.createElement("button");
     discard.type = "button";
     discard.className = "git-discard";
-    discard.textContent = "↶";
+    discard.append(glyph("undo", 12));
+    discard.setAttribute("aria-label", "Discard");
     discard.title = info.kind === "untracked" ? "Delete this new file" : "Throw away the changes to this file";
     let armed = 0;
     discard.addEventListener("click", () => {
@@ -199,7 +201,7 @@ export class GitView {
         discard.classList.add("armed");
         armed = window.setTimeout(() => {
           armed = 0;
-          discard.textContent = "↶";
+          discard.replaceChildren(glyph("undo", 12));
           discard.classList.remove("armed");
         }, 3000);
         return;
