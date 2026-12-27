@@ -40,6 +40,10 @@ export class TypingFx {
   constructor(
     private input: HTMLTextAreaElement,
     private glyphs: () => string,
+    /** Words to mark in the drawn text, and a faint hint after it. */
+    private decor?: (text: string) => { marks: { from: number; to: number; kind: string }[]; ghost: string },
+    /** Off where typed letters should just appear. */
+    private scramble = true,
   ) {
     this.mirror = document.createElement("div");
     this.mirror.className = "ch-mirror";
@@ -66,6 +70,11 @@ export class TypingFx {
     this.mirror.scrollTop = this.input.scrollTop;
   }
 
+  /** What `decor` answers has changed: draw again. */
+  refresh(): void {
+    this.draw();
+  }
+
   /** The text was replaced from code (history, sending): no animation. */
   reset(): void {
     this.hot = [];
@@ -77,7 +86,7 @@ export class TypingFx {
     const now = this.input.value;
     const before = this.last;
     this.last = now;
-    if (!animationsOn()) {
+    if (!this.scramble || !animationsOn()) {
       this.hot = [];
       this.draw();
       return;
@@ -114,29 +123,49 @@ export class TypingFx {
 
   private draw(): void {
     const text = this.input.value;
-    if (!this.hot.length) {
-      // A trailing newline needs a character after it to take up a line.
-      this.mirror.textContent = text + "​";
-      this.fit();
-      this.mirror.scrollTop = this.input.scrollTop;
-      return;
-    }
+    const { marks, ghost } = this.decor?.(text) ?? { marks: [], ghost: "" };
     const hot = [...this.hot].sort((a, b) => a.at - b.at);
+    // Plain text from `from` to `to`, its fresh letters scrambling.
+    let next = 0;
+    const run = (from: number, to: number): (string | HTMLElement)[] => {
+      const out: (string | HTMLElement)[] = [];
+      let at = from;
+      while (next < hot.length && hot[next].at < to) {
+        const h = hot[next++];
+        if (h.at < at || h.at >= text.length) continue;
+        out.push(text.slice(at, h.at));
+        const span = document.createElement("span");
+        span.className = "scr";
+        // Same width as the real letter, so the overlay never reflows.
+        const c = text[h.at];
+        span.textContent = c.charCodeAt(0) > 0x2e80 ? pick(this.glyphs()) : ASCII_GLYPHS[(Math.random() * ASCII_GLYPHS.length) | 0];
+        span.dataset.c = c;
+        out.push(span);
+        at = h.at + 1;
+      }
+      out.push(text.slice(at, to));
+      return out;
+    };
     const parts: (string | HTMLElement)[] = [];
     let from = 0;
-    for (const h of hot) {
-      if (h.at < from || h.at >= text.length) continue;
-      parts.push(text.slice(from, h.at));
+    for (const mark of marks) {
+      if (mark.from < from || mark.to > text.length) continue;
+      parts.push(...run(from, mark.from));
       const span = document.createElement("span");
-      span.className = "scr";
-      // Same width as the real letter, so the overlay never reflows.
-      const c = text[h.at];
-      span.textContent = c.charCodeAt(0) > 0x2e80 ? pick(this.glyphs()) : ASCII_GLYPHS[(Math.random() * ASCII_GLYPHS.length) | 0];
-      span.dataset.c = text[h.at];
+      span.className = `mk-${mark.kind}`;
+      span.append(...run(mark.from, mark.to));
       parts.push(span);
-      from = h.at + 1;
+      from = mark.to;
     }
-    parts.push(text.slice(from) + "​");
+    parts.push(...run(from, text.length));
+    // A trailing newline needs a character after it to take up a line.
+    parts.push("\u200b");
+    if (ghost) {
+      const faint = document.createElement("span");
+      faint.className = "ta-ghost";
+      faint.textContent = ghost;
+      parts.push(faint);
+    }
     this.mirror.replaceChildren(...parts);
     this.fit();
     this.mirror.scrollTop = this.input.scrollTop;
@@ -188,6 +217,8 @@ export class Typer {
     private root: HTMLElement,
     private speed: TypeSpeed,
     private step: () => void,
+    /** Told the characters as they appear. */
+    private typed?: (text: string) => void,
   ) {
     this.done = new Promise((r) => (this.resolve = r));
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
@@ -245,6 +276,7 @@ export class Typer {
     this.shown += ((now - this.lastAt) / 1000) * this.cps * this.boost;
     if (this.speed.sound && Math.floor(this.shown) > before && this.shown <= this.total) clack("reply");
     this.lastAt = now;
+    if (this.typed) this.tell(before, Math.min(this.total, Math.floor(this.shown)));
     if (this.shown >= this.total + this.window()) {
       this.finish();
       return;
@@ -252,6 +284,19 @@ export class Typer {
     this.render(Math.floor(this.shown));
     this.step();
     this.frame = requestAnimationFrame(() => this.tick());
+  }
+
+  /** Report what appeared between two counts, with a line break where a new block begins. */
+  private tell(from: number, to: number): void {
+    if (to <= from) return;
+    const block = (node: Text) => node.parentElement?.closest("p, li, pre, h1, h2, h3, h4, tr, blockquote, div");
+    let text = "";
+    this.items.forEach((item, i) => {
+      if (item.start >= to || item.start + item.text.length <= from) return;
+      if (i && item.start >= from && block(item.node) !== block(this.items[i - 1].node) && !text.endsWith("\n")) text += "\n";
+      text += item.text.slice(Math.max(0, from - item.start), to - item.start);
+    });
+    if (text) this.typed!(text);
   }
 
   /** How many characters are still flickering: those typed in the last 160 ms. */

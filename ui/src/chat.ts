@@ -9,8 +9,11 @@ import { chevron, glyph as appIcon } from "./icons";
 import { chainIn, detailsShown, removeStep, Row, rowOf, Step, stepOf, type RowSpec } from "./chain";
 import * as block from "./chainbody";
 import { commandLabel, kindOf, phrase, rowSpec, summary, type Kind } from "./calls";
+import type { SceneAgent } from "./particlescene";
 import { AgentCards, type ChatAgents } from "./chatagents";
 import { imagePaths, Shots } from "./chatimages";
+import { commandOf, marks, refPath, route } from "./refs";
+import { type ComposeHost, Typeahead } from "./typeahead";
 
 /**
  * The chat view of a terminal. Claude still runs in the real terminal,
@@ -19,6 +22,8 @@ import { imagePaths, Shots } from "./chatimages";
  * output), with a prompt box that types into the hidden terminal.
  */
 export interface ChatHost {
+  /** Characters of a reply as they appear on screen. */
+  typed?(text: string): void;
   /** Send a prompt (multi-line text is pasted, then Enter). False if no session runs. */
   send(text: string): boolean;
   /** Raw keys for the hidden terminal (Enter, Esc, arrows). */
@@ -48,6 +53,12 @@ export interface ChatHost {
   revealPath(path: string): Promise<void>;
   /** Agents and runs shown in the conversation; without it they are plain steps. */
   agents?: ChatAgents;
+  /** What the "/" and "@" lists need; without it the box has none. */
+  compose?: ComposeHost;
+  /** How an attached file is written into the message. */
+  reference?(path: string): string;
+  /** Open what an "@" reference in a sent message points at. */
+  openRef?(path: string): void;
 }
 
 /** An absolute path on Windows (C:\...) or macOS/Linux (/Users/...), alone in a code span. */
@@ -63,14 +74,6 @@ function pathCode(text: string): HTMLElement {
   return code;
 }
 
-
-/** Slash commands that open a picker or a dialog: they need the real terminal. */
-const INTERACTIVE = new Set([
-  "model", "config", "resume", "permissions", "mcp", "agents", "hooks", "plugin", "plugins",
-  "login", "logout", "rewind", "memory", "status", "doctor", "help", "theme", "ide", "add-dir",
-  "export", "usage", "context", "cost", "release-notes", "terminal-setup", "vim", "output-style",
-  "remote-control", "rc",
-]);
 
 /** Most rows (prompts, replies, tool calls) kept on screen; older ones are dropped with what they hold. */
 const MAX_ENTRIES = 1500;
@@ -101,7 +104,7 @@ function tag(text: string, name: string): string {
 }
 
 /** Local image paths in a prompt (quoted or not, Windows or Mac). */
-const IMAGE_PATH = /"((?:[A-Za-z]:[\\/]|\/)[^"\n]+?\.(?:png|jpe?g|gif|webp|bmp))"|(?<![\w/:.])((?:[A-Za-z]:[\\/]|\/)[^\s"<>]+?\.(?:png|jpe?g|gif|webp|bmp))(?=$|[\s"<>])/gi;
+const IMAGE_PATH = /(?<!@)"((?:[A-Za-z]:[\\/]|\/)[^"\n]+?\.(?:png|jpe?g|gif|webp|bmp))"|(?<![\w/:.@])((?:[A-Za-z]:[\\/]|\/)[^\s"<>]+?\.(?:png|jpe?g|gif|webp|bmp))(?=$|[\s"<>])/gi;
 
 /** Tools whose output lists or reads files: their image paths are not pictures to show. */
 const NO_PICTURES = new Set(["Read", "Glob", "Grep", "LS", "Edit", "MultiEdit", "Write", "TodoWrite", "ToolSearch"]);
@@ -366,6 +369,7 @@ export class ChatView {
   private lastHook: HookEvent | null = null;
   private workStart = 0;
   private fx: TypingFx;
+  private ahead: Typeahead | null = null;
   /** Images and files pasted or dropped since the last prompt: sent with it, not shown as text. */
   private attached: string[] = [];
   /** Replies being typed out, one after another. */
@@ -441,7 +445,12 @@ export class ChatView {
     const field = el("div", "ch-field");
     field.append(this.input);
     box.append(glyph, field);
-    this.fx = new TypingFx(this.input, () => this.host.glyphs());
+    this.fx = new TypingFx(
+      this.input,
+      () => this.host.glyphs(),
+      (text) => this.ahead?.decor(text) ?? { marks: marks(text), ghost: "" },
+    );
+    if (host.compose) this.ahead = new Typeahead(this.input, box, host.compose, () => this.fx.refresh());
 
     this.box = box;
     this.shots = new Shots(host, this.list, () => this.stayDown());
@@ -920,22 +929,23 @@ export class ChatView {
   private submit(): void {
     const typed = this.input.value.trim();
     if (!typed && !this.attached.length) return;
-    // Claude picks up images from their paths in the prompt.
-    const images = this.attached.map((p) => (/\s/.test(p) ? `"${p}"` : p)).join(" ");
-    const text = [typed, images].filter(Boolean).join(" ");
+    // A command that opens a control of the app goes alone; attachments wait.
+    const command = commandOf(typed);
+    const alone = !!command && ["model", "effort"].includes(route(command));
+    // Claude picks up images from their paths in the prompt, other files as "@" references.
+    const refs = alone ? [] : this.attached.map((p) => this.host.reference?.(p) ?? (/\s/.test(p) ? `"${p}"` : p));
+    const text = [typed, ...refs].filter(Boolean).join(" ");
     if (!this.host.send(text)) return;
-    this.attached = [];
+    if (!alone) this.attached = [];
     if (typed) this.history.push(typed);
     if (this.history.length > 100) this.history.shift();
     this.historyAt = -1;
     this.input.value = "";
+    this.ahead?.close();
     this.fx.reset();
     this.grow();
     this.follow = true;
     this.toBottom(true);
-    // Pickers and dialogs only work in the real terminal.
-    const command = /^\/([\w:-]+)\s*$/.exec(typed)?.[1];
-    if (command && INTERACTIVE.has(command)) window.setTimeout(() => this.host.showTerminal(), 250);
   }
 
   async paste(event: ClipboardEvent): Promise<void> {
@@ -1048,12 +1058,22 @@ export class ChatView {
   }
 
   /** Type `node`'s text out after whatever is being typed now. */
-  private reveal(node: HTMLElement, speed: TypeSpeed): void {
+  private reveal(node: HTMLElement, speed: TypeSpeed, typed?: (text: string) => void): void {
     this.typing.add(
-      new Typer(node, speed, () => {
-        if (this.follow) this.toBottom(false);
-      }),
+      new Typer(
+        node,
+        speed,
+        () => {
+          if (this.follow) this.toBottom(false);
+        },
+        typed,
+      ),
     );
+  }
+
+  /** The conversation's agents, as the Operator's puppets want them. */
+  stagedAgents(): SceneAgent[] {
+    return this.cards?.staged() ?? [];
   }
 
   private add(entry: ChatEntry, live = false): void {
@@ -1098,7 +1118,9 @@ export class ChatView {
         row.append(el("span", "ch-dot", "●"), body);
         this.list.append(row);
         this.rows.push({ el: row });
-        if (live) this.reveal(body, REPLY_SPEED);
+        if (live) this.reveal(body, REPLY_SPEED, (text) => this.host.typed?.(text));
+        // With the typing effect off the reply appears at once: the keys still say it.
+        else if (!animationsOn() && !this.olderBuild && Date.now() - Date.parse(entry.time) < 30_000) this.host.typed?.(entry.text);
         // Code blocks are commands and listings, not pictures to show.
         this.showPictures(body, imagePaths(entry.text.replace(/```[\s\S]*?```/g, "")).slice(0, MAX_SHOTS));
         break;
@@ -1163,7 +1185,9 @@ export class ChatView {
         .trim();
       if (!clean) return;
       if (i % 2 === 0) {
-        box.append(el("span", "ch-said", clean));
+        const said = el("span", "ch-said");
+        said.append(...this.marked(clean, i === 0));
+        box.append(said);
       } else {
         const paste = el("details", "ch-paste");
         const lines = clean.split("\n").length;
@@ -1194,6 +1218,35 @@ export class ChatView {
     }
     if (!box.childElementCount) box.append(el("span", "ch-said", text.trim()));
     return box;
+  }
+
+  /** A sent message with its command and "@" references marked, the files among them clickable. */
+  private marked(text: string, first: boolean): (Node | string)[] {
+    const found = marks(text).filter((m) => m.kind === "ref");
+    // What was sent as a command stands marked, whether or not its list is read.
+    const command = first && /^\/[\w-]+(?::[\w.-]+)*(?=\s|$)/.exec(text);
+    if (command) found.unshift({ from: 0, to: command[0].length, kind: "command" });
+    const out: (Node | string)[] = [];
+    let from = 0;
+    for (const mark of found) {
+      if (mark.from < from) continue;
+      const token = text.slice(mark.from, mark.to);
+      const span = el("span", `mk-${mark.kind}`, token);
+      const path = refPath(token);
+      if (mark.kind === "ref" && !path.startsWith("agent-") && this.host.openRef) {
+        span.dataset.open = "";
+        span.tabIndex = 0;
+        span.setAttribute("role", "link");
+        span.title = `Open ${path}`;
+        const open = () => this.host.openRef?.(path);
+        span.addEventListener("click", () => !window.getSelection()?.toString() && open());
+        span.addEventListener("keydown", (event) => event.key === "Enter" && open());
+      }
+      out.push(text.slice(from, mark.from), span);
+      from = mark.to;
+    }
+    out.push(text.slice(from));
+    return out.filter((part) => part !== "");
   }
 
   /** A background command or helper ended: a small card instead of the raw notification. */

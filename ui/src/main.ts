@@ -30,6 +30,7 @@ import { Rain } from "./rain";
 import { Settings } from "./settings";
 import { Sidebar } from "./sidebar";
 import { onStart, StartPage, wireStartSetting } from "./startpage";
+import { type DropSpot, watchDrops } from "./filedrop";
 import { applyTheme, type Theme } from "./theme";
 import { getTheme } from "./themes";
 import { VIOLET, noir } from "./themes/noir";
@@ -151,6 +152,7 @@ async function main(): Promise<void> {
       moved: network.synced.map((s) => `${s.status.pulled}/${s.status.pushed}/${s.status.removed}`).join(),
     }),
     tint: () => (isNoir ? softTint(VIOLET) : isStudio ? softTint(CLAY) : theme.colors.fg),
+    alert: () => theme.colors.alert,
     runnerTheme: Character.theme ?? theme,
   });
   const entity = {
@@ -436,6 +438,7 @@ async function main(): Promise<void> {
       },
       openImage: (src, title, path) => viewer.openImage(src, title, path),
       openAgent: (pane, transcript, agent) => showAgent(pane.cwd, folderName(pane.cwd), transcript, agent),
+      replyTyped: (pane, text) => particle.typed(pane, text),
       showText: (title, path, text, meta) => viewer.openDiff(title, path, text, meta),
       appShortcut: (which) => {
         if (which === "prompts") palette.toggle();
@@ -881,19 +884,29 @@ async function main(): Promise<void> {
     workspace.active.pasteAnywhere(event);
   });
 
-  // Files dragged over the window: the pane they would land in lights up.
-  let dropTarget: HTMLElement | null = null;
-  backend.onFileDrag((at) => {
-    const pane = at && !startPage?.isOpen ? (workspace.paneAt(at.x, at.y) ?? workspace.active).el : null;
-    if (pane === dropTarget) return;
-    dropTarget?.classList.remove("drop-target");
-    pane?.classList.add("drop-target");
-    dropTarget = pane;
-  });
-  backend.onFileDrop((paths, x, y) => {
-    // Not into a conversation that the start page is covering.
-    if (startPage?.isOpen) return;
-    (workspace.paneAt(x, y) ?? workspace.active).pasteFiles(paths);
+  // Files dragged onto the window go to what they are over, which lights up.
+  watchDrops(backend, (x, y): DropSpot | null => {
+    const page = startPage;
+    if (page?.isOpen) {
+      return { el: page.dropBox, label: "Drop to attach", take: (items) => page.take(items), text: (value) => page.drop(value) };
+    }
+    const hit = document.elementFromPoint(x, y);
+    // The list of projects and the panels over the app are not places to drop on.
+    if (!hit || hit.closest("#side, #settings, #palette, dialog, [role='dialog']")) return null;
+    const open = hit.closest<HTMLElement>("#viewer");
+    if (open) {
+      return {
+        el: open,
+        label: "Drop to open",
+        take: (items) => {
+          const file = items.find((item) => !item.dir);
+          if (file) void viewer.open({ path: file.path, rel: file.name, fresh: false, edits: 0, time: "" });
+        },
+      };
+    }
+    const pane = workspace.paneAt(x, y) ?? workspace.active;
+    if (pane.blank) return null;
+    return { el: pane.el, label: "Drop to attach", take: (items) => pane.pasteFiles(items), text: (value) => pane.insert(value) };
   });
 
   // --- title bar ----------------------------------------------------------
@@ -1158,6 +1171,12 @@ async function main(): Promise<void> {
       sessions: (dir) => backend.listSessions(dir),
       pickFolder: (start) => backend.pickFolder(start),
       theme: () => theme,
+      backend,
+      imageData: (path) =>
+        backend
+          .readFile(path)
+          .then((view) => (view.kind === "image" ? view.data : null))
+          .catch(() => null),
       saveImage: (bytes, extension) => backend.saveImage(bytes, extension),
       send: (dir, text, pick) => {
         viewer.close();

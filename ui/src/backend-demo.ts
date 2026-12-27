@@ -2,6 +2,7 @@ import type { Backend, HookEvent, LinkEvent, MapScan, Notice, NowReport, Peer, P
 import { demoAgentChat, demoAgentMethods, demoChat, demoSubAgents } from "./demoagents";
 import { demoEditor, demoProjectFiles } from "./demofiles";
 import { demoMap } from "./mapdemo";
+import { demoChatFiles, demoCommands, demoMentions, demoSizes } from "./democomplete";
 
 let demoPeers: Peer[] = [
   { id: "mac", name: "MacBook Air", os: "macOS", version: "0.43.0", paired: true, known: true, nearby: true, route: "lan", outdated: false },
@@ -461,6 +462,7 @@ export function createBackend(): Backend {
           e("tool", "17", { name: "Bash", toolId: "b4", input: { command: "node scripts/release.mjs notes/v1.md", run_in_background: true } }),
           e("result", "18", { toolId: "b4", text: "Command running in background with ID: abc" }),
           e("user", "19", { text: '<task-notification>\n<task-id>abc</task-id>\n<tool-use-id>b4</tool-use-id>\n<status>completed</status>\n<summary>Background command "cd \"/Users/me/project\"; export X=1; node scripts/release.mjs notes/v1.md 2>&1 | tail -4" completed (exit code 0)</summary>\n</task-notification>' }),
+          e("user", "20", { text: '/code-review high @src/auth/session.ts and @"docs/release plan.md"' }),
           ...demoAgentChat(),
         ],
       };
@@ -470,6 +472,33 @@ export function createBackend(): Backend {
     async openTerminal() {},
     async saveImage() {
       return `${root}/pasted-${++pasted}.png`;
+    },
+    async claudeCommands(_cwd, mcp) {
+      await new Promise((r) => setTimeout(r, 120));
+      return demoCommands(mcp);
+    },
+    async mentionFiles(cwd) {
+      return { paths: cwd === chats ? demoChatFiles : demoMentions, truncated: false };
+    },
+    async describePaths(paths) {
+      return paths.map((path) => {
+        const name = path.replace(/[\\/]+$/, "").split(/[\\/]/).pop() ?? path;
+        const dir = !/\.[A-Za-z0-9]{1,8}$/.test(name);
+        return { path, name, dir, size: dir ? 0 : (demoSizes.get(path) ?? 18_432) };
+      });
+    },
+    async saveDropped(bytes, name) {
+      const path = `C:/demo/pasted/${name}`;
+      demoSizes.set(path, bytes.length);
+      return path;
+    },
+    async dropPaths(files) {
+      // Stand-in for the real paths: files outside the demo project.
+      return files.map((f) => {
+        const path = `C:/demo/downloads/${f.name}`;
+        demoSizes.set(path, f.size);
+        return path;
+      });
     },
     async listCommands() {
       return [

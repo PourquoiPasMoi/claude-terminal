@@ -1,0 +1,99 @@
+/* Where a drop will land, and the chips of attached files. The pane's own
+   highlight is in layout.css and studio.css. */
+
+.sp-box.drop-target,
+#viewer.drop-target {
+  position: relative;
+}
+.sp-box.drop-target::after,
+#viewer.drop-target::after {
+  content: attr(data-drop);
+  position: absolute;
+  inset: 4px;
+  z-index: 40;
+  display: grid;
+  place-items: center;
+  font: 500 13px var(--font);
+  color: var(--s-text, var(--bright));
+  background: color-mix(in srgb, var(--s-card, var(--bg)) 82%, transparent);
+  border: 1px solid var(--clay, var(--fg));
+  border-radius: 6px;
+  pointer-events: none;
+  animation: drop-in 0.12s ease-out;
+}
+
+.drop-note {
+  position: fixed;
+  z-index: 95;
+  transform: translateX(-50%);
+  max-width: min(420px, 90vw);
+  padding: 6px 12px;
+  font: 12px/1.4 var(--font);
+  text-align: center;
+  color: var(--s-text, var(--bright));
+  background: var(--s-raised, var(--bg));
+  border: 1px solid var(--s-line-strong, var(--line));
+  border-radius: 6px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  pointer-events: none;
+}
+
+/* A file that is not a picture: icon by type, name, size. */
+.attach-thumb.attach-file.attach-doc {
+  max-width: 300px;
+}
+.attach-thumb.attach-file.attach-doc::before {
+  display: none;
+}
+.attach-doc .ic {
+  flex: none;
+  margin-right: 6px;
+  color: var(--s-faint, var(--dim));
+}
+.attach-doc small {
+  flex: none;
+  margin-left: 8px;
+  font-size: 11px;
+  color: var(--s-faint, var(--dim));
+  white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sp-box.drop-target::after,
+  #viewer.drop-target::after {
+    animation: none;
+  }
+}
+
+/* The same chip on the start page. */
+.sp-file.sp-doc {
+  display: flex;
+  align-self: flex-end;
+  align-items: center;
+  gap: 6px;
+  max-width: 280px;
+  padding: 8px 30px 8px 10px;
+  font: 400 12px var(--font);
+  color: var(--s-text);
+  border: 1px solid var(--s-line-strong);
+  border-radius: 6px;
+}
+.sp-doc .ic {
+  flex: none;
+  color: var(--s-faint);
+}
+.sp-doc-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sp-doc small {
+  flex: none;
+  font-size: 11px;
+  color: var(--s-faint);
+}
+.sp-file.sp-doc button {
+  top: 50%;
+  right: 6px;
+  transform: translateY(-50%);
+}

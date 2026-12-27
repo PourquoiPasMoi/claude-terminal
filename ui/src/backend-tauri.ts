@@ -14,6 +14,9 @@ import type {
   BrainInfo,
   ChatChunk,
   CommandInfo,
+  DroppedPath,
+  MentionList,
+  SlashCommandList,
   ContextInfo,
   CopyProgress,
   CopyReport,
@@ -59,6 +62,36 @@ type PtyMessage = ArrayBuffer | number[] | { exit: number };
 export function createBackend(): Backend {
   const appWindow = getCurrentWindow();
   const report = (what: string) => (err: unknown) => console.error(what, err);
+  // Windows only: the webview hands file objects to the app, which answers with their paths.
+  type Host = { postMessageWithAdditionalObjects?(message: unknown, objects: File[]): void };
+  const asked = new Map<number, (paths: string[]) => void>();
+  let lastAsk = 0;
+  const answers = listen<{ id: number; paths: string[] }>("dropped-paths", (event) => asked.get(event.payload.id)?.(event.payload.paths)).catch(report("dropped-paths"));
+  const dropPaths = async (files: File[]): Promise<string[]> => {
+    const none = () => files.map(() => "");
+    const host = (window as unknown as { chrome?: { webview?: Host } }).chrome?.webview;
+    if (!files.length || !host?.postMessageWithAdditionalObjects) return none();
+    await answers;
+    const id = ++lastAsk;
+    return new Promise((resolve) => {
+      const done = (paths: string[]) => {
+        asked.delete(id);
+        window.clearTimeout(late);
+        resolve(paths);
+      };
+      const late = window.setTimeout(() => done(none()), 3000);
+      asked.set(id, done);
+      try {
+        // A string, not an object: the app's own message handler comes first
+        // and ends the event for anything that is not one. It cannot read this
+        // one either, and notes that in the console.
+        host.postMessageWithAdditionalObjects!(`claude-terminal:dropped:${id}`, files);
+      } catch (err) {
+        report("dropped-paths")(err);
+        done(none());
+      }
+    });
+  };
   /** Sign-ins cancelled while the command that starts them was still looking. */
   const loginDropped = new Set<string>();
 
@@ -314,6 +347,24 @@ export function createBackend(): Backend {
     listCommands(cwd) {
       return invoke<CommandInfo[]>("list_commands", { cwd });
     },
+
+    claudeCommands(cwd, mcp) {
+      return invoke<SlashCommandList>("claude_commands", { cwd, mcp });
+    },
+
+    mentionFiles(cwd) {
+      return invoke<MentionList>("mention_files", { cwd });
+    },
+
+    describePaths(paths) {
+      return invoke<DroppedPath[]>("describe_paths", { paths });
+    },
+
+    saveDropped(bytes, name) {
+      return invoke<string>("save_dropped", bytes, { headers: { "x-name": encodeURIComponent(name) } });
+    },
+
+    dropPaths,
 
     searchSessions(cwds, query) {
       return invoke<SearchHit[]>("search_sessions", { cwds, query });

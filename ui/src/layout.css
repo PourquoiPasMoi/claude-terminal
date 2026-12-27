@@ -310,7 +310,8 @@ body:not(.multi) .pane-close-btn {
   letter-spacing: 0.2em;
   color: var(--bright);
   background: color-mix(in srgb, var(--bg) 55%, transparent);
-  border: 2px dashed var(--fg);
+  border: 1px solid var(--fg);
+  border-radius: 4px;
   pointer-events: none;
   animation: drop-in 0.14s ease-out;
 }

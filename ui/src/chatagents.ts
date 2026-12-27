@@ -9,6 +9,7 @@ import { conversationId, runAsAgent, agentMark, agentName } from "./agentruns";
 import { agentStatusWord, agentTimes, stopButton, type SubAgent } from "./agentview";
 import type { AgentRun, ChatEntry } from "./backend";
 import { rowSpec } from "./calls";
+import type { SceneAgent } from "./particlescene";
 import { detailsShown, Row, Step } from "./chain";
 import { keyOf, type Shots } from "./chatimages";
 import { glyph } from "./icons";
@@ -62,6 +63,8 @@ interface Call {
   step: Step;
   /** The latest things it did, from its own record. */
   feed: Row[];
+  /** The last of them, in words. */
+  doing: string;
   /** Its calls still without an answer. */
   waiting: Map<string, Row>;
   /** The record the feed is read from, and how far. */
@@ -159,6 +162,7 @@ export class AgentCards {
       at: Date.parse(entry.time) || 0,
       step,
       feed: [],
+      doing: "",
       waiting: new Map(),
       source: "",
       offset: 0,
@@ -228,6 +232,33 @@ export class AgentCards {
     this.runs.set(run.id, run);
     this.match();
     this.drawAll();
+  }
+
+  /** Every agent of this conversation, for the Operator's puppets. */
+  staged(): SceneAgent[] {
+    const stage = (key: string, agent: SubAgent, doing: string, open: () => void): SceneAgent => ({
+      key,
+      name: agent.description || agent.agentType || "Agent",
+      kind: [agent.provider ? agentName(agent.provider) : agent.agentType, agent.model.replace(/^claude-/, "")].filter(Boolean).join(" · "),
+      doing: doing || (agent.toolUses ? `${agent.toolUses} tool calls so far` : ""),
+      status: agent.status,
+      toolUses: agent.toolUses,
+      open,
+    });
+    const out = new Map<string, SceneAgent>();
+    const told = new Set<string>();
+    for (const call of this.calls.values()) {
+      const agent = this.view(call);
+      told.add(agent.id);
+      out.set(call.id, stage(call.id, agent, call.doing, () => this.open(call)));
+    }
+    // Agents started by an agent, or by a call that is no longer on screen.
+    for (const agent of [...this.records, ...[...this.runs.values()].map(runAsAgent)]) {
+      const key = agent.toolUseId ?? agent.id;
+      if (told.has(agent.id) || out.has(key)) continue;
+      out.set(key, stage(key, agent, "", () => this.host.open(this.transcript, agent)));
+    }
+    return [...out.values()];
   }
 
   /** Forget cards that were dropped from the conversation. */
@@ -433,7 +464,9 @@ export class AgentCards {
       // Only the newest are listed: the rest need not be built.
       for (const entry of chunk.entries.slice(-FEED * 4)) {
         if (entry.kind === "tool") {
-          const row = new Row(rowSpec(entry.name, (entry.input ?? {}) as Record<string, unknown>, this.openFile));
+          const spec = rowSpec(entry.name, (entry.input ?? {}) as Record<string, unknown>, this.openFile);
+          const row = new Row(spec);
+          call.doing = [spec.label, spec.file?.path.split(/[\\/]/).pop() ?? spec.pill ?? spec.detail].filter(Boolean).join(" ").slice(0, 60);
           if (call.offset) row.enter(0);
           call.waiting.set(entry.toolId, row);
           call.feed.push(row);

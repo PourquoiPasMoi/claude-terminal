@@ -94,6 +94,11 @@ const GLYPHS: Record<string, string> = {
   globe: "globe",
   brain: "brain",
   wrench: "wrench",
+  command: "command",
+  "file-zip": "file-zip",
+  "file-code": "file-code",
+  "file-pdf": "file-pdf",
+  "file-sheet": "file-sheet",
 };
 
 /** Glyph names the set knows. */

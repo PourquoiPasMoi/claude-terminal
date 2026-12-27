@@ -1,5 +1,6 @@
+import type { SceneAgent } from "./particlescene";
 import type { SubAgent } from "./agentview";
-import type { AgentRun, Backend, HookEvent, ChatProjectMade } from "./backend";
+import type { AgentRun, Backend, DroppedPath, HookEvent, ChatProjectMade } from "./backend";
 import { ChatView } from "./chat";
 import { mod } from "./platform";
 import { folderName, isChat } from "./chats";
@@ -19,6 +20,9 @@ import { PlanView } from "./plan";
 import { type RepoMode, RepoView } from "./repo";
 import { glyph, glyphHTML } from "./icons";
 import { openTrace } from "./agenttrace";
+import { filesToItems, sizeLabel } from "./filedrop";
+import { fileIcon } from "./complete";
+import { atRef, commandOf, isInside, resolveRef, route } from "./refs";
 
 export interface PaneHost {
   backend: Backend;
@@ -35,6 +39,8 @@ export interface PaneHost {
   makeProject(pane: Pane): void;
   /** Show what an agent of this conversation is doing, read only. */
   openAgent(pane: Pane, transcript: string, agent: SubAgent): void;
+  /** Characters of a reply as they appear in the pane's chat. */
+  replyTyped(pane: Pane, text: string): void;
   /** Show a pasted image full size. */
   openImage(src: string, title: string, path: string): void;
   /** Show text that is not a file here (a file as it is on GitHub). */
@@ -90,6 +96,7 @@ interface Attachment {
   /** The preview is a blob URL of ours, to revoke when it goes. */
   own: boolean;
   image: boolean;
+  dir: boolean;
   el: HTMLElement;
   label: HTMLElement;
 }
@@ -325,6 +332,22 @@ export class Pane {
     );
     this.chat = new ChatView({
       send: (text) => this.say(text),
+      compose: {
+        backend: this.host.backend,
+        cwd: () => this.cwd,
+        touched: () => [...this.model.files.values()].reverse().map((f) => f.path),
+        chooseFiles: () => this.chooseFiles(),
+      },
+      reference: (path) => {
+        const dir = !!this.images.find((a) => a.path === path)?.dir;
+        return IMAGE_FILE.test(path) && !dir ? quote(path) : atRef(path, this.cwd, dir);
+      },
+      openRef: (path) => {
+        const full = resolveRef(path, this.cwd);
+        if (path.endsWith("/")) void this.host.backend.openPath(full).catch(() => {});
+        else this.host.openFile(this, full);
+      },
+      typed: (text) => this.host.replyTyped(this, text),
       keys: (data) => {
         if (this.running) this.host.backend.write(this.sessionId, data);
       },
@@ -442,6 +465,11 @@ export class Pane {
   }
 
   /** Show the chat view (Claude's terminal keeps running hidden behind it) or the terminal. */
+  /** The helper agents and runs of this conversation. */
+  agents(): SceneAgent[] {
+    return this.chat.stagedAgents();
+  }
+
   setChat(on: boolean, focus = true): void {
     if (isMapFull(this.el)) this.leaveMapFull();
     this.autoTerminal = false;
@@ -612,7 +640,27 @@ export class Pane {
    */
   private say(text: string): boolean {
     if (!this.running) return false;
-    if (/^\/\S+( [^\n]*)?$/.test(text)) return this.command(text);
+    const command = commandOf(text);
+    if (command) {
+      const where = route(command);
+      if (where === "model") {
+        this.pickButton.click();
+        return true;
+      }
+      if (where === "effort") {
+        this.openEffortPanel();
+        return true;
+      }
+      if (where === "type") {
+        this.host.backend.write(this.sessionId, text.trim());
+        this.setChat(false);
+        return true;
+      }
+      // Its screen is in the terminal: show it once the command is in.
+      if (where === "terminal") window.setTimeout(() => this.setChat(false), 250);
+      // A bare command is typed; one with arguments is pasted, so that "@" in them opens no list.
+      if (!command.args) return this.command(text.trim());
+    }
     const id = this.sessionId;
     this.host.backend.write(id, `\x1b[200~${text}\x1b[201~`);
     window.setTimeout(() => {
@@ -1288,31 +1336,42 @@ Thinking effort: ${effort}
   }
 
   /** Dropped files: attached to the next chat message, or typed into the terminal as paths. */
-  pasteFiles(paths: string[]): void {
+  pasteFiles(items: DroppedPath[]): void {
     const chatOn = this.el.classList.contains("chat-on");
     if (this.blank || (!chatOn && !this.running)) return;
-    const fresh = paths.filter((p) => !this.images.some((a) => a.path === p));
+    const fresh = items.filter((item) => !this.images.some((a) => a.path === item.path));
     if (!fresh.length) return;
     if (chatOn) {
-      this.chat.attach(fresh);
+      this.chat.attach(fresh.map((item) => item.path));
     } else {
-      this.view.term.paste(fresh.map(quote).join(" "));
+      this.view.term.paste(fresh.map((item) => quote(item.path)).join(" "));
       this.focus();
     }
-    for (const path of fresh) {
-      if (!IMAGE_FILE.test(path)) {
+    for (const item of fresh) {
+      if (item.dir || !IMAGE_FILE.test(item.path)) {
         // In the terminal a file is just its path in the prompt; in the chat it gets a chip.
-        if (chatOn) this.addAttachment(path, null, false, false);
+        if (chatOn) this.addAttachment(item.path, null, false, false, item);
         continue;
       }
-      const item = this.addAttachment(path, null, false, true);
+      const entry = this.addAttachment(item.path, null, false, true);
       this.host.backend
-        .readFile(path)
+        .readFile(item.path)
         .then((view) => {
-          if (view.kind === "image") this.showPreview(item, view.data);
+          if (view.kind === "image") this.showPreview(entry, view.data);
         })
         .catch(() => {});
     }
+  }
+
+  /** Files picked in a dialog, attached as dropped ones are. */
+  private chooseFiles(): void {
+    const input = document.createElement("input");
+    input.type = "file";
+    input.multiple = true;
+    input.addEventListener("change", () => {
+      void filesToItems(this.host.backend, [...(input.files ?? [])]).then((items) => this.pasteFiles(items));
+    });
+    input.click();
   }
 
   /** A paste that landed outside any text box (the conversation, a button): attach its image here. */
@@ -1328,6 +1387,10 @@ Thinking effort: ${effort}
 
   /** An image chosen with a file picker: attached like a pasted one (chat) or typed as a path (terminal). */
   async attachImageFile(file: File): Promise<void> {
+    if (!file.type.startsWith("image/")) {
+      this.pasteFiles(await filesToItems(this.host.backend, [file]));
+      return;
+    }
     if (!this.el.classList.contains("chat-on")) {
       await this.pasteImage(file);
       return;
@@ -1357,7 +1420,7 @@ Thinking effort: ${effort}
   }
 
   /** Add an image or a file to the tray under the prompt, with a button to take it off again. */
-  private addAttachment(path: string, url: string | null, own: boolean, image: boolean): Attachment {
+  private addAttachment(path: string, url: string | null, own: boolean, image: boolean, info?: DroppedPath): Attachment {
     const item = document.createElement("div");
     item.className = "attach-item";
     const thumb = document.createElement("button");
@@ -1372,16 +1435,21 @@ Thinking effort: ${effort}
     remove.title = this.el.classList.contains("chat-on") ? "Remove" : "Remove the preview (delete the path from the prompt yourself)";
     remove.setAttribute("aria-label", `Remove ${fileName(path)}`);
     item.append(thumb, remove);
-    const entry: Attachment = { path, url, own, image, el: item, label };
+    const entry: Attachment = { path, url, own, image, dir: !!info?.dir, el: item, label };
     if (image) {
       thumb.append(document.createElement("img"), label);
       thumb.addEventListener("click", () => {
         if (entry.url) this.host.openImage(entry.url, this.attachmentTitle(entry), path);
       });
     } else {
+      const outside = !!this.cwd && !isInside(path, this.cwd);
       label.textContent = fileName(path);
       thumb.title = `${path}\nClick to show it in the folder`;
-      thumb.append(label);
+      thumb.classList.add("attach-doc");
+      thumb.append(glyph(fileIcon(fileName(path), entry.dir), 16), label);
+      const note = [info?.dir ? "Folder" : info ? sizeLabel(info.size) : "", outside ? "outside project" : ""].filter(Boolean).join(" · ");
+      if (note) thumb.append(Object.assign(document.createElement("small"), { textContent: note }));
+      if (outside) thumb.title += "\nOutside this project: Claude may ask you before reading it.";
       thumb.addEventListener("click", () => void this.host.backend.revealFile(path).catch(() => {}));
     }
     remove.addEventListener("click", () => this.removeAttachment(entry));

@@ -264,3 +264,23 @@
   -webkit-mask-image: -webkit-image-set(url("./icons8/wrench.png") 1x, url("./icons8/wrench@2x.png") 2x);
   mask-image: image-set(url("./icons8/wrench.png") 1x, url("./icons8/wrench@2x.png") 2x);
 }
+.i8-command {
+  -webkit-mask-image: -webkit-image-set(url("./icons8/command.png") 1x, url("./icons8/command@2x.png") 2x);
+  mask-image: image-set(url("./icons8/command.png") 1x, url("./icons8/command@2x.png") 2x);
+}
+.i8-file-zip {
+  -webkit-mask-image: -webkit-image-set(url("./icons8/file-zip.png") 1x, url("./icons8/file-zip@2x.png") 2x);
+  mask-image: image-set(url("./icons8/file-zip.png") 1x, url("./icons8/file-zip@2x.png") 2x);
+}
+.i8-file-code {
+  -webkit-mask-image: -webkit-image-set(url("./icons8/file-code.png") 1x, url("./icons8/file-code@2x.png") 2x);
+  mask-image: image-set(url("./icons8/file-code.png") 1x, url("./icons8/file-code@2x.png") 2x);
+}
+.i8-file-pdf {
+  -webkit-mask-image: -webkit-image-set(url("./icons8/file-pdf.png") 1x, url("./icons8/file-pdf@2x.png") 2x);
+  mask-image: image-set(url("./icons8/file-pdf.png") 1x, url("./icons8/file-pdf@2x.png") 2x);
+}
+.i8-file-sheet {
+  -webkit-mask-image: -webkit-image-set(url("./icons8/file-sheet.png") 1x, url("./icons8/file-sheet@2x.png") 2x);
+  mask-image: image-set(url("./icons8/file-sheet.png") 1x, url("./icons8/file-sheet@2x.png") 2x);
+}

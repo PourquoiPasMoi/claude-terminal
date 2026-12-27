@@ -147,7 +147,7 @@ export class Noir {
       return b;
     };
     group.append(
-      tool("plus", "Attach an image", () => this.pick()),
+      tool("plus", "Attach files", () => this.pick()),
       make("span", "nr-tools-sep"),
       tool("prompts", "Saved prompts and commands", () => this.host.openPrompts()),
       tool("folder", "Show or hide the operator panel (files, git, plan)", () => document.getElementById("btn-hud")?.click()),
@@ -159,7 +159,6 @@ export class Noir {
     if (!this.picker) {
       const input = make("input");
       input.type = "file";
-      input.accept = "image/*";
       input.multiple = true;
       input.hidden = true;
       input.addEventListener("change", () => {

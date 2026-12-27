@@ -57,7 +57,7 @@ export class Workspace {
 
   /** The only terminal has nothing in it yet: the start page lies over it. */
   get blank(): boolean {
-    return this.panes.length - this.away.size === 1 && this.active.blank;
+    return this.panes.length - this.away.size === 1 && !!this.active?.blank;
   }
 
   private leaves = new Map<Pane, Leaf>();

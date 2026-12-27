@@ -6,7 +6,12 @@
  */
 
 import "./startpage.css";
-import type { SessionInfo } from "./backend";
+import type { Backend, DroppedPath, SessionInfo } from "./backend";
+import { fileIcon } from "./complete";
+import { filesToItems, sizeLabel } from "./filedrop";
+import { atRef, commandOf, marks, route } from "./refs";
+import { TypingFx } from "./scramble";
+import { Typeahead } from "./typeahead";
 import { mountAvatar, type Avatar } from "./character";
 import { chevron, glyph } from "./icons";
 import { closeEffort, effortName, openEffort } from "./effortslider";
@@ -60,6 +65,10 @@ export interface StartHost {
   projects(): Promise<string[]>;
   sessions(cwd: string): Promise<SessionInfo[]>;
   pickFolder(start: string): Promise<string | null>;
+  /** For the "/" and "@" lists and for attached files. */
+  backend: Backend;
+  /** A local picture as a data: URL, null when it cannot be read. */
+  imageData(path: string): Promise<string | null>;
   /** Keep an attached picture as a file; its path goes with the message. */
   saveImage(bytes: Uint8Array, extension: string): Promise<string>;
   /** `pick`: the model and effort chosen on the page, if any were. */
@@ -73,6 +82,18 @@ export interface Pick {
   model: string;
   effort: string;
 }
+
+/** Something attached to the first message. */
+interface Attached {
+  path: string;
+  /** The preview of a picture: a blob URL of ours, or a data URL. */
+  url: string;
+  image: boolean;
+  dir: boolean;
+  size: number;
+}
+
+const PICTURE = /\.(png|jpe?g|gif|webp|bmp)$/i;
 
 /** Recent conversations in the history menu, and how many projects are asked for them. */
 const RECENT = 8;
@@ -128,7 +149,10 @@ export class StartPage {
   private found: { cwd: string; session: SessionInfo }[] = [];
   private pick: Pick = { model: "", effort: "" };
   private picking = false;
-  private attached: { path: string; url: string }[] = [];
+  private attached: Attached[] = [];
+  private readonly box = make("div", "sp-box");
+  private fx!: TypingFx;
+  private ahead!: Typeahead;
   private loads = 0;
 
   constructor(
@@ -142,6 +166,7 @@ export class StartPage {
 
     this.input.rows = 1;
     this.input.placeholder = "How can I help you today?";
+    this.input.spellcheck = false;
     this.input.setAttribute("aria-label", "First message");
     this.input.addEventListener("input", () => this.grow());
     this.input.addEventListener("keydown", (event) => {
@@ -157,11 +182,12 @@ export class StartPage {
     });
 
     this.browse.type = "file";
-    this.browse.accept = "image/*";
     this.browse.multiple = true;
     this.browse.hidden = true;
     this.browse.addEventListener("change", () => {
-      void this.attach([...(this.browse.files ?? [])]);
+      const files = [...(this.browse.files ?? [])];
+      void this.attach(files.filter((f) => f.type.startsWith("image/")));
+      void filesToItems(this.host.backend, files.filter((f) => !f.type.startsWith("image/"))).then((items) => this.take(items));
       this.browse.value = "";
     });
 
@@ -172,7 +198,7 @@ export class StartPage {
       button.append(glyph(icon, 17));
     };
     const attach = make("button", "sp-tool");
-    tool(attach, "plus", "Attach pictures");
+    tool(attach, "plus", "Attach files");
     attach.addEventListener("click", () => this.browse.click());
     tool(this.history, "history", "Recent conversations");
     this.history.setAttribute("aria-haspopup", "menu");
@@ -192,9 +218,23 @@ export class StartPage {
     const bar = make("div", "sp-bar");
     const space = make("span", "sp-space");
     bar.append(attach, this.history, space, this.model, this.send);
-    const box = make("div", "sp-box");
+    const box = this.box;
     this.files.hidden = true;
-    box.append(this.files, this.input, bar, this.browse);
+    const field = make("div", "sp-field");
+    field.append(this.input);
+    box.append(this.files, field, bar, this.browse);
+    this.fx = new TypingFx(
+      this.input,
+      () => "",
+      (text) => this.ahead?.decor(text) ?? { marks: marks(text), ghost: "" },
+      false,
+    );
+    this.ahead = new Typeahead(
+      this.input,
+      box,
+      { backend: this.host.backend, cwd: () => this.folder, chooseFiles: () => this.browse.click() },
+      () => this.fx.refresh(),
+    );
     // A click on the box's empty parts goes to the text.
     box.addEventListener("mousedown", (event) => {
       if (event.target !== box && event.target !== bar && event.target !== space) return;
@@ -275,6 +315,7 @@ export class StartPage {
   /** Add text to the message being written (a saved prompt). */
   insert(text: string): void {
     this.input.setRangeText(text, this.input.selectionStart, this.input.selectionEnd, "end");
+    this.fx.reset();
     this.grow();
     this.focus();
   }
@@ -282,12 +323,55 @@ export class StartPage {
   submit(): void {
     const text = this.input.value.trim();
     if ((!text && !this.attached.length) || !this.folder) return this.focus();
-    const paths = this.attached.map((a) => (/\s/.test(a.path) ? `"${a.path}"` : a.path));
+    // "/model" and "/effort" alone are this page's own controls.
+    const command = commandOf(text);
+    const where = command ? route(command) : "send";
+    if (where === "model" || where === "effort") {
+      this.input.value = "";
+      this.fx.reset();
+      this.grow();
+      if (where === "model") this.model.click();
+      else this.openEffortPanel();
+      return;
+    }
+    const refs = this.attached.map((a) => (a.image ? (/\s/.test(a.path) ? `"${a.path}"` : a.path) : atRef(a.path, this.folder, a.dir)));
     const pick = this.picking ? { ...this.pick } : undefined;
     this.input.value = "";
+    this.ahead.close();
+    this.fx.reset();
     this.clearFiles();
     this.grow();
-    this.host.send(this.folder, [...paths, text].filter(Boolean).join(" "), pick);
+    // A command has to lead the message.
+    const parts = command ? [text, ...refs] : [...refs, text];
+    this.host.send(this.folder, parts.filter(Boolean).join(" "), pick);
+  }
+
+  /** Where a dropped file lands, and the box it is shown in. */
+  get dropBox(): HTMLElement {
+    return this.box;
+  }
+
+  /** A web address dropped on the page. */
+  drop(text: string): void {
+    this.insert(text);
+  }
+
+  /** Attach files and folders that have a path. */
+  take(items: DroppedPath[]): void {
+    for (const item of items) {
+      if (this.attached.some((a) => a.path === item.path)) continue;
+      const file: Attached = { path: item.path, url: "", image: !item.dir && PICTURE.test(item.path), dir: item.dir, size: item.size };
+      this.attached.push(file);
+      if (file.image) {
+        void this.host.imageData(item.path).then((url) => {
+          if (!url || !this.attached.includes(file)) return;
+          file.url = url;
+          this.drawFiles();
+        });
+      }
+    }
+    this.drawFiles();
+    this.focus();
   }
 
   /** The app's figure, live, to play with. */
@@ -311,7 +395,7 @@ export class StartPage {
       try {
         const extension = (file.type.split("/")[1] || "png").replace("jpeg", "jpg").replace("+xml", "");
         const path = await this.host.saveImage(new Uint8Array(await file.arrayBuffer()), extension);
-        this.attached.push({ path, url: URL.createObjectURL(file) });
+        this.attached.push({ path, url: URL.createObjectURL(file), image: true, dir: false, size: file.size });
       } catch (err) {
         console.error("attach image", err);
       }
@@ -324,14 +408,21 @@ export class StartPage {
     this.files.hidden = !this.attached.length;
     this.files.replaceChildren(
       ...this.attached.map((file) => {
-        const item = make("span", "sp-file");
-        const picture = document.createElement("img");
-        picture.src = file.url;
-        picture.alt = "Attached picture";
+        const name = file.path.split(/[\\/]/).filter(Boolean).pop() ?? file.path;
+        const item = make("span", file.image ? "sp-file" : "sp-file sp-doc");
+        if (file.image) {
+          const picture = document.createElement("img");
+          if (file.url) picture.src = file.url;
+          picture.alt = name;
+          item.append(picture);
+        } else {
+          item.append(glyph(fileIcon(name, file.dir), 16), make("span", "sp-doc-name", name), make("small", "", file.dir ? "Folder" : sizeLabel(file.size)));
+        }
+        item.title = file.path;
         const remove = make("button", "");
         remove.type = "button";
         remove.title = "Take it off";
-        remove.setAttribute("aria-label", "Take the picture off");
+        remove.setAttribute("aria-label", `Remove ${name}`);
         remove.append(glyph("close", 10));
         remove.addEventListener("click", () => {
           URL.revokeObjectURL(file.url);
@@ -339,7 +430,7 @@ export class StartPage {
           this.drawFiles();
           this.focus();
         });
-        item.append(picture, remove);
+        item.append(remove);
         return item;
       }),
     );

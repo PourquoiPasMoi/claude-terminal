@@ -316,18 +316,13 @@ function buildEyes(count: number): Shape {
  * state lights them (`aKind` above 0). The eyes are the first; see the end
  * of the shapes above.
  *
- * LIMBS AND THE RIG. The figure also has two arms (`aKind` 3) and, at the end
- * of each, a hand (`aKind` 4). Unlike everything above they are placed by a
- * RIG — plain numbers in CSS pixels that a page writes into a ref and the
- * engine reads every frame, the way it reads the pointer. The rig also says
- * where the figure stands and how big it is, which is how a page moves and
- * scales it without it ever coming apart. With no rig the arms hang at the
- * sides, faded into the hem, and the figure looks as it always has.
+ * THE RIG. Plain numbers in CSS pixels that a page writes into a ref and the
+ * engine reads every frame, the way it reads the pointer: where the figure
+ * stands and how big it is, which is how a page moves and scales it without it
+ * ever coming apart. See `Rig` below.
  *
- * The hand is the arm's one trick: its grains can leave the hand and become
- * a LINE to any point (a scan line, a cursor), a RING around any rectangle,
- * or DUST that drifts off it. That is how the figure reaches across a page
- * without changing shape. See `Rig` below.
+ * THE SCENE. What a page may put around the figure: lines of light (a bar and
+ * the strings hanging from it), small puppets and a keyboard. See `Scene`.
  */
 
 
@@ -368,8 +363,8 @@ const VERT = `
 attribute vec3 aPos;
 attribute vec3 aNor;
 attribute vec3 aSeed;
-attribute float aKind;  // 0: the surface. 1: an eye. 2: a halo ring. 3: an arm. 4: a hand.
-attribute vec3 aArm;    // limbs only. x: how far along (0 shoulder..1 hand, or along a line/ring), y: around or across, z: which arm (0 right, 1 left)
+attribute float aKind;  // 0: the surface. 1: an eye. 2: a halo ring. 3: a line. 4: a puppet. 5: a key.
+attribute vec3 aPart;   // the scene's grains only: which one and where on it
 
 uniform vec2 uCenter;
 uniform vec2 uScale;
@@ -398,18 +393,9 @@ uniform float uShed;
 uniform float uLevel;   // how loud the microphone is right now, 0..1
 uniform vec2 uMouth;    // x: how open, 0..1, or below 0 when nothing drives it; y: width, 1 = neutral
 
-// THE RIG, already in shape units (see 'Rig'). 0 is the arm on the viewer's
-// right, 1 the one on the left.
-uniform vec4 uArmA0;    // hand x, hand y, reach, bend
-uniform vec4 uArmA1;
-uniform vec4 uArmB0;    // line end x, line end y, line, ring
-uniform vec4 uArmB1;
-uniform vec4 uArmC0;    // dust, warm, occlude, -
-uniform vec4 uArmC1;
-uniform vec4 uRect0;    // the rectangle a ring goes round: left, top, right, bottom (y up)
-uniform vec4 uRect1;
+// THE RIG, already in shape units (see 'Rig').
 uniform vec4 uOcc;      // the rectangle the figure stands behind, same order
-uniform vec2 uOccOn;    // x: how hidden the bust is inside it, y: the band limbs show in
+uniform float uOccOn;    // how hidden the bust is inside it
 uniform vec4 uHug;      // the rectangle the body pours itself round: left, top, right, bottom (y up)
 uniform vec3 uHugOn;    // x: how far round the frame has grown, y: the scan line across it, z: the scan line's height
 uniform vec3 uHugFlow;  // x: how much the frame is moving, 0 still..1 flowing; y: how far it has flowed; z: its corner radius
@@ -418,6 +404,18 @@ uniform float uDpr;
 uniform float uDensity; // light per grain; less when the figure is drawn small
 uniform vec3 uTint;     // the colour of the light (white in the original)
 uniform float uCoarse;  // 0 at full size, 1 drawn small: broader patterns that still read
+
+// THE SCENE (see Scene): a bar with strings, small puppets at the strings'
+// ends and a keyboard. All of it in CSS pixels of the canvas.
+uniform vec4 uStrA[16];  // a line: from x, y, to x, y
+uniform vec4 uStrB[16];  // sag, light, wobble, alert
+uniform vec4 uStrW[4];   // how thick each is, four to a vector
+uniform float uTyping;   // 0..1: a reply is being typed
+uniform vec3 uAlert;
+uniform vec2 uCanvas;    // the canvas in CSS pixels
+uniform vec4 uKbd;       // keyboard: left, top, presence, -
+uniform vec4 uKeys[16];  // how lit each key is, four to a vector
+uniform vec4 uPup;       // a puppet: tilt, limb swing, swing phase, flare
 
 varying float vAlpha;
 varying vec3 vColor;
@@ -484,12 +482,78 @@ void main() {
   vec3 n0 = normalize(aNor + 0.0001);
 
   // What this particle is.
+  // A LINE of the scene: a string, or a length of the bar. aPart.x says which,
+  // aPart.y how far along it, aPart.z where across it.
+  if (aKind > 2.5 && aKind < 3.5) {
+    int which = int(aPart.x + 0.5);
+    vec4 ends = uStrA[which];
+    vec4 look = uStrB[which];
+    float thick = dot(uStrW[which / 4], vec4(equal(ivec4(int(mod(aPart.x + 0.5, 4.0))), ivec4(0, 1, 2, 3))));
+    float t = aPart.y;
+    float belly = 4.0 * t * (1.0 - t);
+    vec2 way = ends.zw - ends.xy;
+    vec2 across = vec2(-way.y, way.x) / max(length(way), 0.0001);
+    vec2 px = mix(ends.xy, ends.zw, t)
+      + vec2(0.0, look.x * belly)
+      + across * (sin(t * 11.0 - uTime * 17.0) * look.z * belly + (aPart.z - 0.5) * thick);
+    gl_Position = vec4(px.x / uCanvas.x * 2.0 - 1.0, 1.0 - px.y / uCanvas.y * 2.0, 0.0, 1.0);
+    vColor = mix(uTint, uAlert, look.w);
+    // It passes behind the keyboard, which is centred and reaches the bottom.
+    float behind = step(uKbd.x - 2.0, px.x) * step(px.x, uCanvas.x - uKbd.x + 2.0) * step(uKbd.y - 2.0, px.y);
+    vAlpha = clamp(look.y * (0.75 + 0.25 * aSeed.z), 0.0, 1.0) * (1.0 - behind * uKbd.z);
+    gl_PointSize = uDpr * 1.25;
+    return;
+  }
+
+  // A PUPPET: a little figure on two strings. aPart.x says which part of it a
+  // grain is on (0 head and body), aPart.y how far along that part.
+  if (aKind > 3.5 && aKind < 4.5) {
+    vec3 q = aPos;
+    float swing = uPup.y * sin(uPup.z + aPart.x * 1.7) * aPart.y;
+    q.x += swing * sign(aPart.x) * step(1.5, abs(aPart.x));
+    q.y += abs(swing) * 0.35 * step(1.5, abs(aPart.x));
+    float cut = floor(q.y * 6.0);
+    float tick = floor(uTime * 9.0);
+    q.x += uGlitch * (hash(cut + tick * 1.7) - 0.5) * step(0.5, hash(cut * 3.1 + tick)) * 0.25;
+    // It turns about the point the strings carry it from.
+    vec2 from = q.xy - vec2(0.0, 0.3);
+    float c = cos(uPup.x);
+    float d = sin(uPup.x);
+    q.xy = vec2(c * from.x - d * from.y, d * from.x + c * from.y) + vec2(0.0, 0.3);
+    vec3 pn = normalize(aNor);
+    float edge = pow(1.0 - clamp(abs(pn.z), 0.0, 1.0), 1.5);
+    float lit = 0.3 + 0.75 * edge + 0.3 * max(dot(pn, normalize(vec3(-0.5, 0.8, 0.55))), 0.0);
+    lit = (lit + uPup.w * 0.8) * uDensity * (0.8 + 0.2 * sin(uTime * 2.0 + aSeed.x * 40.0));
+    gl_Position = vec4(uCenter + q.xy * uScale, 0.0, 1.0);
+    vColor = uTint;
+    vAlpha = clamp(lit, 0.0, 1.0);
+    gl_PointSize = uDpr * (1.0 + 0.5 * aSeed.y + uPup.w * 0.6);
+    return;
+  }
+
+  // A KEY of the keyboard, in CSS pixels from its corner. aPart.x is the key,
+  // aPart.y the part: 0 its edge, 1 the letter, 2 the face, seen only when lit.
+  if (aKind > 4.5) {
+    vec4 pack = uKeys[int((aPart.x + 0.5) / 4.0)];
+    float heat = dot(pack, vec4(equal(ivec4(int(mod(aPart.x + 0.5, 4.0))), ivec4(0, 1, 2, 3))));
+    float isLetter = step(0.5, aPart.y) * step(aPart.y, 1.5);
+    float isFace = step(1.5, aPart.y);
+    // On pixel centres, or a soft dot this small loses most of its light.
+    vec2 px = (floor((uKbd.xy + aPos.xy) * uDpr) + 0.5) / uDpr + vec2(0.0, floor(heat * 2.0 + 0.5));
+    gl_Position = vec4(px.x / uCanvas.x * 2.0 - 1.0, 1.0 - px.y / uCanvas.y * 2.0, 0.0, 1.0);
+    // Unlit keys are quiet; a pressed one is bright, its letter most of all.
+    float lit = 0.17 + 0.14 * aSeed.x + heat * 0.83;
+    lit = mix(lit, 0.5 + heat * 0.5, isLetter);
+    lit = mix(lit, heat * heat * 0.3, isFace);
+    vColor = mix(uTint, vec3(1.0), heat);
+    vAlpha = clamp(lit * uKbd.z, 0.0, 1.0);
+    gl_PointSize = uDpr * mix(mix(1.1 + 0.3 * heat, 1.25 + 0.6 * heat, isLetter), 2.6, isFace);
+    return;
+  }
+
   float surface = 1.0 - step(0.5, aKind);
   float isEye = step(0.5, aKind) * (1.0 - step(1.5, aKind));
   float isRing = step(1.5, aKind) * (1.0 - step(2.5, aKind));
-  float isTube = step(2.5, aKind) * (1.0 - step(3.5, aKind));
-  float isHand = step(3.5, aKind);
-  float isLimb = isTube + isHand;
 
   // Where on the figure this particle is.
   float hy = aPos.y - CHIN;                    // height above the chin
@@ -643,7 +707,7 @@ void main() {
   float slit = (0.005 + 0.024 * max(uMouth.x, 0.0)) * max(0.0, 1.0 - mouthX * mouthX);
   float wave = mix(waveform, slit, spoken);
   float mouthY = abs(aPos.y - (CHIN + 0.3));
-  glow += uSpeak * step(mouthY, wave) * front * surface * mix(1.3, 0.6, spoken);
+  glow += uSpeak * step(mouthY, wave) * front * surface * mix(1.3, 0.6, spoken) * (1.0 - 0.6 * uTyping);
 
   // ERROR — the figure is cut into slices, and a few at a time slip
   // sideways and flare, several times a second.
@@ -742,60 +806,6 @@ void main() {
     trail *= (1.0 - hidden) * mix(0.55, 1.0, smoothstep(-0.3, 0.2, home.z));
   }
 
-  // LIMBS. An arm is a tube along a curve from the shoulder to the hand; the
-  // hand is a knot of grains at its end that can run out into a line, a ring
-  // or dust. Both are placed here, from the rig, in the figure's own units
-  // but in screen space: they are not turned with the head or body, so a hand
-  // lands exactly on the pixel the page aimed it at. Only the shoulder moves
-  // with the body.
-  float side = aArm.z;
-  float sx = 1.0 - 2.0 * side;
-  vec4 armA = mix(uArmA0, uArmA1, side);
-  vec4 armB = mix(uArmB0, uArmB1, side);
-  vec4 armC = mix(uArmC0, uArmC1, side);
-  vec4 armR = mix(uRect0, uRect1, side);
-  vec2 shoulder = turn(vec3(sx * 0.8, CHIN - 0.66, 0.0), uBody).xy;
-  // At rest the hands hang a little out from the body, down in the hem where
-  // the figure fades away: the arms are there, but they read as its sides.
-  vec2 restHand = shoulder + vec2(sx * 0.12, -1.1);
-  vec2 hand = mix(restHand, armA.xy, armA.z);
-  vec2 limb = hand - shoulder;
-  float reachLen = max(length(limb), 0.0001);
-  vec2 outward = vec2(-limb.y, limb.x) / reachLen * sx;
-  vec2 elbow = (shoulder + hand) * 0.5 + outward * mix(0.06, armA.w, armA.z) * reachLen;
-  float along = aArm.x;
-  vec2 spine = mix(mix(shoulder, elbow, along), mix(elbow, hand, along), along);
-  vec2 heading = normalize(mix(elbow - shoulder, hand - elbow, along) + 0.00001);
-  vec2 sideways = vec2(-heading.y, heading.x);
-  float phi = aArm.y * 6.283;
-  float girth = mix(0.075, 0.05, along);
-  vec3 tubeP = vec3(spine + sideways * cos(phi) * girth, 0.05 + sin(phi) * girth);
-  vec3 tubeN = vec3(sideways * cos(phi), sin(phi));
-
-  // The hand, and what its grains can become.
-  vec3 knotDir = normalize(aSeed - 0.5 + 0.0001);
-  vec3 knot = knotDir * 0.05 * pow(aArm.y, 0.33);
-  vec2 handP = hand + knot.xy;
-  // A LINE, growing out from the hand: a bright core a couple of pixels
-  // thick, with a quarter of the grains spread wider as a soft glow.
-  float dusty = step(0.45, aSeed.x) * armC.x;
-  float lineW = smoothstep(along * 0.5, along * 0.5 + 0.5, armB.z) * (1.0 - dusty);
-  vec2 run = armB.xy - hand;
-  vec2 runN = vec2(-run.y, run.x) / max(length(run), 0.0001);
-  float glowGrain = step(aSeed.z, 0.25);
-  vec2 lineP = hand + run * along + runN * (aArm.y - 0.5) * uPx * mix(2.2, 16.0, glowGrain);
-  // A RING round a rectangle, filled from the hand round in both senses of
-  // the word: grains near the start of the loop leave first.
-  float ringW = smoothstep(along * 0.6, along * 0.6 + 0.4, armB.w);
-  vec2 ringP = roundRect(along + 0.01 * sin(uTime * 0.6), armR, 10.0 * uPx)
-    + (vec2(aArm.y, aSeed.z) - 0.5) * uPx * 4.0;
-  // DUST, puffing off the hand and drifting back and up as it fades.
-  float age = fract(uTime * 1.3 + aSeed.y * 5.0);
-  vec2 puff = (vec2(aSeed.z, aArm.y) - 0.5) * 2.0;
-  vec2 dustP = hand + (puff * 14.0 + vec2(-22.0, 12.0) * age) * age * uPx;
-  vec2 extP = mix(mix(handP, lineP, lineW), ringP, ringW);
-  extP = mix(extP, dustP, dusty);
-
   // Idle drift: each particle wanders a hair around its place, so the figure
   // is never perfectly still.
   vec3 drift = vec3(
@@ -821,13 +831,6 @@ void main() {
   p = turn(p, uBody);
   n = turn(n, uBody);
 
-  // Limbs replace all of that with their own place. 'aPos' is where the
-  // springs have them, which is the origin once they have arrived, so the
-  // arms assemble out of the dust with the rest of the figure.
-  vec3 limbP = mix(tubeP + vec3(drift.xy * 0.004, 0.0), vec3(extP, knot.z * (1.0 - max(lineW, ringW))), isHand) + aPos;
-  p = mix(p, limbP, isLimb);
-  n = mix(n, mix(tubeN, knotDir, isHand), isLimb);
-
   // HOLDING SOMETHING. The bust keeps its resting shape (head, neck and
   // sloped shoulders untouched) and sits with its cut line on the box's top
   // edge. Two things make the box read as inside the body rather than set
@@ -848,7 +851,7 @@ void main() {
   const float BUST_HALF = 1.1;
   float filletU = clamp(1.0 - (p.y - HUG_CUT) / FILLET_Y, 0.0, 1.0);
   float flare = FILLET_X * (1.0 - sqrt(1.0 - filletU * filletU));
-  p.x *= 1.0 + flare / BUST_HALF * surface * (1.0 - isLimb) * uHugOn.x;
+  p.x *= 1.0 + flare / BUST_HALF * surface * uHugOn.x;
 
   float persp = CAMERA / (CAMERA - p.z);
   vec2 screen = p.xy * persp;
@@ -915,7 +918,7 @@ void main() {
 
   // POINTER. Particles part around the cursor and light up near it.
   vec2 away = screen - uPointer.xy;
-  float near = exp(-dot(away, away) * 14.0) * uPointer.z * (1.0 - isLimb);
+  float near = exp(-dot(away, away) * 14.0) * uPointer.z;
   screen += normalize(away + 0.0001) * near * 0.09;
 
   gl_Position = vec4(uCenter + screen * uScale, 0.0, 1.0);
@@ -945,16 +948,11 @@ void main() {
   light *= mix(0.1, 1.0, smoothstep(-0.2, 0.15, facing));
   // THE HEM. The body does not end at an edge: from the chest down it fades
   // steadily into the dark, and is gone before the surface stops.
-  // An arm fades into the hem like the body does while it hangs, and stops
-  // fading as it reaches out.
-  float hemY = mix(aPos.y, mix(tubeP.y, hand.y, isHand), isLimb);
+  float hemY = aPos.y;
   float hem = smoothstep(-1.0, -0.3, hemY);
   // REVIEW writes on the whole body, so there the hem starts much lower:
   // the chest and stomach stay lit and only the last strip fades out.
   hem = mix(hem, smoothstep(-0.92, -0.62, hemY), uRows);
-  // A HANGING ARM IS NOT DRAWN AT ALL. It lies inside the body's outline,
-  // where its lit edges showed as stray vertical lines on the chest; it
-  // fades in over the first quarter of a reach instead.
   // HOLDING, the body is lit down to the box's edge, so the curve where it
   // meets the box is seen; below the edge it fades out in a soft half oval
   // (full at the middle of the edge, gone at the sides and HUG_SINK down),
@@ -964,23 +962,12 @@ void main() {
   float heldHem = mix(mix(0.6, 1.0, smoothstep(HUG_CUT, HUG_CUT + 0.3, hemY)),
     0.6 * (1.0 - smoothstep(0.15, 1.0, heldOval)), step(0.0, heldDepth));
   hem = mix(hem, max(hem * step(heldDepth, 0.0), heldHem), uHugOn.x * surface);
-  float reaching = smoothstep(0.0, 0.25, armA.z);
-  light *= mix(hem, mix(hem, 1.0, armA.z) * reaching, isLimb);
+  light *= hem;
   light *= 0.85 + 0.15 * sin(uTime * 1.3 + aSeed.x * 40.0);
   // The rings are light themselves: not shaded, not hidden by facing.
   light = mix(light, trail, isRing);
   // Grains pile up when the figure is drawn small; each gives less light.
-  light *= mix(uDensity, 1.0, isHand);
-  // A hand that has become something else is light too: a line with a
-  // bright core and a soft glow, a ring that breathes, dust that fades out.
-  float lineLight = mix(0.85, 0.16, glowGrain);
-  float ringLight = 0.42 + 0.2 * sin(uTime * 2.2 + along * 18.0);
-  // A resting hand packs thousands of grains into a knot; each gives a
-  // fraction of the light, or the hand would be a white disc.
-  float handLight = mix(light * 0.22, mix(lineLight, ringLight, ringW), max(lineW, ringW));
-  handLight = mix(handLight, (1.0 - age) * 0.75, dusty);
-  light = mix(light, handLight, isHand);
-
+  light *= uDensity;
   // The frame is light, not surface: a slow wave runs from the shoulders
   // round to the bottom. A long frame has fewer grains to the pixel, so each
   // gives more. Grains still on their way are brighter, which is what shows
@@ -999,24 +986,19 @@ void main() {
   hugLight *= 1.0 - 0.85 * hugUnder;
   light = mix(light, hugLight, hugW);
 
-  // BEHIND SOMETHING. The bust is not drawn inside the occluding rectangle;
-  // a limb that is set to occlude is hidden there too, except in a band
-  // along its edges.
+  // BEHIND SOMETHING. The bust is not drawn inside the occluding rectangle.
   float inside = step(uOcc.x, screen.x) * step(screen.x, uOcc.z) * step(uOcc.w, screen.y) * step(screen.y, uOcc.y);
-  vec4 core4 = uOcc + vec4(uOccOn.y, -uOccOn.y, -uOccOn.y, uOccOn.y);
-  float deep = step(core4.x, screen.x) * step(screen.x, core4.z) * step(core4.w, screen.y) * step(screen.y, core4.y);
-  light *= 1.0 - mix(inside * uOccOn.x * (1.0 - hugW), deep * armC.z, isLimb);
+  light *= 1.0 - inside * uOccOn * (1.0 - hugW);
 
-  vColor = mix(uTint, vec3(1.0, 0.72, 0.44), armC.y * isHand);
+  vColor = uTint;
 
   // Grains barely change size with brightness; light is carried by how
   // opaque each one is and by how many overlap.
   float bodySize = max(1.0, uSize * (0.8 + 0.7 * light) * persp * (0.75 + 0.5 * aSeed.y) * (1.0 + isRing * (1.0 + 3.0 * isDisc)));
-  // Once a hand runs out across the page its grains keep a fixed size on
-  // screen, whatever size the figure is drawn at.
+  // The frame's grains keep a fixed size on screen, whatever size the figure
+  // is drawn at.
   float fxSize = uDpr * (1.0 + 0.8 * aSeed.y);
-  gl_PointSize = mix(bodySize, max(bodySize, fxSize), isHand * max(max(lineW, ringW), dusty));
-  gl_PointSize = mix(gl_PointSize, fxSize, hugW);
+  gl_PointSize = mix(bodySize, fxSize, hugW);
   vAlpha = clamp(light, 0.0, 1.0);
 }
 `;
@@ -1029,7 +1011,7 @@ varying vec3 vColor;
 void main() {
   float d = length(gl_PointCoord - 0.5);
   float a = smoothstep(0.5, 0.25, d) * vAlpha;
-  // Premultiplied: the light's colour, or the hand's warm tint.
+  // Premultiplied.
   gl_FragColor = vec4(vColor * a, a);
 }
 `;
@@ -1110,15 +1092,12 @@ interface PointerState {
 }
 
 /**
- * Where the figure stands, how big it is, and what its arms are doing.
+ * Where the figure stands and how big it is.
  *
  * EVERY POSITION IS IN CSS PIXELS OF THE CANVAS. The engine converts them to
- * its own units each frame, so a page can aim a hand at an element just by
- * measuring it. Weights run 0..1 and are meant to be eased by the page: the
+ * its own units each frame, so a page can place the figure by measuring its
+ * own elements. Weights run 0..1 and are meant to be eased by the page: the
  * engine draws exactly what it is given.
- *
- * Arms are named by the side of the screen they are on: `r` is the arm on
- * the viewer's right, `l` the one on the left.
  */
 interface Rig {
   /** The figure's centre, and how many pixels one unit (a head) spans. */
@@ -1129,18 +1108,12 @@ interface Rig {
   yaw: number;
   pitch: number;
   roll: number;
-  /**
-   * A rectangle the figure is BEHIND: the bust is not drawn inside it while
-   * `occOn` is 1. Arms with `occlude` set are hidden inside it too, except in
-   * a band `occInset` pixels wide along its edges — which is where hands
-   * wrap round it without reaching anything written on it.
-   */
+  /** A rectangle the figure is BEHIND: the bust is not drawn inside it while `occOn` is 1. */
   occL: number;
   occT: number;
   occR: number;
   occB: number;
   occOn: number;
-  occInset: number;
   /**
    * THE HUG. At `hug` 1 the figure's chest has poured out round the
    * rectangle `hug{L,T,R,B}` as a frame of dust, growing from the top
@@ -1159,49 +1132,59 @@ interface Rig {
   hugScanY: number;
   hugFlow: number;
   hugRad: number;
-  rReach: number;
-  rHx: number;
-  rHy: number;
-  rBend: number;
-  rEx: number;
-  rEy: number;
-  rLine: number;
-  rRing: number;
-  rRectL: number;
-  rRectT: number;
-  rRectR: number;
-  rRectB: number;
-  rDust: number;
-  rWarm: number;
-  rOcclude: number;
-  lReach: number;
-  lHx: number;
-  lHy: number;
-  lBend: number;
-  lEx: number;
-  lEy: number;
-  lLine: number;
-  lRing: number;
-  lRectL: number;
-  lRectT: number;
-  lRectR: number;
-  lRectB: number;
-  lDust: number;
-  lWarm: number;
-  lOcclude: number;
 }
 
-/*
- * Rig fields, per arm (prefix `r` or `l`):
- *   Reach    0 hanging at the side, 1 hand at (Hx, Hy)
- *   Bend     how far the elbow bows out, as a fraction of the arm's length
- *   Line     0..1: the hand's grains run out to (Ex, Ey) as a line
- *   Ring     0..1: they ring the rectangle Rect{L,T,R,B}, starting at its
- *            left middle and going round
- *   Dust     0..1: some of them drift off the hand and fade
- *   Warm     0..1: the hand's grains turn from white to a warm amber
- *   Occlude  0..1: the arm is hidden behind the `occ` rectangle too
+/** A small figure hanging in the scene, in CSS pixels of the canvas. */
+export interface Puppet {
+  x: number;
+  y: number;
+  /** Half its height. */
+  unit: number;
+  tilt: number;
+  swing: number;
+  phase: number;
+  glitch: number;
+  flare: number;
+  light: number;
+  alert: boolean;
+}
+
+/**
+ * What surrounds the figure: where it stands (the rig), a bar with strings down
+ * to puppets, and a keyboard. Asked to lay itself out before every frame.
  */
+export interface Scene {
+  /** `dt` in seconds, 0 for a redraw; the canvas in CSS pixels. */
+  update(dt: number, width: number, height: number): void;
+  readonly rig: Rig;
+  readonly lines: {
+    /** Up to 16, four numbers each: from x, y, to x, y. */
+    ends: Float32Array;
+    /** Four each: sag (px), light, wobble (px), alert. */
+    look: Float32Array;
+    /** One each: thickness (px). */
+    width: Float32Array;
+    count: number;
+  };
+  readonly keyboard: {
+    left: number;
+    top: number;
+    presence: number;
+    /** One value per key, 0..1. */
+    heat: Float32Array;
+    /** Four numbers per grain: x, y (px from the corner), key, part. */
+    grains: Float32Array;
+    /** Changes when `grains` does. */
+    version: number;
+  };
+  readonly puppets: readonly Puppet[];
+  /** 0..1: a reply is being typed. */
+  readonly typing: number;
+  /** Colour for what failed, 0..1 per channel. */
+  readonly alert: [number, number, number];
+}
+
+export type { Rig };
 
 interface MouthShape {
   open: number;
@@ -1221,10 +1204,12 @@ interface Options {
    */
   mouth?: { readonly current: MouthShape | null };
   /**
-   * Where the figure stands and what its arms do. When set it replaces the
+   * Where the figure stands. When set it replaces the
    * centre and scale given to `setFrame`; read every frame.
    */
   rig?: { readonly current: Rig | null };
+  /** Strings, puppets and keys around the figure; its rig is used then. */
+  scene?: Scene;
 }
 
 function compile(gl: WebGLRenderingContext, type: number, source: string) {
@@ -1247,14 +1232,60 @@ const SURFACE_MAX = 40000;
 const SURFACE_MIN = 9000;
 const EYES_MAX = 2400;
 const RINGS_MAX = 18000;
-// Per arm: the tube, then the hand. Only allocated for a page that has a rig.
-const TUBE = 3600;
-const HAND = 5000;
+// The scene's lines: a bar of two lengths and two strings for each puppet.
+const LINES = 16;
+const LINE = 420;
+const PUPPET = 650;
+const KEYS = 7000;
 /** How long the springs are run after they were last disturbed, seconds. */
 const SETTLE = 4;
 
+/**
+ * A puppet: a head, a body, two arms held out and up to the strings and two
+ * loose legs, as points on round limbs. `part` says which of them a point is on
+ * (0 head and body, ±1 an arm, ±2 a leg) and how far along it is.
+ */
+function buildPuppet(count: number) {
+  const rand = mulberry(29);
+  const pos = new Float32Array(count * 3);
+  const nor = new Float32Array(count * 3);
+  const part = new Float32Array(count * 3);
+  // from x, y, to x, y, thickness, which, share of the points
+  const parts: [number, number, number, number, number, number, number][] = [
+    [0, 0.66, 0, 0.66, 0.34, 0, 0.3],
+    [0, 0.2, 0, -0.2, 0.25, 0, 0.26],
+    [-0.2, 0.16, -0.74, 0.34, 0.09, -1, 0.09],
+    [0.2, 0.16, 0.74, 0.34, 0.09, 1, 0.09],
+    [-0.14, -0.28, -0.32, -0.98, 0.11, -2, 0.13],
+    [0.14, -0.28, 0.32, -0.98, 0.11, 2, 0.13],
+  ];
+  let i = 0;
+  parts.forEach(([x0, y0, x1, y1, r, which, share], at) => {
+    const many = at === parts.length - 1 ? count - i : Math.round(count * share);
+    const len = Math.hypot(x1 - x0, y1 - y0) || 1;
+    for (let n = 0; n < many; n++, i++) {
+      const t = rand();
+      const z = rand() * 2 - 1;
+      const a = rand() * Math.PI * 2;
+      const ring = Math.sqrt(1 - z * z);
+      let nx = ring * Math.cos(a);
+      let ny = ring * Math.sin(a);
+      // A limb's points face away from its axis; a ball's every way.
+      if (x0 !== x1 || y0 !== y1) {
+        const along = (nx * (x1 - x0) + ny * (y1 - y0)) / len;
+        nx -= (along * (x1 - x0)) / len;
+        ny -= (along * (y1 - y0)) / len;
+      }
+      pos.set([x0 + (x1 - x0) * t + nx * r, y0 + (y1 - y0) * t + ny * r, z * r], i * 3);
+      nor.set(normalize([nx, ny, z]), i * 3);
+      part.set([which, t, 0], i * 3);
+    }
+  });
+  return { pos, nor, part };
+}
+
 /** Returns null where WebGL is unavailable; the page stands without it. */
-function createFigure(canvas: HTMLCanvasElement, { reduced, pointer, level, rig, mouth }: Options): FigureEngine | null {
+function createFigure(canvas: HTMLCanvasElement, { reduced, pointer, level, rig, mouth, scene }: Options): FigureEngine | null {
   const gl = canvas.getContext("webgl", { alpha: true, antialias: false, premultipliedAlpha: true });
   if (!gl) return null;
 
@@ -1268,11 +1299,13 @@ function createFigure(canvas: HTMLCanvasElement, { reduced, pointer, level, rig,
   if (!gl.getProgramParameter(program, gl.LINK_STATUS)) return null;
   gl.useProgram(program);
 
-  const limbs = rig ? 2 * (TUBE + HAND) : 0;
+  const lineGrains = scene ? LINES * LINE : 0;
   const eyeStart = SURFACE_MAX;
   const ringStart = eyeStart + EYES_MAX;
-  const limbStart = ringStart + RINGS_MAX;
-  const count = limbStart + limbs;
+  const lineStart = ringStart + RINGS_MAX;
+  const puppetStart = lineStart + lineGrains;
+  const keyStart = puppetStart + (scene ? PUPPET : 0);
+  const count = keyStart + (scene ? KEYS : 0);
   // How many of each are drawn at the present size.
   let nSurface = SURFACE_MIN;
   let nEyes = EYES_MAX / 2;
@@ -1296,33 +1329,30 @@ function createFigure(canvas: HTMLCanvasElement, { reduced, pointer, level, rig,
   // The rings are placed entirely by the shader. Their particles only need
   // somewhere to rest: the middle of the crown, which is where the rings
   // grow out from.
-  for (let i = ringStart; i < limbStart; i++) {
+  for (let i = ringStart; i < lineStart; i++) {
     target.pos[i * 3 + 1] = BUST_LIFT + 0.86;
     target.nor[i * 3 + 1] = 1;
   }
   const kind = new Float32Array(count);
   kind.fill(1, eyeStart, ringStart);
-  kind.fill(2, ringStart, limbStart);
+  kind.fill(2, ringStart, lineStart);
 
-  // Limbs are placed entirely by the shader from the rig; their spring target
-  // is the origin, so `aPos` carries only the arrival. `aArm` says where
-  // on the limb each grain is. Hand grains are spread evenly along their run
-  // (not at random), so a line or a ring comes out without gaps.
-  const arm = new Float32Array(count * 3);
-  for (let side = 0; side < (limbs ? 2 : 0); side++) {
-    const base = limbStart + side * (TUBE + HAND);
-    for (let i = 0; i < TUBE + HAND; i++) {
-      const at = base + i;
-      const isHand = i >= TUBE;
-      kind[at] = isHand ? 4 : 3;
-      arm[at * 3] = isHand ? (i - TUBE + Math.random()) / HAND : Math.random();
-      arm[at * 3 + 1] = Math.random();
-      arm[at * 3 + 2] = side;
-      // Something for `pulse` to kick them along.
-      const a = Math.random() * Math.PI * 2;
-      target.nor[at * 3] = Math.cos(a);
-      target.nor[at * 3 + 1] = Math.sin(a);
+  const part = new Float32Array(count * 3);
+  if (scene) {
+    // Lines: placed in the shader; here only which one and where on it.
+    for (let i = 0; i < lineGrains; i++) {
+      const at = (lineStart + i) * 3;
+      part[at] = Math.floor(i / LINE);
+      part[at + 1] = ((i % LINE) + Math.random()) / LINE;
+      part[at + 2] = Math.random();
     }
+    kind.fill(3, lineStart, puppetStart);
+    const doll = buildPuppet(PUPPET);
+    target.pos.set(doll.pos, puppetStart * 3);
+    target.nor.set(doll.nor, puppetStart * 3);
+    part.set(doll.part, puppetStart * 3);
+    kind.fill(4, puppetStart, keyStart);
+    kind.fill(5, keyStart, count);
   }
 
   const pos = new Float32Array(count * 3);
@@ -1345,6 +1375,8 @@ function createFigure(canvas: HTMLCanvasElement, { reduced, pointer, level, rig,
     // assemble the figure — the page's one unprompted moment.
     for (let i = 0; i < count * 3; i++) pos[i] = (Math.random() - 0.5) * 6;
   }
+  // Puppets and keys are made where they belong.
+  if (scene) pos.set(target.pos.subarray(puppetStart * 3), puppetStart * 3);
   /** Seconds of spring motion left; at rest the particles are not touched. */
   let settle = reduced ? 0 : SETTLE;
 
@@ -1363,7 +1395,7 @@ function createFigure(canvas: HTMLCanvasElement, { reduced, pointer, level, rig,
   attribute("aNor", nor, gl.STATIC_DRAW);
   attribute("aSeed", seed, gl.STATIC_DRAW);
   attribute("aKind", kind, gl.STATIC_DRAW, 1);
-  attribute("aArm", arm, gl.STATIC_DRAW);
+  const partBuffer = attribute("aPart", part, gl.STATIC_DRAW);
 
   const uniform = (name: string) => gl.getUniformLocation(program, name);
   const uCenter = uniform("uCenter");
@@ -1380,7 +1412,15 @@ function createFigure(canvas: HTMLCanvasElement, { reduced, pointer, level, rig,
   const uHaloStyle = uniform("uHaloStyle");
   const uTint = uniform("uTint");
   const uCoarse = uniform("uCoarse");
-  const uArm = ["uArmA0", "uArmA1", "uArmB0", "uArmB1", "uArmC0", "uArmC1", "uRect0", "uRect1"].map(uniform);
+  const uStrA = uniform("uStrA[0]");
+  const uStrB = uniform("uStrB[0]");
+  const uStrW = uniform("uStrW[0]");
+  const uTyping = uniform("uTyping");
+  const uAlert = uniform("uAlert");
+  const uCanvas = uniform("uCanvas");
+  const uKbd = uniform("uKbd");
+  const uKeys = uniform("uKeys[0]");
+  const uPup = uniform("uPup");
   const uOcc = uniform("uOcc");
   const uOccOn = uniform("uOccOn");
   const uHug = uniform("uHug");
@@ -1397,13 +1437,20 @@ function createFigure(canvas: HTMLCanvasElement, { reduced, pointer, level, rig,
   /** Current weight of each pattern, eased toward 1 for the active state. */
   const weights = patternNames.map(() => 0);
   const eyesAt = patternNames.indexOf("reading");
+  const glitchAt = patternNames.indexOf("error");
   const haloAt = patternNames.indexOf("halo");
 
   gl.disable(gl.DEPTH_TEST);
   gl.enable(gl.BLEND);
   gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
   gl.clearColor(0, 0, 0, 0);
+  const light: [number, number, number] = [1, 1, 1];
   gl.uniform3f(uTint, 1, 1, 1);
+  /** The keyboard grains last uploaded, and how many. */
+  let keysVersion = -1;
+  let keyCount = 0;
+  const strW = new Float32Array(16);
+  const keys = new Float32Array(64);
 
   let state: FigureState = "idle";
   let frame = { width: 0, height: 0, cx: 0, cy: 0, unit: 100 };
@@ -1448,7 +1495,6 @@ function createFigure(canvas: HTMLCanvasElement, { reduced, pointer, level, rig,
         spring(0, nSurface, dt, damp);
         spring(eyeStart, nEyes, dt, damp);
         spring(ringStart, nRings, dt, damp);
-        if (limbs) spring(limbStart, limbs, dt, damp);
       } else {
         // Arrived: put every particle exactly home and leave them there.
         pos.set(target.pos);
@@ -1499,7 +1545,7 @@ function createFigure(canvas: HTMLCanvasElement, { reduced, pointer, level, rig,
     rippleAge += dt;
   };
 
-  /** Upload where the figure is and what its arms are doing. */
+  /** Upload where the figure is. */
   const place = () => {
     const r = rig?.current;
     if (r) {
@@ -1524,31 +1570,79 @@ function createFigure(canvas: HTMLCanvasElement, { reduced, pointer, level, rig,
     const ux = (px: number) => (px - cx) / unit;
     const uy = (py: number) => -(py - cy) / unit;
     if (!r) {
-      for (const location of uArm) gl.uniform4f(location, 0, 0, 0, 0);
-      gl.uniform2f(uOccOn, 0, 0);
+      gl.uniform1f(uOccOn, 0);
       gl.uniform3f(uHugOn, 0, 0, 0);
       gl.uniform3f(uHugFlow, 0, 0, 14 / unit);
       return;
     }
-    (["r", "l"] as const).forEach((p, i) => {
-      const v = (k: string) => (r as unknown as Record<string, number>)[p + k] ?? 0;
-      gl.uniform4f(uArm[i], ux(v("Hx")), uy(v("Hy")), v("Reach"), v("Bend"));
-      gl.uniform4f(uArm[2 + i], ux(v("Ex")), uy(v("Ey")), v("Line"), v("Ring"));
-      gl.uniform4f(uArm[4 + i], v("Dust"), v("Warm"), v("Occlude"), 0);
-      gl.uniform4f(uArm[6 + i], ux(v("RectL")), uy(v("RectT")), ux(v("RectR")), uy(v("RectB")));
-    });
     gl.uniform4f(uOcc, ux(r.occL), uy(r.occT), ux(r.occR), uy(r.occB));
-    gl.uniform2f(uOccOn, r.occOn, r.occInset / unit);
+    gl.uniform1f(uOccOn, r.occOn);
     gl.uniform4f(uHug, ux(r.hugL), uy(r.hugT), ux(r.hugR), uy(r.hugB));
     gl.uniform3f(uHugOn, r.hug, r.hugScan, uy(r.hugScanY));
     gl.uniform3f(uHugFlow, r.hugFlow ?? 0, hugPhase, (r.hugRad ?? 14) / unit);
     gl.uniform1f(uHugGain, HUG_GAIN);
   };
 
-  const draw = () => {
+  /** The bar and the strings, already in canvas pixels. */
+  const lines = () => {
+    if (!scene) return;
+    const { ends, look, width } = scene.lines;
+    strW.set(width.subarray(0, 16));
+    gl.uniform4fv(uStrA, ends.subarray(0, 64));
+    gl.uniform4fv(uStrB, look.subarray(0, 64));
+    gl.uniform4fv(uStrW, strW);
+    gl.uniform2f(uCanvas, frame.width, frame.height);
+    const board = scene.keyboard;
+    gl.uniform4f(uKbd, board.left, board.top, board.presence, 0);
+    gl.uniform1f(uTyping, scene.typing);
+    gl.uniform3f(uAlert, ...scene.alert);
+  };
+
+  const keyboard = () => {
+    if (!scene || scene.keyboard.presence < 0.01) return;
+    const board = scene.keyboard;
+    if (board.version !== keysVersion) {
+      keysVersion = board.version;
+      keyCount = Math.min(KEYS, board.grains.length / 4);
+      for (let i = 0; i < keyCount; i++) {
+        const at = (keyStart + i) * 3;
+        pos[at] = target.pos[at] = board.grains[i * 4];
+        pos[at + 1] = target.pos[at + 1] = board.grains[i * 4 + 1];
+        part[at] = board.grains[i * 4 + 2];
+        part[at + 1] = board.grains[i * 4 + 3];
+      }
+      gl.bindBuffer(gl.ARRAY_BUFFER, posBuffer);
+      gl.bufferSubData(gl.ARRAY_BUFFER, keyStart * 12, pos.subarray(keyStart * 3, (keyStart + keyCount) * 3));
+      gl.bindBuffer(gl.ARRAY_BUFFER, partBuffer);
+      gl.bufferSubData(gl.ARRAY_BUFFER, keyStart * 12, part.subarray(keyStart * 3, (keyStart + keyCount) * 3));
+    }
+    keys.set(board.heat.subarray(0, 64));
+    gl.uniform4fv(uKeys, keys);
+    gl.drawArrays(gl.POINTS, keyStart, keyCount);
+  };
+
+  /** Each puppet is the same few hundred grains, drawn where it hangs. */
+  const puppets = () => {
+    if (!scene?.puppets.length) return;
+    const { width, height } = frame;
+    for (const p of scene.puppets) {
+      gl.uniform2f(uCenter, (p.x / width) * 2 - 1, 1 - (p.y / height) * 2);
+      gl.uniform2f(uScale, (p.unit * 2) / width, (p.unit * 2) / height);
+      gl.uniform4f(uPup, p.tilt, p.swing, p.phase, p.flare);
+      gl.uniform1f(patternUniforms[glitchAt], p.glitch);
+      gl.uniform1f(uDensity, p.light);
+      gl.uniform3f(uTint, ...(p.alert ? scene.alert : light));
+      gl.drawArrays(gl.POINTS, puppetStart, PUPPET);
+    }
+    gl.uniform3f(uTint, ...light);
+  };
+
+  const draw = (dt = 0) => {
     if (!frame.width) return;
+    scene?.update(dt, frame.width, frame.height);
     gl.clear(gl.COLOR_BUFFER_BIT);
     place();
+    lines();
     gl.uniform1f(uTime, time);
     const r = rig?.current;
     // The head does most of the looking; the shoulders follow a little.
@@ -1573,14 +1667,16 @@ function createFigure(canvas: HTMLCanvasElement, { reduced, pointer, level, rig,
     // The eyes and the ring are dark until their state is on: not drawn then.
     if (weights[eyesAt] > 0.002) gl.drawArrays(gl.POINTS, eyeStart, nEyes);
     if (weights[haloAt] > 0.002) gl.drawArrays(gl.POINTS, ringStart, nRings);
-    if (limbs) gl.drawArrays(gl.POINTS, limbStart, limbs);
+    if (scene?.lines.count) gl.drawArrays(gl.POINTS, lineStart, Math.min(LINES, scene.lines.count) * LINE);
+    keyboard();
+    puppets();
   };
 
   const advance = (dt: number) => {
     time += dt;
     hugPhase += dt * clamp(rig?.current?.hugFlow ?? 0, 0, 1);
     step(dt);
-    draw();
+    draw(dt);
   };
 
   // The loop runs only while the canvas is on screen and nothing paused it.
@@ -1637,6 +1733,9 @@ function createFigure(canvas: HTMLCanvasElement, { reduced, pointer, level, rig,
     },
 
     setTint(r, g, b) {
+      light[0] = r;
+      light[1] = g;
+      light[2] = b;
       gl.uniform3f(uTint, r, g, b);
       if (!raf) draw();
     },
@@ -1737,10 +1836,12 @@ export interface ParticleAgentOptions {
   /** Colour of the light, "#rrggbb". White when left out. */
   tint?: string;
   haloStyle?: number;
-  /** Where the figure stands and what its arms do; see `Rig`. */
+  /** Where the figure stands; see `Rig`. */
   rig?: { readonly current: Rig | null };
   /** Mouth shapes for "speaking"; left out, the mouth babbles on its own. */
   mouth?: { readonly current: MouthShape | null };
+  /** Strings, puppets and a keyboard around the figure, which then places it. */
+  scene?: Scene;
 }
 
 export interface ParticleAgentStats {
@@ -1766,6 +1867,8 @@ export interface ParticleAgent {
   setPaused(paused: boolean): void;
   /** The host changed size. Watched anyway; for a change that must show at once. */
   resize(): void;
+  /** Draw now: for a change while there is no loop (reduced motion). */
+  refresh(): void;
   stats(): ParticleAgentStats;
   dispose(): void;
 }
@@ -1813,7 +1916,8 @@ export function mountParticleAgent(host: HTMLElement, opts: ParticleAgentOptions
     engine?.setTint(((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255);
   };
   const build = () => {
-    engine = createFigure(canvas, { reduced: still.matches, pointer, level, rig: opts.rig, mouth: opts.mouth });
+    const rig = opts.scene ? { current: opts.scene.rig } : opts.rig;
+    engine = createFigure(canvas, { reduced: still.matches, pointer, level, rig, mouth: opts.mouth, scene: opts.scene });
     if (!engine) return;
     engine.setHaloStyle(haloStyle);
     applyTint();
@@ -1932,6 +2036,10 @@ export function mountParticleAgent(host: HTMLElement, opts: ParticleAgentOptions
       gate();
     },
     resize: measure,
+    refresh() {
+      wake();
+      engine?.refresh();
+    },
     stats: () => engine?.stats() ?? { running: false, frames: 0, ms: 0, grains: 0 },
     dispose() {
       window.clearTimeout(timer);

@@ -12,6 +12,8 @@ import {
   type ParticleAgent,
   type ParticleAgentState,
 } from "./particle";
+import { FigureScene, type SceneAgent } from "./particlescene";
+import { PuppetLayer } from "./particlepuppets";
 import type { AgentRun, HookEvent } from "./backend";
 import type { Pane } from "./pane";
 import { pref } from "./prefs";
@@ -48,6 +50,8 @@ export interface ParticleFigureHost {
   sync(): { busy: boolean; moved: string };
   /** Colour of the light, "#rrggbb". */
   tint(): string;
+  /** Colour for an agent that failed, "#rrggbb". */
+  alert(): string;
   /** Colours for the runner, found by seven quick clicks. */
   runnerTheme: Theme;
 }
@@ -75,6 +79,20 @@ const MOVED_FOR = 3000;
 const COMPOSER = ".ch-input textarea, textarea.sp-input";
 const DIFF = /\bgit\b[^|;&]*\s(diff|show)\b|\bgh\s+pr\s+(diff|view)\b/;
 const AGENT_TOOLS = ["Agent", "Task"];
+/** How often the conversation's agents are asked after. */
+const AGENTS_EVERY = 300;
+/** What the lab's pretend agents and reply are made of. */
+const PRETEND = [
+  ["Find the login bug", "Explore · haiku", "Grep expires in src"],
+  ["Write the tests", "general-purpose · sonnet", "Edit session.test.ts"],
+  ["Review the diff", "Codex · review", "git diff main"],
+  ["Read the docs", "Explore · haiku", "Read docs/auth.md"],
+  ["Draw the icons", "Codex · image", "making a picture"],
+  ["Check the build", "general-purpose · opus", "npm run build"],
+  ["Trace the slow query", "Explore · sonnet", "Grep SELECT"],
+  ["Update the changelog", "general-purpose · haiku", "Edit CHANGELOG.md"],
+];
+const REPLY = "I fixed the Session check: tokens now expire after 30 minutes (not 30 seconds).\nRun `npm test` again! All 214 pass… see src/session.ts:42 🎉\n";
 
 /** The states are forced by hand from a strip under the figure: demo, or ?lab. */
 const labWanted = (): boolean => {
@@ -85,6 +103,7 @@ const labWanted = (): boolean => {
 
 export class ParticleFigure {
   private readonly box = document.createElement("div");
+  private readonly still = window.matchMedia("(prefers-reduced-motion: reduce)");
   private figure: ParticleAgent | null = null;
   /** WebGL could not start: the pixel Claude is shown instead. */
   private broken = false;
@@ -104,6 +123,16 @@ export class ParticleFigure {
   private forced: ParticleAgentState | null = null;
   private halo = 0;
   private noted = 0;
+  /** The bar, strings, puppets and keys under the figure. */
+  private readonly scene = new FigureScene();
+  private readonly puppets = new PuppetLayer();
+  private agentsOf: Pane | null = null;
+  private askedAgents = 0;
+  /** The lab's pretend agents and reply, in place of the real ones. */
+  private pretend: SceneAgent[] | null = null;
+  private saying: { from: number; said: number } | null = null;
+  /** Who was at work and whether keys were out; a change is drawn at once. */
+  private drawn = "";
 
   constructor(private host: ParticleFigureHost) {
     this.box.className = "op-particle";
@@ -162,6 +191,12 @@ export class ParticleFigure {
     this.activeAt = performance.now();
   }
 
+  /** Characters of a reply as they appear in a terminal's chat. */
+  typed(pane: Pane, text: string): void {
+    if (!this.figure || pane !== this.host.pane() || this.saying) return;
+    this.scene.type(text);
+  }
+
   /** A connected agent (Codex and others) started, finished or is waiting. */
   runChanged(run: AgentRun): void {
     if (run.status === "running") this.runs.set(run.id, run.pane);
@@ -184,11 +219,20 @@ export class ParticleFigure {
     // A closed panel leaves the figure's canvas without a box.
     figure.setPaused(this.host.hidden() || !this.host.canvas.getClientRects().length);
     figure.setTint(this.host.tint());
+    this.stage(now);
     const sync = this.host.sync();
     if (this.moved !== null && sync.moved !== this.moved) this.movedAt = now;
     this.moved = sync.moved;
     const state = this.forced ?? this.state(now, sync.busy || now - this.movedAt < MOVED_FOR);
     figure.setState(state);
+    // With the loop held, or with reduced motion none at all, a change in who
+    // is at work or whether a reply is coming is drawn when it happens.
+    const drawn = `${this.scene.isTyping(now)} ${this.agentsSig}`;
+    if (drawn !== this.drawn) {
+      this.drawn = drawn;
+      figure.refresh();
+    }
+    this.puppets.place(this.box, this.host.canvas, this.scene.markers, this.scene.more);
     this.note(now, state);
     return true;
   }
@@ -202,6 +246,38 @@ export class ParticleFigure {
     return seen;
   }
 
+  private agentsSig = "";
+
+  /** Tell the scene who is at work, and play the lab's pretend reply. */
+  private stage(now: number): void {
+    const scene = this.scene;
+    scene.still = this.still.matches;
+    const alert = parseInt(this.host.alert().slice(1), 16);
+    if (!Number.isNaN(alert)) scene.alert = [((alert >> 16) & 255) / 255, ((alert >> 8) & 255) / 255, (alert & 255) / 255];
+
+    if (this.saying) {
+      // Seventy characters a second, as the chat types a reply.
+      const due = Math.floor(((now - this.saying.from) / 1000) * 70);
+      let text = "";
+      for (; this.saying.said < due; this.saying.said++) text += [...REPLY][this.saying.said % [...REPLY].length];
+      scene.type(text);
+    }
+
+    const pane = this.host.pane() ?? null;
+    if (pane !== this.agentsOf) {
+      this.agentsOf = pane;
+      this.askedAgents = 0;
+      scene.forget();
+    }
+    if (now - this.askedAgents < AGENTS_EVERY) return;
+    this.askedAgents = now;
+    // Now and then one of the pretend agents calls a tool.
+    if (this.pretend) this.pretend = this.pretend.map((a) => (a.status === "running" && Math.random() < 0.12 ? { ...a, toolUses: a.toolUses + 1 } : a));
+    const agents = this.pretend ?? pane?.agents() ?? [];
+    scene.setAgents(agents);
+    this.agentsSig = agents.map((a) => `${a.key}:${a.status}`).join();
+  }
+
   private state(now: number, syncing: boolean): ParticleAgentState {
     const pane = this.host.pane();
     const model = pane?.model;
@@ -210,6 +286,8 @@ export class ParticleFigure {
     if (seen && now < seen.errorUntil) return "error";
     // It needs an answer: it stands there, facing you.
     if (activity === "waiting") return "idle";
+    // The reply is being written: the keys light under it.
+    if (this.scene.isTyping(now)) return "speaking";
     const runs = !!pane && [...this.runs.values()].includes(pane.id);
     if (pane && model && model.working) {
       this.activeAt = now;
@@ -248,7 +326,7 @@ export class ParticleFigure {
   private make(): boolean {
     const { canvas } = this.host;
     canvas.after(this.box);
-    this.figure = mountParticleAgent(this.box, { state: "asleep", haloStyle: this.halo, tint: this.host.tint() });
+    this.figure = mountParticleAgent(this.box, { state: "asleep", haloStyle: this.halo, tint: this.host.tint(), scene: this.scene });
     if (!this.figure) {
       this.broken = true;
       this.box.remove();
@@ -265,6 +343,9 @@ export class ParticleFigure {
     this.figure.dispose();
     this.figure = null;
     this.box.remove();
+    this.puppets.remove();
+    this.scene.forget();
+    this.pretend = this.saying = null;
     this.lab?.remove();
     this.lab = this.labNote = null;
     this.forced = null;
@@ -348,6 +429,36 @@ export class ParticleFigure {
     }, "halo");
     button("Ripple", "A ring of light from the face", () => this.figure?.ripple(2.8));
     button("Pulse", "Knock the particles off", () => this.figure?.pulse());
+    const agents = (count: number) => {
+      this.pretend = PRETEND.slice(0, count).map(([name, kind, doing], i) => ({
+        key: `pretend-${i}`,
+        name,
+        kind,
+        doing,
+        status: count > 2 && i === count - 1 ? "waiting" : "running",
+        toolUses: 0,
+        open: () => {
+          if (this.labNote) this.labNote.textContent = `open: ${name}`;
+          this.noted = performance.now() + 2000;
+        },
+      }));
+      this.askedAgents = 0;
+    };
+    const end = (status: "completed" | "failed") => {
+      const at = this.pretend?.findIndex((a) => a.status === "running") ?? -1;
+      if (at >= 0) this.pretend = this.pretend!.map((a, i) => (i === at ? { ...a, status } : a));
+      this.askedAgents = 0;
+    };
+    for (const count of [1, 3, 6, 8]) button(`${count} agent${count > 1 ? "s" : ""}`, "Pretend helpers at work", () => agents(count));
+    button("Finish one", "A pretend helper reports back", () => end("completed"));
+    button("Fail one", "A pretend helper fails", () => end("failed"));
+    button("Reply", "A pretend reply, typed out", () => {
+      this.saying = { from: performance.now(), said: 0 };
+    });
+    button("Stop", "Put the pretend ones away", () => {
+      this.pretend = this.saying = null;
+      this.askedAgents = 0;
+    });
     const note = document.createElement("span");
     note.className = "figure-lab-note";
     lab.append(note);

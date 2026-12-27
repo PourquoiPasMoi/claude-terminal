@@ -568,6 +568,7 @@ export class Sidebar {
         { label: "New session", action: () => this.host.newSession(path) },
         { label: "Dashboard", action: () => this.host.dashboard(path) },
         { label: isOpen ? "Collapse" : "Expand", action: () => this.toggle(key) },
+        ...this.moveEntries(path, panes),
         { label: "Show in Explorer", action: () => void this.host.backend.revealFile(path) },
         ...this.host
           .remote()
@@ -591,6 +592,36 @@ export class Sidebar {
 
     if (isOpen) item.append(this.conversations(key, path, panes, active, shown, SHOWN, "New session", "No conversations yet. Press + to start one."));
     return item;
+  }
+
+  /**
+   * Menu entries that move a project within its part of the list (the
+   * projects in use, or OLDER). The order is kept from one start to the next.
+   */
+  private moveEntries(path: string, panes: Pane[]): MenuEntry[] {
+    const older = this.isOlder(path, panes);
+    const group = this.projects.filter((p) => this.isOlder(p, panes) === older);
+    const at = group.indexOf(path);
+    if (at < 0 || group.length < 2) return [];
+    // Put the project where `target` stands, before or after it.
+    const place = (target: string, after: boolean) => {
+      const rest = this.projects.filter((p) => p !== path);
+      rest.splice(rest.indexOf(target) + (after ? 1 : 0), 0, path);
+      this.projects = rest;
+      this.save();
+      this.render();
+    };
+    const entries: MenuEntry[] = ["-"];
+    if (at > 0) {
+      entries.push({ label: "Move up", action: () => place(group[at - 1], false) });
+      if (at > 1) entries.push({ label: "Move to top", action: () => place(group[0], false) });
+    }
+    if (at < group.length - 1) {
+      entries.push({ label: "Move down", action: () => place(group[at + 1], true) });
+      if (at < group.length - 2) entries.push({ label: "Move to bottom", action: () => place(group[group.length - 1], true) });
+    }
+    entries.push("-");
+    return entries;
   }
 
   /** The "Chats" header and the conversations that belong to no project. */

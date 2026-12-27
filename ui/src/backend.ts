@@ -802,6 +802,36 @@ export interface MapScan {
   at: number;
 }
 
+/** A slash command as the installed CLI lists it. */
+export interface SlashCommand {
+  name: string;
+  description: string;
+  /** The arguments it takes, as the CLI words it; "" when none. */
+  hint: string;
+  origin: "claude" | "project" | "user" | "plugin" | "mcp" | "synced";
+  aliases: string[];
+}
+
+export interface SlashCommandList {
+  commands: SlashCommand[];
+  /** Names of the sub-agents that can be mentioned. */
+  agents: string[];
+}
+
+/** A folder's files for "@", relative with "/". */
+export interface MentionList {
+  paths: { path: string; dir: boolean }[];
+  truncated: boolean;
+}
+
+/** A file or folder that was dropped on the app or picked with "+". */
+export interface DroppedPath {
+  path: string;
+  name: string;
+  dir: boolean;
+  size: number;
+}
+
 /**
  * Everything the UI needs from the outside world. The real one talks to the
  * Rust side; the demo one fakes sessions so the skin can be previewed in a
@@ -891,6 +921,15 @@ export interface Backend {
   saveImage(bytes: Uint8Array, extension: string): Promise<string>;
   /** The user's own slash commands and skills (project ones first). */
   listCommands(cwd: string): Promise<CommandInfo[]>;
+  /** Every command Claude Code offers in a folder; `mcp` also starts its MCP servers for their prompts. */
+  claudeCommands(cwd: string, mcp: boolean): Promise<SlashCommandList>;
+  /** The files and folders of a project, without what git ignores. */
+  mentionFiles(cwd: string): Promise<MentionList>;
+  describePaths(paths: string[]): Promise<DroppedPath[]>;
+  /** Keep a dropped thing that has no file of its own; returns its path. */
+  saveDropped(bytes: Uint8Array, name: string): Promise<string>;
+  /** Where each of these file objects lives on disk ("" when it has no file). */
+  dropPaths(files: File[]): Promise<string[]>;
   /** 5-hour and weekly limits of the Claude plan Claude Code is signed in with. */
   planUsage(): Promise<PlanUsage>;
   /** Memory files and MCP servers loaded for a project folder. */

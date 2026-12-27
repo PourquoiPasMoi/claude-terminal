@@ -8,6 +8,8 @@ mod chats;
 mod claude_settings;
 mod chatsync;
 mod commands;
+mod complete;
+mod dropped;
 mod edits;
 mod files;
 mod filesync;
@@ -102,6 +104,7 @@ pub fn run() {
                 // The volume mixer shows our name, not WebView2's.
                 #[cfg(windows)]
                 sound_name::spawn(&window);
+                dropped::enable(&window);
                 if !minimized {
                     let _ = window.show();
                     let _ = window.set_focus();
@@ -144,6 +147,10 @@ pub fn run() {
             usage::project_usage,
             bili::bili_status,
             commands::list_commands,
+            complete::claude_commands,
+            complete::mention_files,
+            dropped::describe_paths,
+            dropped::save_dropped,
             files::read_file,
             edits::editor_folder,
             edits::editor_open,
