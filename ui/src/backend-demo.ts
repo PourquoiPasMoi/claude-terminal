@@ -1,4 +1,4 @@
-import type { Backend, HookEvent, LinkEvent, MapScan, Notice, NowReport, Peer, PeerSyncState, PlanDoc, PlanOp, ProjectSync, SpawnOptions, SyncProgress, ToolReport } from "./backend";
+import type { Backend, HookEvent, LinkEvent, MapScan, Notice, NowReport, Peer, PeerSyncState, PlanDoc, PlanOp, QuestionDoc, QuestionOp, ProjectSync, SpawnOptions, SyncProgress, ToolReport } from "./backend";
 import { demoAgentChat, demoAgentMethods, demoChat, demoSubAgents } from "./demoagents";
 import { demoEditor, demoProjectFiles } from "./demofiles";
 import { demoMap } from "./mapdemo";
@@ -533,6 +533,14 @@ export function createBackend(): Backend {
     },
     async planConfigure() {},
     onPlanChanged() {},
+    async questionsLoad() {
+      return demoQuestions;
+    },
+    async questionsChange(_root, op) {
+      demoQuestions = demoQuestionOp(demoQuestions, op);
+      return demoQuestions;
+    },
+    onQuestionsChanged() {},
     async mapLoad(r) {
       return localStorage.getItem(`demoMap:${r}`);
     },
@@ -903,6 +911,30 @@ function mapWalk(root: string, at: number): { at: number; hook: Omit<HookEvent, 
 }
 
 const hourAgo = (h: number) => Date.now() - h * 3600_000;
+let demoQuestions: QuestionDoc = {
+  next: 4,
+  items: [
+    { id: "Q1", text: "Should a failed login lock the account after five tries, or only slow the next ones down?", context: "Decides how the retry counter is stored", options: ["Lock after five", "Slow down only"], asked: hourAgo(1), status: "open", closed: 0 },
+    { id: "Q2", text: "Which browsers does the login page have to work in?", asked: hourAgo(1), status: "open", closed: 0 },
+    { id: "Q3", text: "Keep the old session cookie name?", options: ["Yes", "No"], asked: hourAgo(5), status: "answered", answer: "Yes", closed: hourAgo(4) },
+  ],
+};
+
+/** The demo's own copy of the question changes (the real ones live in questions.rs). */
+function demoQuestionOp(doc: QuestionDoc, op: QuestionOp): QuestionDoc {
+  if (op.op === "clear") return { ...doc, items: doc.items.filter((q) => q.status === "open") };
+  if (op.op === "remove") return { ...doc, items: doc.items.filter((q) => q.id !== op.id) };
+  return {
+    ...doc,
+    items: doc.items.map((q) => {
+      if (q.id !== op.id) return q;
+      if (op.op === "answer") return { ...q, status: "answered" as const, answer: op.answer, closed: Date.now() };
+      if (op.op === "skip") return { ...q, status: "skipped" as const, closed: Date.now() };
+      return { ...q, status: "open" as const, closed: 0 };
+    }),
+  };
+}
+
 let demoPlans: PlanDoc = {
   next: 2,
   plans: [

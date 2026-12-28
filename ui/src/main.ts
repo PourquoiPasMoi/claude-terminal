@@ -211,6 +211,7 @@ async function main(): Promise<void> {
       viewer.close();
       workspace.active.insert(text);
     },
+    send: (text) => workspace.active.reply(text),
     newSession: (dir) => {
       viewer.close();
       workspace.openSession(dir);

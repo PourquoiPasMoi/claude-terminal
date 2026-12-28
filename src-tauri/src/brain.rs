@@ -347,6 +347,7 @@ fn instructions(app: &AppHandle) -> String {
         others = if others.is_empty() { "none".to_string() } else { others.join(", ") },
     );
     text.push_str(&crate::plans::instructions(app));
+    text.push_str(crate::questions::instructions());
     text.push_str(&crate::filesync::instructions());
     text.push_str(crate::edits::instructions());
     text.push_str(&crate::agents::instructions(app));
@@ -546,6 +547,7 @@ fn call(app: &AppHandle, name: &str, args: &Value) -> Result<String, String> {
 fn own_tools() -> Vec<Value> {
     let mut list = tools().as_array().cloned().unwrap_or_default();
     list.extend(crate::plans::tools());
+    list.extend(crate::questions::tools());
     list.extend(crate::filesync::tools());
     list.extend(crate::edits::tools());
     list
@@ -592,7 +594,7 @@ pub(crate) fn mcp(app: &AppHandle, pane: Option<u32>, body: &[u8]) -> Option<Val
         "tools/call" => {
             let name = msg["params"]["name"].as_str().unwrap_or("");
             let args = msg["params"].get("arguments").cloned().unwrap_or(json!({}));
-            let answer = crate::agents::call(app, pane, name, &args).or_else(|| crate::plans::call(app, name, &args)).or_else(|| crate::filesync::call(name, &args)).or_else(|| crate::edits::call(name, &args)).unwrap_or_else(|| call(app, name, &args));
+            let answer = crate::agents::call(app, pane, name, &args).or_else(|| crate::plans::call(app, name, &args)).or_else(|| crate::questions::call(app, name, &args)).or_else(|| crate::filesync::call(name, &args)).or_else(|| crate::edits::call(name, &args)).unwrap_or_else(|| call(app, name, &args));
             match answer {
                 Ok(text) => json!({ "content": [{ "type": "text", "text": text }] }),
                 Err(text) => json!({ "content": [{ "type": "text", "text": text }], "isError": true }),
@@ -627,7 +629,7 @@ mod tests {
     #[test]
     fn our_tools_are_allowed_by_name() {
         let quiet = quiet_tools();
-        for name in ["memory_read", "memory_write", "read_conversation", "plan_update", "project_sync_status", "manual_edits", "agent_result", "agent_run"] {
+        for name in ["memory_read", "memory_write", "read_conversation", "plan_update", "question_ask", "project_sync_status", "manual_edits", "agent_result", "agent_run"] {
             assert!(quiet.iter().any(|q| q == name), "{name}");
         }
     }

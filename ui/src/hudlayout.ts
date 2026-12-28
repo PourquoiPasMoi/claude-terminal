@@ -8,6 +8,7 @@ import { pref, prefJson, setPref, setPrefJson } from "./prefs";
 const TABS: [string, string][] = [
   ["files", "Files"],
   ["plan", "Plan"],
+  ["questions", "Questions"],
   ["git", "Git"],
   ["log", "Log"],
   ["ctx", "Context"],

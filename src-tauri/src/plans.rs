@@ -85,6 +85,11 @@ pub(crate) fn project_key(root: &str) -> String {
 }
 
 fn plan_file(app: &AppHandle, root: &str) -> Option<PathBuf> {
+    project_file(app, "plans", root)
+}
+
+/// The file kept for a project in a folder of the app data (plans, questions).
+pub(crate) fn project_file(app: &AppHandle, folder: &str, root: &str) -> Option<PathBuf> {
     let key = project_key(root);
     if key.is_empty() {
         return None;
@@ -95,7 +100,7 @@ fn plan_file(app: &AppHandle, root: &str) -> Option<PathBuf> {
         hash = hash.wrapping_mul(0x100000001b3);
     }
     let tail: String = key.rsplit('/').next().unwrap_or("project").chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-').take(40).collect();
-    app.path().app_data_dir().ok().map(|d| d.join("plans").join(format!("{tail}-{hash:016x}.json")))
+    app.path().app_data_dir().ok().map(|d| d.join(folder).join(format!("{tail}-{hash:016x}.json")))
 }
 
 fn load(app: &AppHandle, root: &str) -> PlanDoc {

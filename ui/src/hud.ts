@@ -1,6 +1,7 @@
 import type { Backend, CommandInfo, ContextInfo, DirEntry, PlanUsage } from "./backend";
 import { GitView } from "./git";
 import { PlanView } from "./plan";
+import { QuestionsView } from "./questions";
 import { nativePath } from "./platform";
 import { VisionView } from "./vision";
 import { inUse } from "./launch";
@@ -41,14 +42,16 @@ function resetText(iso: string): string {
   return at.toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" });
 }
 
-type Tab = "files" | "plan" | "git" | "log" | "ctx" | "vision";
-const TABS: Tab[] = ["files", "plan", "git", "log", "ctx", "vision"];
+type Tab = "files" | "plan" | "questions" | "git" | "log" | "ctx" | "vision";
+const TABS: Tab[] = ["files", "plan", "questions", "git", "log", "ctx", "vision"];
 
 /** What the operator panel can ask the rest of the app to do. */
 export interface HudActions {
   openFile(file: FileEntry): void;
   /** Type text into the focused terminal's prompt. */
   insert(text: string): void;
+  /** Send a message to the conversation on screen. False when none is running. */
+  send(text: string): boolean;
   /** Start a new conversation in a folder. */
   newSession(dir: string): void;
   showDiff(title: string, path: string, text: string, meta: string): void;
@@ -104,6 +107,8 @@ export class Hud {
   private tabVision = el("tab-vision");
   private tabPlan = el("tab-plan");
   private planView: PlanView;
+  private tabQuestions = el("tab-questions");
+  private questions: QuestionsView;
   private vision: VisionView;
   private limitsEl = el("limits");
   private powerModel = el("power-model");
@@ -148,6 +153,19 @@ export class Hud {
       if (this.planView.changed(root) && by === "claude" && this.tab !== "plan") this.tabPlan.classList.add("new");
     });
     this.tabPlan.addEventListener("click", () => this.setTab("plan"));
+    this.questions = new QuestionsView({
+      backend,
+      send: (text) => actions.send(text),
+      redraw: () => {
+        if (this.tab === "questions") this.renderList();
+        this.markQuestionCount();
+      },
+    });
+    backend.onQuestionsChanged((root, by, added) => {
+      // Claude asked something while another tab is shown: mark the tab.
+      if (this.questions.changed(root) && by === "claude" && added > 0 && this.tab !== "questions") this.tabQuestions.classList.add("new");
+    });
+    this.tabQuestions.addEventListener("click", () => this.setTab("questions"));
     this.tabLog.addEventListener("click", () => this.setTab("log"));
     this.tabFiles.addEventListener("click", () => this.setTab("files"));
     this.tabGit.addEventListener("click", () => this.setTab("git"));
@@ -228,6 +246,7 @@ export class Hud {
     }
     // Load this project's plans (for the tab's count, and the tab itself).
     this.planView.refresh(model.cwd);
+    this.questions.refresh(model.cwd);
   }
 
   /** A model changed; redraw if it is the one on screen. */
@@ -255,6 +274,8 @@ export class Hud {
     this.tabPlan.setAttribute("aria-selected", String(this.tab === "plan"));
     if (this.tab === "vision") this.tabVision.classList.remove("new");
     if (this.tab === "plan") this.tabPlan.classList.remove("new");
+    this.tabQuestions.setAttribute("aria-selected", String(this.tab === "questions"));
+    if (this.tab === "questions") this.tabQuestions.classList.remove("new");
   }
 
   /** The PLAN tab shows how many steps are still open. */
@@ -268,6 +289,19 @@ export class Hud {
       this.tabPlan.append(count);
     }
     this.tabPlan.title = open ? `This project's plans: ${open} step${open === 1 ? "" : "s"} left` : "This project's plans: what is done and what is left";
+  }
+
+  /** The QUESTIONS tab shows how many are waiting for an answer. */
+  private markQuestionCount(): void {
+    const open = this.questions.open;
+    this.tabQuestions.textContent = "QUESTIONS";
+    if (open) {
+      const count = document.createElement("i");
+      count.className = "tab-count";
+      count.textContent = String(open);
+      this.tabQuestions.append(count);
+    }
+    this.tabQuestions.title = open ? `Claude has ${open} question${open === 1 ? "" : "s"} for you` : "Questions Claude has for you: answer them one by one";
   }
 
   private setTab(tab: Tab): void {
@@ -287,6 +321,7 @@ export class Hud {
     this.renderList();
     if (tab === "files") this.reloadTree(0);
     if (tab === "plan" && this.model) this.planView.refresh(this.model.cwd);
+    if (tab === "questions" && this.model) this.questions.refresh(this.model.cwd);
   }
 
   private render(what: Change): void {
@@ -403,6 +438,8 @@ export class Hud {
 
     if (this.tab === "plan") {
       items.push(...this.planView.render(model.cwd));
+    } else if (this.tab === "questions") {
+      items.push(...this.questions.render(model.cwd));
     } else if (this.tab === "ctx") {
       items.push(...this.renderContext(model));
     } else if (this.tab === "git") {
@@ -432,11 +469,13 @@ export class Hud {
     const typing = document.activeElement === box;
     const [start, end] = [box.selectionStart, box.selectionEnd];
     const planFocus = this.planView.focused();
+    const askFocus = this.questions.focused();
     this.listEl.className = this.tab;
     this.listEl.replaceChildren(...items);
     this.listEl.scrollTop = scroll;
     this.git.restoreFocus(typing, start, end);
     this.planView.restoreFocus(planFocus.which, planFocus.start, planFocus.end);
+    this.questions.restoreFocus(askFocus.which, askFocus.start, askFocus.end);
   }
 
   private heading(text: string, refresh = false): HTMLElement {

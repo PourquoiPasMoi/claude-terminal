@@ -474,9 +474,15 @@ body.skin-studio .hud-tabs {
   padding-inline: 8px;
 }
 body.skin-studio .hud-tabs button {
-  flex: 0 1 auto;
-  min-width: 0;
+  flex: none;
   padding: 0 7px;
+}
+/* Seven tabs are more than a narrow panel holds: they go on to a second row
+   rather than squeezing into each other. */
+body.skin-studio .hud-tabs {
+  flex-wrap: wrap !important;
+  row-gap: 2px;
+  overflow-x: visible;
 }
 
 /* ---- switches: square-shouldered like every other control ----------------- */

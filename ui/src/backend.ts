@@ -1,6 +1,34 @@
 import type { SubAgent } from "./agentview";
 import type { AgentInstallPlan, AgentStatus, AgentUsage } from "./agentsettings";
 
+/** One question in the QUESTIONS tab. */
+export interface Question {
+  id: string;
+  text: string;
+  /** Why it is asked. */
+  context?: string;
+  /** Answers to pick from. */
+  options?: string[];
+  asked: number;
+  status: "open" | "answered" | "skipped";
+  answer?: string;
+  /** When it was answered or skipped (ms). */
+  closed: number;
+}
+
+export interface QuestionDoc {
+  next: number;
+  items: Question[];
+}
+
+/** One change to a project's questions. */
+export type QuestionOp =
+  | { op: "answer"; id: string; answer: string }
+  | { op: "skip"; id: string }
+  | { op: "reopen"; id: string }
+  | { op: "remove"; id: string }
+  | { op: "clear" };
+
 /** One step of a plan in the PLAN tab. */
 export interface PlanStep {
   id: string;
@@ -948,6 +976,11 @@ export interface Backend {
   planConfigure(enabled: boolean, ask: boolean): Promise<void>;
   /** Claude (or another window) changed a project's plans; `root` is the folder key. */
   onPlanChanged(listener: (root: string, by: string) => void): void;
+  /** The questions Claude asked in a project (QUESTIONS tab). */
+  questionsLoad(root: string): Promise<QuestionDoc>;
+  questionsChange(root: string, op: QuestionOp): Promise<QuestionDoc>;
+  /** A project's questions changed; `added` is how many Claude just asked. */
+  onQuestionsChanged(listener: (root: string, by: string, added: number) => void): void;
   gitStatus(cwd: string): Promise<GitStatus>;
   gitDiff(root: string, path: string, untracked: boolean): Promise<string>;
   gitCommit(root: string, message: string, paths: string[]): Promise<string>;

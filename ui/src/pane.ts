@@ -824,6 +824,11 @@ export class Pane {
     this.view.restyle(this.host.theme);
   }
 
+  /** Send a message to Claude as if it was typed in the chat. False when no session runs. */
+  reply(text: string): boolean {
+    return this.say(text);
+  }
+
   /** Type text into Claude's prompt without sending it. */
   insert(text: string): boolean {
     if (!this.running) return false;

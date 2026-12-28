@@ -2041,3 +2041,188 @@ input.switch.danger:checked::after {
     animation: none;
   }
 }
+
+/* ---- QUESTIONS tab: what Claude asked, each with a box to answer in ------- */
+#hud-list .q-intro {
+  line-height: 1.5;
+}
+#hud-list .q-item {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 6px 8px 10px;
+  padding: 9px 10px 10px;
+  border: 1px solid var(--line);
+  border-left: 2px solid var(--fg);
+  border-radius: 4px;
+  background: rgba(var(--fg-rgb), 0.04);
+}
+#hud-list .q-item.flash {
+  animation: q-arrive 1.4s ease-out;
+}
+@keyframes q-arrive {
+  from {
+    background: rgba(var(--fg-rgb), 0.22);
+  }
+}
+#hud-list .q-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+#hud-list .q-id {
+  font-style: normal;
+  font-size: 9.5px;
+  letter-spacing: 0.12em;
+  color: var(--bright);
+}
+#hud-list .q-head small,
+#hud-list .q-why {
+  font-size: 10px;
+  color: var(--dim);
+}
+#hud-list .q-text {
+  margin: 0;
+  color: var(--bright);
+  line-height: 1.45;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+  -webkit-user-select: text;
+}
+#hud-list .q-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+#hud-list .q-option {
+  padding: 3px 8px;
+  font: inherit;
+  font-size: 11px;
+  text-align: left;
+  color: var(--fg);
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  transition: border-color 140ms ease, color 140ms ease, background 140ms ease;
+}
+#hud-list .q-option:hover {
+  color: var(--bright);
+  border-color: var(--fg);
+  background: rgba(var(--fg-rgb), 0.08);
+}
+#hud-list .q-input {
+  width: 100%;
+  min-height: 46px;
+  max-height: 220px;
+  padding: 6px 7px;
+  font: inherit;
+  line-height: 1.4;
+  color: var(--bright);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  outline: none;
+  resize: none;
+  user-select: text;
+  -webkit-user-select: text;
+}
+#hud-list .q-input::placeholder {
+  color: var(--dim);
+}
+#hud-list .q-input:focus {
+  border-color: var(--fg);
+}
+#hud-list .q-foot {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 6px;
+}
+#hud-list :is(.q-send, .q-skip, .q-clear) {
+  padding: 4px 10px;
+  font: inherit;
+  font-size: 10px;
+  letter-spacing: 0.1em;
+  border: 1px solid transparent;
+  border-radius: 3px;
+  transition: background 140ms ease, color 140ms ease, border-color 140ms ease, transform 120ms ease;
+}
+#hud-list :is(.q-skip, .q-clear) {
+  color: var(--dim);
+}
+#hud-list :is(.q-skip, .q-clear):hover {
+  color: var(--bright);
+  border-color: var(--line);
+}
+#hud-list .q-send {
+  color: var(--bg);
+  background: var(--fg);
+}
+#hud-list .q-send:hover:not(:disabled) {
+  background: var(--bright);
+}
+#hud-list .q-send:active:not(:disabled) {
+  transform: scale(0.97);
+}
+#hud-list .q-send:disabled {
+  color: var(--dim);
+  background: transparent;
+  border-color: var(--line);
+  cursor: default;
+}
+#hud-list :is(.q-send, .q-skip, .q-clear, .q-option, .q-fold):focus-visible {
+  outline: 1px solid var(--bright);
+  outline-offset: 1px;
+}
+#hud-list .heading button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+/* answered and skipped ones, folded away under their own line */
+#hud-list .q-group {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 10px;
+  padding: 6px 10px 2px;
+  border-top: 1px dashed var(--line);
+}
+#hud-list .q-fold {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font: inherit;
+  font-size: 9.5px;
+  letter-spacing: 0.14em;
+  color: var(--dim);
+}
+#hud-list .q-fold:hover {
+  color: var(--bright);
+}
+#hud-list .q-item.closed {
+  border-left-color: var(--line);
+  background: none;
+  opacity: 0.75;
+}
+#hud-list .q-item.closed .q-text {
+  color: var(--fg);
+}
+#hud-list .q-answer {
+  margin: 0;
+  padding-left: 8px;
+  color: var(--bright);
+  border-left: 1px solid var(--fg);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+  -webkit-user-select: text;
+}
+@media (prefers-reduced-motion: reduce) {
+  #hud-list .q-item.flash {
+    animation: none;
+  }
+  #hud-list :is(.q-send, .q-option) {
+    transition: none;
+  }
+}

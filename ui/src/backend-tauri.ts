@@ -11,6 +11,8 @@ import type {
   Backend,
   PlanDoc,
   PlanOp,
+  QuestionDoc,
+  QuestionOp,
   BrainInfo,
   ChatChunk,
   CommandInfo,
@@ -387,6 +389,15 @@ export function createBackend(): Backend {
     },
     planConfigure(enabled, ask) {
       return invoke<void>("plan_configure", { enabled, ask });
+    },
+    questionsLoad(root) {
+      return invoke<QuestionDoc>("questions_load", { root });
+    },
+    questionsChange(root, op: QuestionOp) {
+      return invoke<QuestionDoc>("questions_change", { root, op });
+    },
+    onQuestionsChanged(listener) {
+      listen<{ root: string; by: string; added: number }>("questions-changed", (e) => listener(e.payload.root, e.payload.by, e.payload.added)).catch(report("listen questions"));
     },
     onPlanChanged(listener) {
       listen<{ root: string; by: string }>("plan-changed", (e) => listener(e.payload.root, e.payload.by)).catch(report("listen plans"));

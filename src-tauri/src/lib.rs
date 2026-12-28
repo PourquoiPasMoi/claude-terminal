@@ -25,6 +25,7 @@ mod link;
 mod live;
 mod notify;
 mod plans;
+mod questions;
 mod pty;
 mod rehome;
 mod runner;
@@ -253,6 +254,8 @@ pub fn run() {
             plans::plan_load,
             plans::plan_change,
             plans::plan_configure,
+            questions::questions_load,
+            questions::questions_change,
             brain::brain_sync,
             toolsync::toolsync_check,
             toolsync::toolsync_install,
