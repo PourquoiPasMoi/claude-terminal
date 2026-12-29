@@ -197,7 +197,7 @@ pub fn questions_change(app: AppHandle, root: String, op: QuestionOp) -> Result<
 pub(crate) fn instructions() -> &'static str {
     "\n- QUESTIONS tab: Claude Terminal has a QUESTIONS tab for each project, where the user answers your questions one by one. `project` is always your working directory (the project folder).\n\
      \x20 - When you have questions for the user (more than one, or one that can wait while you carry on), do not list them in your reply: add them with question_ask, one entry per question, each one clear on its own without the rest of your message, with `options` when there are a few clear choices. Then say in one short line that your questions are in the QUESTIONS tab.\n\
-     \x20 - Each answer comes back as a message in this conversation that starts with the question's id (\"Answer to Q3\"). Several can come one after the other. Meanwhile, do the work that does not depend on an answer, and do not repeat the questions in the chat.\n\
+     \x20 - Each answer comes back as a message in this conversation that starts with the question's id (\"Answer to Q3\"). Several can come one after the other, or together in one message that starts with \"Answers from the QUESTIONS tab:\" and lists each id with its answer. Meanwhile, do the work that does not depend on an answer, and do not repeat the questions in the chat.\n\
      \x20 - A single quick question in the middle of a back-and-forth can still be asked directly in the chat.\n\
      \x20 - Call question_read to see which questions are still open and what was answered (also after a new session starts, before asking again)."
 }

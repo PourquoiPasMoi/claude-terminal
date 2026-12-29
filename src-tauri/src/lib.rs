@@ -26,6 +26,7 @@ mod live;
 mod notify;
 mod plans;
 mod questions;
+mod web;
 mod pty;
 mod rehome;
 mod runner;
@@ -133,13 +134,20 @@ pub fn run() {
         .on_page_load(|webview, payload| {
             if webview.label() == "main" && payload.event() == PageLoadEvent::Started {
                 webview.state::<pty::PtyState>().kill_all();
+                web::close_all(webview.app_handle());
             }
         })
-        .invoke_handler(tauri::generate_handler![
+        .invoke_handler({
+            let commands: Box<dyn Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Sync> = Box::new(tauri::generate_handler![
             pty::pty_spawn,
+            pty::shell_spawn,
             pty::pty_write,
             pty::pty_resize,
             pty::pty_kill,
+            web::web_open,
+            web::web_place,
+            web::web_do,
+            web::web_close,
             pick_folder,
             default_cwd,
             chats::chats_dir,
@@ -275,7 +283,16 @@ pub fn run() {
             agents::agent_run_since,
             agents::agent_stop,
             agents::agent_answer,
-        ])
+            ]);
+            // The web pages shown in a pane are not the app: they get no commands.
+            move |invoke| {
+                if invoke.message.webview_ref().label().starts_with("web-") {
+                    invoke.resolver.reject("Not available to web pages.");
+                    return true;
+                }
+                commands(invoke)
+            }
+        })
         .build(tauri::generate_context!())
         .expect("error while building Claude Terminal")
         .run(|app, event| {

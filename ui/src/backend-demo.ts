@@ -274,6 +274,16 @@ export function createBackend(): Backend {
     async kill(id) {
       stop(id);
     },
+    async spawnShell(options) {
+      options.onData(encoder.encode("\x1b[2mDEMO MODE - your own command line runs here in the desktop app.\x1b[0m\r\n\r\n> "));
+      return ++nextId;
+    },
+    async webOpen() {},
+    async webPlace() {},
+    async webDo() {},
+    async webClose() {},
+    onWebPage() {},
+    onWebTitle() {},
     onHook(listener) {
       hookListener = listener;
     },

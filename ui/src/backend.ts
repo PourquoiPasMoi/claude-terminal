@@ -114,6 +114,16 @@ export interface SpawnOptions {
   onExit: (code: number) => void;
 }
 
+/** Where a pane's web page sits in the window, in CSS pixels. */
+export interface WebPlace {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export type WebAction = "back" | "forward" | "reload" | "stop" | "focus";
+
 export interface Totals {
   input: number;
   output: number;
@@ -871,6 +881,17 @@ export interface Backend {
   write(id: number, data: string): void;
   resize(id: number, cols: number, rows: number): void;
   kill(id: number): Promise<void>;
+  /** Start a command line of the user's own in `cwd` (the SHELL view); written to and ended like a session. */
+  spawnShell(options: Pick<SpawnOptions, "cols" | "rows" | "cwd" | "onData" | "onExit">): Promise<number>;
+  /** The WEB view: show an address in the page of pane `id`, laid over `place`. */
+  webOpen(id: number, url: string, place: WebPlace): Promise<void>;
+  /** Move the page, or hide it (null) while the pane is not showing it. */
+  webPlace(id: number, place: WebPlace | null): Promise<void>;
+  webDo(id: number, action: WebAction): Promise<void>;
+  webClose(id: number): Promise<void>;
+  /** A page started or finished loading an address. */
+  onWebPage(listener: (id: number, url: string, loading: boolean) => void): void;
+  onWebTitle(listener: (id: number, title: string) => void): void;
   onHook(listener: (event: HookEvent) => void): void;
   /** Files dropped on the window; x/y are CSS pixels. */
   onFileDrop(listener: (paths: string[], x: number, y: number) => void): void;

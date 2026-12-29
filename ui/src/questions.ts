@@ -37,6 +37,17 @@ function ago(ms: number): string {
   return new Date(ms).toLocaleDateString(undefined, { month: "short", day: "numeric" });
 }
 
+/** Answers written but not sent yet, kept across redraws, project changes and restarts. */
+const DRAFTS = "questionDrafts";
+
+function readDrafts(): Map<string, string> {
+  try {
+    return new Map(Object.entries(JSON.parse(localStorage.getItem(DRAFTS) ?? "{}") as Record<string, string>));
+  } catch {
+    return new Map();
+  }
+}
+
 /** The question in one line, short enough to quote in a message. */
 function quoted(text: string): string {
   const line = text.replace(/\s+/g, " ").trim();
@@ -54,6 +65,8 @@ export class QuestionsView {
   private loading = false;
   /** The answer boxes, kept from one drawing to the next so what is typed stays. */
   private boxes = new Map<string, HTMLTextAreaElement>();
+  /** What is written and not sent, by project and question: the boxes are filled from it. */
+  private drafts = readDrafts();
   private closedOpen = false;
   /** Questions that just arrived, flashed once. */
   private flash = new Set<string>();
@@ -86,6 +99,44 @@ export class QuestionsView {
     return true;
   }
 
+  private draftKey(id: string): string {
+    return `${keyOf(this.cwd)}|${id}`;
+  }
+
+  private saveDrafts(): void {
+    try {
+      localStorage.setItem(DRAFTS, JSON.stringify(Object.fromEntries(this.drafts)));
+    } catch {
+      /* kept for this run only */
+    }
+  }
+
+  private setDraft(id: string, text: string): void {
+    const key = this.draftKey(id);
+    if (text.trim()) this.drafts.set(key, text);
+    else if (!this.drafts.delete(key)) return;
+    this.saveDrafts();
+  }
+
+  /** What is written for a question: the box when it exists, else what was kept. */
+  private written(id: string): string {
+    return (this.boxes.get(id)?.value ?? this.drafts.get(this.draftKey(id)) ?? "").trim();
+  }
+
+  /** Forget what was written for questions of this project that are no longer open. */
+  private pruneDrafts(): void {
+    const prefix = `${keyOf(this.cwd)}|`;
+    const open = new Set(this.items().filter((q) => q.status === "open").map((q) => q.id));
+    let changed = false;
+    for (const key of [...this.drafts.keys()]) {
+      if (key.startsWith(prefix) && !open.has(key.slice(prefix.length))) {
+        this.drafts.delete(key);
+        changed = true;
+      }
+    }
+    if (changed) this.saveDrafts();
+  }
+
   private items(): Question[] {
     return this.doc && !("error" in this.doc) ? this.doc.items : [];
   }
@@ -96,7 +147,10 @@ export class QuestionsView {
     this.loading = true;
     try {
       const doc = await this.host.backend.questionsLoad(cwd);
-      if (cwd === this.cwd) this.doc = doc;
+      if (cwd === this.cwd) {
+        this.doc = doc;
+        this.pruneDrafts();
+      }
     } catch (err) {
       if (cwd === this.cwd) this.doc = { error: String(err) };
     } finally {
@@ -146,6 +200,11 @@ export class QuestionsView {
       );
     }
     for (const q of open) items.push(this.openRow(q));
+    if (open.length > 1) {
+      const bar = li("q-allbar");
+      bar.append(this.allButton(open));
+      items.push(bar);
+    }
     if (closed.length) {
       const head = li("q-group");
       const fold = button("q-fold", "", this.closedOpen ? "Hide them" : "Show them", () => {
@@ -166,13 +225,20 @@ export class QuestionsView {
     const label = document.createElement("span");
     label.textContent = open.length ? `QUESTIONS · ${open.length} OPEN` : "QUESTIONS";
     item.append(label);
-    const ready = open.filter((q) => this.boxes.get(q.id)?.value.trim());
-    if (open.length > 1) {
-      const all = button("", "REPLY ALL", "Send every answer you have written, in one message", () => void this.replyAll());
-      all.disabled = ready.length < 2;
-      item.append(all);
-    }
+    if (open.length > 1) item.append(this.allButton(open));
     return item;
+  }
+
+  /** Sends every answer written so far, as one message. */
+  private allButton(open: Question[]): HTMLButtonElement {
+    const all = button("q-all", "", "Send every answer you have written, together in one message", () => void this.replyAll());
+    this.labelAll(all, open.filter((q) => this.written(q.id)).length);
+    return all;
+  }
+
+  private labelAll(all: HTMLButtonElement, ready: number): void {
+    all.textContent = ready ? `SEND ${ready} ANSWER${ready === 1 ? "" : "S"}` : "SEND ALL ANSWERS";
+    all.disabled = ready === 0;
   }
 
   private box(q: Question): HTMLTextAreaElement {
@@ -184,14 +250,18 @@ export class QuestionsView {
     box.spellcheck = true;
     box.placeholder = "Your answer";
     box.setAttribute("aria-label", `Answer to ${q.id}`);
+    box.value = this.drafts.get(this.draftKey(q.id)) ?? "";
     const fit = () => {
       box!.style.height = "auto";
       box!.style.height = `${Math.min(220, box!.scrollHeight + 2)}px`;
     };
     box.addEventListener("input", () => {
       fit();
+      this.setDraft(q.id, box!.value);
       this.syncButtons();
     });
+    // A box filled from what was kept takes its height once it is on screen.
+    if (box.value) requestAnimationFrame(fit);
     box.addEventListener("keydown", (e) => {
       // Enter sends, Shift+Enter is a new line.
       if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
@@ -213,8 +283,7 @@ export class QuestionsView {
       const send = box.closest(".q-item")?.querySelector<HTMLButtonElement>(".q-send");
       if (send) send.disabled = !filled;
     }
-    const all = document.querySelector<HTMLButtonElement>("#hud-list .heading button");
-    if (all && all.textContent === "REPLY ALL") all.disabled = ready < 2;
+    for (const all of document.querySelectorAll<HTMLButtonElement>("#hud-list .q-all")) this.labelAll(all, ready);
   }
 
   private openRow(q: Question): HTMLElement {
@@ -258,7 +327,7 @@ export class QuestionsView {
 
     const foot = document.createElement("div");
     foot.className = "q-foot";
-    const skip = button("q-skip", "SKIP", "Leave this one unanswered and put it away", () => void this.change({ op: "skip", id: q.id }));
+    const skip = button("q-skip", "SKIP", "Leave this one unanswered and put it away", () => void this.close({ op: "skip", id: q.id }));
     const send = button("q-send", "REPLY", "Send this answer to the conversation (Enter)", () => void this.reply(q));
     send.disabled = !box.value.trim();
     foot.append(skip, send);
@@ -268,8 +337,8 @@ export class QuestionsView {
       showMenu(e, [
         { heading: q.id },
         { label: "Copy the question", action: () => void navigator.clipboard.writeText(q.text).catch(() => {}) },
-        { label: "Skip", action: () => void this.change({ op: "skip", id: q.id }) },
-        { label: "Remove", danger: true, action: () => void this.change({ op: "remove", id: q.id }) },
+        { label: "Skip", action: () => void this.close({ op: "skip", id: q.id }) },
+        { label: "Remove", danger: true, action: () => void this.close({ op: "remove", id: q.id }) },
       ]);
     });
     return row;
@@ -323,6 +392,13 @@ export class QuestionsView {
 
   // ---- actions -------------------------------------------------------------
 
+  /** Put an open question away, with what was written for it. */
+  private close(op: { op: "skip" | "remove"; id: string }): Promise<void> {
+    this.boxes.delete(op.id);
+    this.setDraft(op.id, "");
+    return this.change(op);
+  }
+
   private sent(text: string): boolean {
     if (this.host.send(text)) {
       this.problem = "";
@@ -334,10 +410,11 @@ export class QuestionsView {
   }
 
   private async reply(q: Question): Promise<void> {
-    const answer = this.boxes.get(q.id)?.value.trim();
+    const answer = this.written(q.id);
     if (!answer) return;
     if (!this.sent(`Answer to ${q.id} (QUESTIONS tab): "${quoted(q.text)}"\n${answer}`)) return;
     this.boxes.delete(q.id);
+    this.setDraft(q.id, "");
     await this.change({ op: "answer", id: q.id, answer });
     // On to the next one.
     const next = this.items().find((o) => o.status === "open");
@@ -347,13 +424,18 @@ export class QuestionsView {
   private async replyAll(): Promise<void> {
     const ready = this.items()
       .filter((q) => q.status === "open")
-      .map((q) => ({ q, answer: this.boxes.get(q.id)?.value.trim() ?? "" }))
+      .map((q) => ({ q, answer: this.written(q.id) }))
       .filter((r) => r.answer);
     if (!ready.length) return;
-    const text = ["Answers from the QUESTIONS tab:", ...ready.map((r) => `${r.q.id}: "${quoted(r.q.text)}"\n${r.answer}`)].join("\n\n");
+    // One answer goes as a single reply; several go together in one message.
+    const text =
+      ready.length === 1
+        ? `Answer to ${ready[0].q.id} (QUESTIONS tab): "${quoted(ready[0].q.text)}"\n${ready[0].answer}`
+        : ["Answers from the QUESTIONS tab:", ...ready.map((r) => `${r.q.id}: "${quoted(r.q.text)}"\n${r.answer}`)].join("\n\n");
     if (!this.sent(text)) return;
     for (const r of ready) {
       this.boxes.delete(r.q.id);
+      this.setDraft(r.q.id, "");
       await this.change({ op: "answer", id: r.q.id, answer: r.answer });
     }
   }

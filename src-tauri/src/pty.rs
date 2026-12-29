@@ -196,6 +196,73 @@ pub fn pty_spawn(
     if let Some(dir) = dir {
         cmd.cwd(dir);
     }
+    run_in_pty(app, &state, id, cmd, cols, rows, on_data, &resolved.display().to_string())
+}
+
+/// The user's own command line: PowerShell on Windows (7 when installed),
+/// the login shell elsewhere.
+fn shell_command() -> (CommandBuilder, String) {
+    #[cfg(windows)]
+    {
+        for name in ["pwsh", "powershell"] {
+            if let Some(path) = resolve_program(name) {
+                let mut cmd = CommandBuilder::new(&path);
+                cmd.arg("-NoLogo");
+                return (cmd, path.display().to_string());
+            }
+        }
+        let name = std::env::var("COMSPEC").unwrap_or_else(|_| "cmd.exe".to_string());
+        (CommandBuilder::new(&name), name)
+    }
+    #[cfg(not(windows))]
+    {
+        let name = std::env::var("SHELL")
+            .ok()
+            .filter(|s| Path::new(s).is_file())
+            .or_else(|| ["/bin/zsh", "/bin/bash"].iter().find(|s| Path::new(s).is_file()).map(|s| s.to_string()))
+            .unwrap_or_else(|| "/bin/sh".to_string());
+        let mut cmd = CommandBuilder::new(&name);
+        cmd.arg("-l");
+        (cmd, name)
+    }
+}
+
+/// Start a command line of the user's own in a new PTY, in `cwd`. It is
+/// written to, resized and ended like any other session.
+#[tauri::command(async)]
+pub fn shell_spawn(
+    app: AppHandle,
+    state: State<'_, PtyState>,
+    cols: u16,
+    rows: u16,
+    cwd: Option<String>,
+    on_data: Channel<InvokeResponseBody>,
+) -> Result<u32, String> {
+    let id = state.next_id.fetch_add(1, Ordering::Relaxed) + 1;
+    let (mut cmd, name) = shell_command();
+    let dir = cwd
+        .map(PathBuf::from)
+        .filter(|p| p.is_dir())
+        .or_else(|| std::env::var_os("USERPROFILE").map(PathBuf::from))
+        .or_else(|| std::env::var_os("HOME").map(PathBuf::from));
+    if let Some(dir) = dir {
+        cmd.cwd(dir);
+    }
+    run_in_pty(app, &state, id, cmd, cols, rows, on_data, &name)
+}
+
+/// Open a PTY, start `cmd` in it and pass its output to the UI.
+#[allow(clippy::too_many_arguments)]
+fn run_in_pty(
+    app: AppHandle,
+    state: &PtyState,
+    id: u32,
+    mut cmd: CommandBuilder,
+    cols: u16,
+    rows: u16,
+    on_data: Channel<InvokeResponseBody>,
+    name: &str,
+) -> Result<u32, String> {
     cmd.env("TERM", "xterm-256color");
     cmd.env("COLORTERM", "truecolor");
     cmd.env("TERM_PROGRAM", "ClaudeTerminal");
@@ -212,7 +279,7 @@ pub fn pty_spawn(
     let mut child = pair
         .slave
         .spawn_command(cmd)
-        .map_err(|e| format!("Could not start {}: {e}", resolved.display()))?;
+        .map_err(|e| format!("Could not start {name}: {e}"))?;
     drop(pair.slave);
 
     let mut reader = pair

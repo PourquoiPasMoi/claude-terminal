@@ -2179,6 +2179,39 @@ input.switch.danger:checked::after {
   opacity: 0.4;
   cursor: default;
 }
+/* every written answer in one message, under the last question */
+#hud-list .q-allbar {
+  display: flex;
+  padding: 2px 10px 10px;
+}
+#hud-list .q-allbar .q-all {
+  flex: 1;
+  padding: 7px 10px;
+  font: inherit;
+  font-size: 10.5px;
+  letter-spacing: 0.1em;
+  color: var(--bg);
+  background: var(--fg);
+  border: 1px solid transparent;
+  border-radius: 3px;
+  transition: background 140ms ease, color 140ms ease, border-color 140ms ease, transform 120ms ease;
+}
+#hud-list .q-allbar .q-all:hover:not(:disabled) {
+  background: var(--bright);
+}
+#hud-list .q-allbar .q-all:active:not(:disabled) {
+  transform: scale(0.99);
+}
+#hud-list .q-allbar .q-all:disabled {
+  color: var(--dim);
+  background: transparent;
+  border-color: var(--line);
+  cursor: default;
+}
+#hud-list .q-allbar .q-all:focus-visible {
+  outline: 1px solid var(--bright);
+  outline-offset: 1px;
+}
 /* answered and skipped ones, folded away under their own line */
 #hud-list .q-group {
   display: flex;

@@ -1,0 +1,202 @@
+/* SHELL and WEB views of a pane: a command line of your own, and a web page. */
+.shell-page,
+.web-page {
+  display: none;
+}
+.pane.shell-on .shell-page,
+.pane.web-on .web-page {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 0;
+  min-height: 60px;
+  min-width: 0;
+  animation: plan-page-in 220ms var(--ease-out, cubic-bezier(0.16, 1, 0.3, 1));
+}
+.pane:is(.shell-on, .web-on) .term-box {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  pointer-events: none;
+  z-index: -1;
+}
+.pane:is(.shell-on, .web-on) :is(.chat, .attach, .work, .work-divider, .pane-work-btn, .map, .plan-page, .repo-page) {
+  display: none !important;
+}
+
+/* ---- SHELL ---- */
+.shell-term {
+  flex: 1 1 0;
+  min-height: 0;
+  padding: 8px 4px 6px 12px;
+  overflow: hidden;
+}
+.shell-term .xterm,
+.shell-term .xterm-viewport {
+  height: 100%;
+}
+
+/* ---- WEB ---- */
+.web-bar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--line);
+  position: relative;
+}
+.web-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  color: var(--fg);
+  border: 1px solid transparent;
+  border-radius: 4px;
+  transition: background 140ms ease, color 140ms ease, transform 120ms ease;
+}
+.web-btn:hover:not(:disabled) {
+  color: var(--bright);
+  background: rgba(var(--fg-rgb), 0.12);
+}
+.web-btn:active:not(:disabled) {
+  transform: scale(0.94);
+}
+.web-btn:disabled {
+  color: var(--dim);
+  opacity: 0.5;
+  cursor: default;
+}
+.web-btn:focus-visible,
+.web-recent:focus-visible {
+  outline: 1px solid var(--bright);
+  outline-offset: 1px;
+}
+/* The fold arrow points right: turned round for Back. */
+.web-back svg {
+  transform: rotate(180deg);
+}
+.web-url {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 28px;
+  padding: 0 10px;
+  font: inherit;
+  font-size: 12.5px;
+  color: var(--bright);
+  background: rgba(var(--fg-rgb), 0.06);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  outline: none;
+  transition: border-color 140ms ease, background 140ms ease;
+}
+.web-url::placeholder {
+  color: var(--dim);
+}
+.web-url:focus {
+  border-color: var(--fg);
+  background: transparent;
+}
+/* A thin line under the bar while a page loads. */
+.web-bar::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 2px;
+  background: var(--fg);
+  transform: scaleX(0);
+  transform-origin: left;
+  opacity: 0;
+}
+.web-page.loading .web-bar::after {
+  opacity: 1;
+  animation: web-loading 1.4s ease-in-out infinite;
+}
+@keyframes web-loading {
+  0% {
+    transform: scaleX(0);
+    transform-origin: left;
+  }
+  50% {
+    transform: scaleX(1);
+    transform-origin: left;
+  }
+  50.01% {
+    transform: scaleX(1);
+    transform-origin: right;
+  }
+  100% {
+    transform: scaleX(0);
+    transform-origin: right;
+  }
+}
+.web-stage {
+  flex: 1 1 0;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: auto;
+}
+.web-note {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  width: min(460px, 100% - 40px);
+  padding: 20px 0;
+  color: var(--fg);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.web-note p {
+  margin: 0 0 6px;
+}
+.web-note.quiet {
+  align-items: center;
+  color: var(--dim);
+  text-align: center;
+}
+.web-note.error {
+  color: var(--alert, #ff6b6b);
+}
+.web-note small {
+  margin-top: 8px;
+  font-size: 10px;
+  letter-spacing: 0.1em;
+  color: var(--dim);
+}
+.web-recent {
+  max-width: 100%;
+  padding: 4px 8px;
+  font: inherit;
+  font-size: 12.5px;
+  color: var(--bright);
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  transition: background 140ms ease, border-color 140ms ease;
+}
+.web-recent:hover {
+  background: rgba(var(--fg-rgb), 0.1);
+  border-color: var(--fg);
+}
+@media (prefers-reduced-motion: reduce) {
+  .pane.shell-on .shell-page,
+  .pane.web-on .web-page {
+    animation: none;
+  }
+  .web-page.loading .web-bar::after {
+    animation: none;
+    transform: scaleX(1);
+  }
+  .web-btn {
+    transition: none;
+  }
+}

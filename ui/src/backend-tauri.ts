@@ -122,6 +122,35 @@ export function createBackend(): Backend {
       return invoke<void>("pty_kill", { id });
     },
 
+    spawnShell({ cols, rows, cwd, onData, onExit }) {
+      const channel = new Channel<PtyMessage>();
+      channel.onmessage = (message) => {
+        if (message instanceof ArrayBuffer) onData(new Uint8Array(message));
+        else if (Array.isArray(message)) onData(Uint8Array.from(message));
+        else onExit(message.exit);
+      };
+      return invoke<number>("shell_spawn", { cols, rows, cwd, onData: channel });
+    },
+
+    webOpen(id, url, place) {
+      return invoke<void>("web_open", { id, url, place });
+    },
+    webPlace(id, place) {
+      return invoke<void>("web_place", { id, place });
+    },
+    webDo(id, action) {
+      return invoke<void>("web_do", { id, action });
+    },
+    webClose(id) {
+      return invoke<void>("web_close", { id });
+    },
+    onWebPage(listener) {
+      listen<{ id: number; url: string; loading: boolean }>("web-page", (e) => listener(e.payload.id, e.payload.url, e.payload.loading)).catch(report("listen web"));
+    },
+    onWebTitle(listener) {
+      listen<{ id: number; title: string }>("web-title", (e) => listener(e.payload.id, e.payload.title)).catch(report("listen web"));
+    },
+
     onHook(listener) {
       listen<HookEvent>("claude-hook", (event) => listener(event.payload)).catch(report("listen"));
     },

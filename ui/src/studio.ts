@@ -483,13 +483,13 @@ export class Studio {
     if (!head || head.querySelector(".st-seg")) return;
     const modes = [...head.querySelectorAll<HTMLElement>(".pane-mode-btn")];
     if (!modes.length) return;
-    const names = ["Chat", "Terminal", "Map", "Plan", "Local", "GitHub"];
+    const names = ["Chat", "Terminal", "Map", "Plan", "Local", "GitHub", "Shell", "Web"];
     const seg = document.createElement("div");
     seg.className = "st-seg";
     seg.setAttribute("role", "group");
     seg.setAttribute("aria-label", "View");
     modes[0].before(seg);
-    const keys = ["chat", "terminal", "map", "plan", "local", "github"];
+    const keys = ["chat", "terminal", "map", "plan", "local", "github", "keyboard", "globe"];
     modes.forEach((b, i) => {
       const old = b.querySelector("svg");
       if (old && keys[i]) old.replaceWith(glyph(keys[i], 15));

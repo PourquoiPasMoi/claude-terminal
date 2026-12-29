@@ -23,6 +23,9 @@ import { openTrace } from "./agenttrace";
 import { filesToItems, sizeLabel } from "./filedrop";
 import { fileIcon } from "./complete";
 import { atRef, commandOf, isInside, resolveRef, route } from "./refs";
+import { ShellView } from "./shell";
+import { WebPage } from "./webpage";
+import "./shellweb.css";
 
 export interface PaneHost {
   backend: Backend;
@@ -84,6 +87,8 @@ const ICONS = {
   local: headIcon("local", "LOCAL"),
   github: headIcon("github", "GITHUB"),
   plan: headIcon("plan", "PLAN"),
+  shell: headIcon("keyboard", "SHELL"),
+  web: headIcon("globe", "WEB"),
 };
 
 // Escape sequences and control characters, removed before counting text.
@@ -173,6 +178,12 @@ export class Pane {
   private localButton!: HTMLButtonElement;
   private githubButton!: HTMLButtonElement;
   private repo: RepoView | null = null;
+  private shellButton!: HTMLButtonElement;
+  private webButton!: HTMLButtonElement;
+  /** A command line of the user's own, made the first time SHELL is pressed. */
+  private shell: ShellView | null = null;
+  /** A web page next to the work, made the first time WEB is pressed. */
+  private web: WebPage | null = null;
   private body!: HTMLElement;
   private chatTimer = 0;
   private remoteButton!: HTMLButtonElement;
@@ -274,6 +285,10 @@ export class Pane {
     this.githubButton = button(ICONS.github, "GitHub: the real repository online, as GitHub shows it", () => this.showRepo("github"));
     this.localButton.classList.add("pane-mode-btn", "pane-project-only");
     this.githubButton.classList.add("pane-mode-btn", "pane-project-only");
+    this.shellButton = button(ICONS.shell, "Shell: a command line of your own in this folder", () => this.showShell());
+    this.webButton = button(ICONS.web, "Web: open a web page here", () => this.showWeb());
+    this.shellButton.classList.add("pane-mode-btn");
+    this.webButton.classList.add("pane-mode-btn");
     this.remoteButton = button(ICONS.remote, "Remote Control", () => this.toggleRemote());
     this.remoteButton.classList.add("pane-remote-btn");
     this.drawRemote();
@@ -474,6 +489,7 @@ export class Pane {
     if (isMapFull(this.el)) this.leaveMapFull();
     this.autoTerminal = false;
     this.answeredTicks = 0;
+    this.leaveOwnViews();
     this.el.classList.remove("map-on", "plan-on", "repo-on");
     this.repo?.hide();
     this.pressRepo(null);
@@ -522,6 +538,7 @@ export class Pane {
       this.body.insertBefore(this.map.el, this.tray);
     }
     this.autoTerminal = false;
+    this.leaveOwnViews();
     this.el.classList.remove("plan-on", "repo-on");
     this.repo?.hide();
     this.pressRepo(null);
@@ -557,6 +574,7 @@ export class Pane {
       });
     }
     this.autoTerminal = false;
+    this.leaveOwnViews();
     this.el.classList.remove("map-on", "repo-on");
     this.repo?.hide();
     this.pressRepo(null);
@@ -582,6 +600,7 @@ export class Pane {
       this.body.insertBefore(this.repo.el, this.tray);
     }
     this.autoTerminal = false;
+    this.leaveOwnViews();
     this.el.classList.remove("map-on", "plan-on");
     this.el.classList.add("repo-on");
     this.chatButton.setAttribute("aria-pressed", "false");
@@ -590,6 +609,50 @@ export class Pane {
     this.planButton.setAttribute("aria-pressed", "false");
     this.pressRepo(mode);
     this.repo.open(this.cwd, mode);
+  }
+
+  /** SHELL and WEB give the pane back to another view. */
+  private leaveOwnViews(): void {
+    this.el.classList.remove("shell-on", "web-on");
+    this.web?.setOn(false);
+    this.shellButton.setAttribute("aria-pressed", "false");
+    this.webButton.setAttribute("aria-pressed", "false");
+  }
+
+  /** The other views step aside for SHELL or WEB (Claude keeps running behind them). */
+  private enterOwnView(which: "shell-on" | "web-on"): void {
+    if (isMapFull(this.el)) this.leaveMapFull();
+    this.autoTerminal = false;
+    this.leaveOwnViews();
+    this.el.classList.remove("map-on", "plan-on", "repo-on");
+    this.repo?.hide();
+    this.pressRepo(null);
+    for (const b of [this.chatButton, this.termButton, this.mapButton, this.planButton]) b.setAttribute("aria-pressed", "false");
+    this.el.classList.add(which);
+  }
+
+  /** A command line of your own in this pane's folder. */
+  showShell(): void {
+    if (!this.shell) {
+      this.shell = new ShellView({ backend: this.host.backend, theme: () => this.host.theme, cwd: () => this.cwd });
+      this.body.insertBefore(this.shell.el, this.tray);
+    }
+    this.enterOwnView("shell-on");
+    this.shellButton.setAttribute("aria-pressed", "true");
+    this.shell.show();
+  }
+
+  /** A web page in this pane; `url` opens that address. */
+  showWeb(url?: string): void {
+    if (!this.web) {
+      this.web = new WebPage({ backend: this.host.backend, cwd: () => this.cwd });
+      this.body.insertBefore(this.web.el, this.tray);
+    }
+    this.enterOwnView("web-on");
+    this.webButton.setAttribute("aria-pressed", "true");
+    this.web.setOn(true);
+    if (url) this.web.go(url);
+    else this.web.focus();
   }
 
   private pressRepo(mode: RepoMode | null): void {
@@ -792,7 +855,9 @@ export class Pane {
   }
 
   focus(): void {
-    if (this.el.classList.contains("map-on")) this.map?.focus();
+    if (this.el.classList.contains("shell-on")) this.shell?.focus();
+    else if (this.el.classList.contains("web-on")) this.web?.focus();
+    else if (this.el.classList.contains("map-on")) this.map?.focus();
     else if (this.el.classList.contains("plan-on")) this.plan?.el.focus();
     else if (this.el.classList.contains("repo-on")) this.repo?.el.focus();
     else if (this.el.classList.contains("chat-on")) this.chat.focus();
@@ -822,6 +887,7 @@ export class Pane {
   /** The theme or font changed. */
   restyle(): void {
     this.view.restyle(this.host.theme);
+    this.shell?.restyle();
   }
 
   /** Send a message to Claude as if it was typed in the chat. False when no session runs. */
@@ -949,6 +1015,7 @@ export class Pane {
       this.model.setCwd(cwd);
       this.showCwd();
       if (this.el.classList.contains("map-on")) void this.map?.open(cwd);
+      this.shell?.folderChanged();
       if (this.el.classList.contains("plan-on")) this.showPlan();
     }
     void this.start();
@@ -1230,6 +1297,8 @@ Thinking effort: ${effort}
     window.clearInterval(this.chatTimer);
     await this.stop();
     this.clearImages();
+    this.web?.dispose();
+    await this.shell?.dispose();
     this.view.dispose();
     this.el.remove();
   }
@@ -1334,6 +1403,7 @@ Thinking effort: ${effort}
     this.model.setCwd(picked);
     this.showCwd();
     if (this.el.classList.contains("map-on")) void this.map?.open(picked);
+    this.shell?.folderChanged();
     if (this.el.classList.contains("plan-on")) this.showPlan();
     this.host.cwdChanged(this);
     await this.stop();
