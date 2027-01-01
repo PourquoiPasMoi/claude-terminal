@@ -295,8 +295,8 @@ impl Drop for Job {
 }
 
 /// A started process and what it starts in turn.
-struct Tree {
-    child: Child,
+pub(crate) struct Tree {
+    pub(crate) child: Child,
     ended: Option<bool>,
     #[cfg(windows)]
     job: Option<Job>,
@@ -305,7 +305,7 @@ struct Tree {
 impl Tree {
     /// `whole`: what the process starts is ended with it. Not for a sign-in,
     /// which may be what opens the browser.
-    fn spawn(command: &mut Command, whole: bool) -> io::Result<Self> {
+    pub(crate) fn spawn(command: &mut Command, whole: bool) -> io::Result<Self> {
         #[cfg(windows)]
         {
             use std::os::windows::process::CommandExt;
@@ -330,7 +330,7 @@ impl Tree {
     }
 
     /// None while it runs, then whether it ended well.
-    fn ended(&mut self) -> Option<bool> {
+    pub(crate) fn ended(&mut self) -> Option<bool> {
         if self.ended.is_none() {
             self.ended = match self.child.try_wait() {
                 Ok(None) => None,
@@ -341,7 +341,7 @@ impl Tree {
         self.ended
     }
 
-    fn kill(&mut self) {
+    pub(crate) fn kill(&mut self) {
         #[cfg(windows)]
         if let Some(job) = &self.job {
             job.end();
@@ -1704,6 +1704,12 @@ pub(crate) fn pane_event(app: &AppHandle, pane: u32, transcript: Option<&str>) {
     }
 }
 
+/// The folder and the conversation a pane is working on, when known.
+pub(crate) fn pane_place(app: &AppHandle, pane: Option<u32>) -> (String, String) {
+    let place = pane.and_then(|id| app.try_state::<Agents>().and_then(|a| lock(&a.0.panes).get(&id).cloned())).unwrap_or_default();
+    (place.dir.map(|d| d.to_string_lossy().into_owned()).unwrap_or_default(), place.conversation)
+}
+
 /// End everything started here (the app is closing).
 pub(crate) fn stop_all(app: &AppHandle) {
     if let Some(agents) = app.try_state::<Agents>() {
@@ -2116,27 +2122,31 @@ mod tests {
     #[test]
     fn refused_and_unanswered_runs_never_start() {
         let (inner, root, _) = agents("deny");
-        let mut inner = Arc::into_inner(inner).unwrap();
-        inner.patience = Duration::from_millis(400);
-        let inner = Arc::new(inner);
         let no = inner.start(&FAKE, 3, "one", false).unwrap();
         inner.answer(&no.id, false, true).unwrap();
         let no = inner.wait(&no.id, Duration::from_secs(5)).unwrap();
         assert_eq!(no.status, "denied");
         assert!(told(&no).contains("did not allow"));
-        let late = inner.start(&FAKE, 3, "two", false).unwrap();
-        assert_eq!(late.status, "waiting", "a refusal is not remembered as a yes");
-        let late = inner.wait(&late.id, Duration::from_secs(5)).unwrap();
+        // Only here is the time to answer short: a slow computer must not run out of it elsewhere.
+        let (hasty, other, _) = agents("late");
+        let mut hasty = Arc::into_inner(hasty).unwrap();
+        hasty.patience = Duration::from_millis(400);
+        let hasty = Arc::new(hasty);
+        assert_eq!(inner.start(&FAKE, 3, "two", false).unwrap().status, "waiting", "a refusal is not remembered as a yes");
+        let late = hasty.start(&FAKE, 3, "two", false).unwrap();
+        assert_eq!(late.status, "waiting");
+        let late = hasty.wait(&late.id, Duration::from_secs(60)).unwrap();
         assert_eq!(late.status, "denied");
         assert!(told(&late).contains("Nobody answered"));
-        assert!(inner.answer(&late.id, true, false).is_err());
+        assert!(hasty.answer(&late.id, true, false).is_err());
         assert_eq!(rows_since(&late, 0).unwrap().entries.last().unwrap().kind, "note");
         // Too many questions at once are not taken on.
-        for _ in 0..MAX_RUNNING {
+        for _ in 1..MAX_RUNNING {
             inner.start(&FAKE, 3, "more", false).unwrap();
         }
         assert!(inner.start(&FAKE, 3, "more", false).is_err());
         let _ = fs::remove_dir_all(root);
+        let _ = fs::remove_dir_all(other);
     }
 
     #[test]

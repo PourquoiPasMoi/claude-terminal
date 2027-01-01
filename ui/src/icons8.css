@@ -244,6 +244,10 @@
   -webkit-mask-image: -webkit-image-set(url("./icons8/keyboard.png") 1x, url("./icons8/keyboard@2x.png") 2x);
   mask-image: image-set(url("./icons8/keyboard.png") 1x, url("./icons8/keyboard@2x.png") 2x);
 }
+.i8-pause {
+  -webkit-mask-image: -webkit-image-set(url("./icons8/pause.png") 1x, url("./icons8/pause@2x.png") 2x);
+  mask-image: image-set(url("./icons8/pause.png") 1x, url("./icons8/pause@2x.png") 2x);
+}
 .i8-stop {
   -webkit-mask-image: -webkit-image-set(url("./icons8/stop.png") 1x, url("./icons8/stop@2x.png") 2x);
   mask-image: image-set(url("./icons8/stop.png") 1x, url("./icons8/stop@2x.png") 2x);

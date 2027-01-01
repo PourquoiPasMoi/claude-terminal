@@ -1,8 +1,8 @@
-import type { Backend, BrainInfo, NowReport, Peer, ProjectSync, RemoteIndex, SessionInfo, SyncProgress, SyncReport, ToolItem, ToolReport } from "./backend";
+import type { Backend, BrainInfo, Consolidated, LearnProgress, LearnStage, NowReport, Peer, ProjectSync, RemoteIndex, SessionInfo, SyncProgress, SyncReport, ToolItem, ToolReport } from "./backend";
 import { Dialog } from "./dialog";
 import { LinkFlows } from "./link";
 import { isMac } from "./platform";
-import { pref, watchPrefs } from "./prefs";
+import { pref, setPref, watchPrefs } from "./prefs";
 import { buildMark, nowSummary, type FileSyncMark } from "./syncmark";
 import { Transfers } from "./transfer";
 
@@ -30,6 +30,25 @@ export interface NetworkHost {
   startWith(cwd: string, prompt: string, terminal?: boolean): void;
   /** Claude is working in a terminal: files and conversations change, so sync keeps a quick pace. */
   busy(): boolean;
+}
+
+/** Learning from the conversations of before, as far as it is. */
+export interface PastRun {
+  /** Running, or paused or over. */
+  on: boolean;
+  /** Model calls made, and how many there will be (0: not counted yet). */
+  done: number;
+  total: number;
+  /** The project read last, and what came of it or went wrong. */
+  project: string;
+  said: string;
+  failed: boolean;
+  /** Tokens used by this run. */
+  input: number;
+  output: number;
+  stage: LearnStage;
+  /** When it was started, 0 when that is not known. */
+  since: number;
 }
 
 /** A project another computer has. */
@@ -128,10 +147,13 @@ export class Network {
   brainSynced: { at: number; pulled: number; pushed: number } | null = null;
   private applying = false;
   private learning = false;
-  /** Past conversations are being caught up on. */
-  past = false;
+  /** Going through the past conversations: how far it is. Null when nobody started it. */
+  past: PastRun | null = null;
+  /** Notes about the same thing being put together, when only that was asked for. */
+  merging: { done: number; total: number } | null = null;
+  private mergedAt = 0;
   /** The last background review of a finished conversation. */
-  learned: { at: number; project: string; said: string; changed: number; waiting: number; failed: boolean } | null = null;
+  learned: { at: number; project: string; said: string; changed: number; waiting: number; failed: boolean; problem: string } | null = null;
   /** Projects whose files are kept the same on the connected computers. */
   synced: ProjectSync[] = [];
   private filesBusy = false;
@@ -147,6 +169,8 @@ export class Network {
   readonly flows: LinkFlows;
   /** Listener for the Settings page. */
   onChange: () => void = () => {};
+  /** And for whoever else shows some of this while it is open. */
+  readonly watchers = new Set<() => void>();
 
   constructor(private host: NetworkHost) {
     this.transfers = new Transfers({
@@ -169,13 +193,14 @@ export class Network {
     host.backend.onFilesyncProgress((p) => this.progress(p));
     void host.backend
       .learnConfigure(learnOn())
-      .then(() => host.backend.learnPastOn())
-      .then((on) => {
-        this.past = on;
-        this.onChange();
-        if (on) void this.learn();
+      .then(() => host.backend.learnPastState())
+      .then((p) => {
+        // Running when the app was closed: it goes on by itself. Paused: the Learn panel offers to resume it.
+        if (p && !this.past) this.past = { on: p.on, done: p.done, total: p.total, project: "", said: p.why, failed: !!p.why, input: p.inputTokens, output: p.outputTokens, stage: p.stage ?? "", since: Number(pref("learnSince")) || 0 };
+        this.tell();
       })
       .catch(() => {});
+    host.backend.onLearnProgress((p) => void this.pastMoved(p));
     host.backend.onFilesyncChanged(() => {
       this.heat();
       void this.loadSynced();
@@ -184,13 +209,18 @@ export class Network {
     void this.configureBrain();
     watchPrefs((key) => {
       if (key === "netTools") void this.syncTools();
-      if (key === "netLearn") void this.host.backend.learnConfigure(learnOn()).then(() => this.onChange());
+      if (key === "netLearn") void this.host.backend.learnConfigure(learnOn()).then(() => this.tell());
       if (key === "netBrain" || key === "netBrainDir") void this.configureBrain();
       if (key === "netSyncMode") void this.applyMode();
       if (key === "netSync") void this.apply(true);
       else if (key === "netName" || key === "netInternet") void this.apply(false);
     });
     void this.apply(true);
+  }
+
+  private tell(): void {
+    this.onChange();
+    for (const watcher of this.watchers) watcher();
   }
 
   get isRunning(): boolean {
@@ -224,7 +254,7 @@ export class Network {
       void this.pull();
     }
     this.host.redraw();
-    this.onChange();
+    this.tell();
   }
 
   /**
@@ -249,7 +279,7 @@ export class Network {
       this.peers = [];
       this.indexes.clear();
       this.host.synced();
-      this.onChange();
+      this.tell();
       return;
     }
     const name = pref("netName") || (await backend.hostname().catch(() => "This computer"));
@@ -263,7 +293,7 @@ export class Network {
       this.running = false;
       this.startError = String(err);
     }
-    this.onChange();
+    this.tell();
   }
 
   /**
@@ -277,51 +307,85 @@ export class Network {
     try {
       const r = await this.host.backend.learnRun();
       if (r.reviewed) {
-        this.learned = { at: Date.now(), project: r.reviewed, said: r.said, changed: r.changed, waiting: r.waiting, failed: r.failed };
+        this.learned = { at: Date.now(), project: r.reviewed, said: r.said, changed: r.changed, waiting: r.waiting, failed: r.failed, problem: r.problem };
         if (r.changed) void this.syncBrain();
         more = r.waiting > 0 && !r.failed;
       }
-      this.past = await this.host.backend.learnPastOn();
     } catch {
       /* next time */
     }
     this.learning = false;
-    this.onChange();
+    this.tell();
     // A backlog is gone through one after the other, with a short breath in between.
     if (more) window.setTimeout(() => void this.learn(), 15_000);
   }
 
-  /** Go through the conversations from before learning was turned on (after saying what it costs), or stop. */
-  async learnPast(): Promise<void> {
-    const { backend } = this.host;
-    if (this.past) {
-      await backend.learnPast(false).catch(() => {});
-      this.past = false;
-      this.onChange();
-      return;
+  /** Start on the conversations from before learning was turned on, in these project folders. */
+  async startPast(start: () => Promise<unknown>): Promise<void> {
+    const since = Date.now();
+    await start();
+    setPref("learnSince", String(since));
+    // Something may have been said of it already.
+    if (!this.past?.on) this.past = { on: true, done: 0, total: 0, project: "", said: "", failed: false, input: 0, output: 0, stage: "", since };
+    else this.past.since = since;
+    this.tell();
+  }
+
+  /** Put notes about the same thing together, and nothing else. */
+  async mergeAlike(calls: number): Promise<Consolidated> {
+    this.merging = { done: 0, total: calls };
+    this.tell();
+    try {
+      return await this.host.backend.brainConsolidate(false);
+    } finally {
+      this.merging = null;
+      this.mergedAt = Date.now();
+      this.tell();
     }
-    const [talks, projects] = await backend.learnPastCount().catch(() => [0, 0] as [number, number]);
-    const dialog = new Dialog("LEARN FROM PAST CONVERSATIONS");
-    if (!talks) {
-      dialog.text("There is no earlier conversation on this computer left to learn from.");
-      dialog.button("CLOSE", "primary", () => dialog.close());
-      return;
+  }
+
+  /** Pause it (the call being made is finished), or go on. */
+  async holdPast(hold: boolean): Promise<void> {
+    await this.host.backend.learnPast(!hold);
+    if (this.past) this.past = { ...this.past, on: !hold, failed: false };
+    this.tell();
+  }
+
+  /** Put a finished or paused run out of sight. */
+  clearPast(): void {
+    this.past = null;
+    this.tell();
+  }
+
+  private async pastMoved(p: LearnProgress): Promise<void> {
+    if (this.merging) {
+      this.merging = { done: p.done, total: p.total };
+      return this.tell();
     }
-    dialog.text(
-      `${talks} earlier conversation(s) in ${projects} project(s) on this computer have never been reviewed. They are read one after the other, oldest first, in the background, and what is worth remembering goes into the memory.`,
-    );
-    dialog.text(
-      `Each one is a short run of Claude (Sonnet), usually under a minute, so all of them take about ${Math.max(1, Math.round((talks * 1.2) / 60))} hour(s) and use a noticeable part of your plan's Sonnet allowance. You can stop at any time and keep what was learned. Conversations held on your other computer are learned from there: press this on it too.`,
-    );
-    dialog.button("START", "primary", () => {
-      dialog.close();
-      void backend.learnPast(true).then(() => {
-        this.past = true;
-        this.onChange();
-        void this.learn();
-      });
-    });
-    dialog.button("CANCEL", "", () => dialog.close());
+    // The last word about that may come after its answer.
+    if (!this.past && Date.now() - this.mergedAt < 5000) return;
+    const was = this.past;
+    const on = p.stage ? p.stage !== "done" : p.done < p.total;
+    this.past = {
+      on,
+      done: p.done,
+      // While the computers meet, the calls are not counted yet.
+      total: p.stage === "join" ? 0 : p.total,
+      project: p.project || (was?.project ?? ""),
+      said: p.summary || (was?.said ?? ""),
+      failed: p.failed,
+      input: (was?.input ?? 0) + p.inputTokens,
+      output: (was?.output ?? 0) + p.outputTokens,
+      stage: p.stage ?? (on ? "learn" : "done"),
+      since: was?.since ?? (Number(pref("learnSince")) || 0),
+    };
+    this.tell();
+    // It pauses by itself when it keeps failing.
+    const still = await this.host.backend.learnPastOn().catch(() => false);
+    if (this.past && this.past.on !== still) {
+      this.past = { ...this.past, on: still };
+      this.tell();
+    }
   }
 
   // ---- projects whose files are kept in sync ---------------------------------------
@@ -345,7 +409,7 @@ export class Network {
     const changed = sig(list) !== sig(this.synced);
     this.synced = list;
     if (changed) this.host.redraw();
-    this.onChange();
+    this.tell();
   }
 
   private async loadSynced(): Promise<void> {
@@ -395,7 +459,7 @@ export class Network {
     if (p.stage === "done") this.syncingNow.delete(p.key);
     else if (this.syncingNow.has(p.key)) this.syncingNow.set(p.key, { peer: p.peer, stage: p.stage });
     this.host.redraw();
-    this.onChange();
+    this.tell();
   }
 
   /**
@@ -423,7 +487,7 @@ export class Network {
     this.syncingNow.set(key, { peer: "", stage: "files" });
     this.heat();
     this.host.redraw();
-    this.onChange();
+    this.tell();
     void this.host.backend
       .projectSyncNow(path, this.host.folders())
       .then((report) => {
@@ -437,7 +501,7 @@ export class Network {
         void this.loadSynced();
         this.host.synced();
         this.host.redraw();
-        this.onChange();
+        this.tell();
       });
   }
 
@@ -500,7 +564,7 @@ export class Network {
     // The badge calms down at once; the backend confirms below.
     this.synced = this.synced.map((p) => (p.key === key ? { ...p, status: { ...p.status, conflicts: [] } } : p));
     this.host.redraw();
-    this.onChange();
+    this.tell();
     void this.host.backend
       .filesyncDismiss(key)
       .then(() => this.loadSynced())
@@ -547,7 +611,7 @@ export class Network {
         void this.syncTools();
         void this.pull();
       }
-      this.onChange();
+      this.tell();
     } catch {
       /* try again */
     }
@@ -585,11 +649,11 @@ export class Network {
       const report = await this.host.backend.netsyncSync(this.host.folders());
       this.lastReport = { at: Date.now(), report };
       if (report.files) this.host.synced();
-      this.onChange();
+      this.tell();
       return report;
     } catch (err) {
       this.lastReport = { at: Date.now(), report: { computers: 0, files: 0, bytes: 0, errors: [String(err)] } };
-      this.onChange();
+      this.tell();
       return null;
     } finally {
       this.pulling = false;
@@ -610,7 +674,7 @@ export class Network {
           let report = await this.host.backend.toolsyncCheck(peer.id);
           this.tools.set(peer.id, report);
           this.toolErrors.delete(peer.id);
-          this.onChange();
+          this.tell();
           const ready = toolsOn() ? report.items.filter((i) => i.state === "ready").map((i) => i.key) : [];
           if (ready.length) {
             report = await this.installKeys(peer.id, ready);
@@ -619,7 +683,7 @@ export class Network {
         } catch (err) {
           this.toolErrors.set(peer.id, String(err));
         }
-        this.onChange();
+        this.tell();
       }
     } finally {
       this.toolsBusy = false;
@@ -628,7 +692,7 @@ export class Network {
 
   private async installKeys(id: string, keys: string[]): Promise<ToolReport> {
     keys.forEach((k) => this.installing.add(k));
-    this.onChange();
+    this.tell();
     try {
       return await this.host.backend.toolsyncInstall(id, keys);
     } finally {
@@ -645,7 +709,7 @@ export class Network {
     } catch (err) {
       this.toolErrors.set(id, String(err));
     }
-    this.onChange();
+    this.tell();
   }
 
   /** Something sync can't install on its own: Claude finds how to do it on this system. */
@@ -679,7 +743,7 @@ export class Network {
     } catch (err) {
       this.brainError = String(err);
     }
-    this.onChange();
+    this.tell();
   }
 
   /** One memory sync round: newer notes come over, newer notes here go there. */
@@ -692,7 +756,7 @@ export class Network {
     } catch (err) {
       this.brainError = String(err);
     }
-    this.onChange();
+    this.tell();
   }
 
   /** Read a conversation from another computer (copied to a temp file). */

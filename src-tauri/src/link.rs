@@ -832,6 +832,9 @@ impl Link {
                     Err(refused)
                 } else {
                     let (mine_yes, mut send) = mine.await;
+                    if !mine_yes && incoming {
+                        lock(&self.refused).insert(id, Instant::now());
+                    }
                     settle(&mut send).await;
                     if mine_yes { Ok(()) } else { Err("Cancelled. Nothing was connected.".to_string()) }
                 }
@@ -1131,13 +1134,24 @@ mod tests {
 
     #[test]
     fn nothing_is_connected_when_one_side_says_no() {
-        run(async {
+        one_side_says_no(Duration::ZERO);
+    }
+
+    #[test]
+    fn a_no_after_the_others_yes_is_remembered_too() {
+        one_side_says_no(Duration::from_millis(500));
+    }
+
+    /// `later`: how long after alpha's yes beta's owner says no.
+    fn one_side_says_no(later: Duration) {
+        run(async move {
             let (a, b) = (Computer::new("alpha", false).await, Computer::new("beta", false).await);
             meet(&a, &b);
             let (asker, asked) = (a.link.clone(), b.link.id());
             let asking = tauri::async_runtime::spawn(async move { asker.pair(&asked).await });
             until("both show the digits", || a.event("link-pair").is_some() && b.event("link-pair").is_some()).await;
             a.link.answer(&b.link.id(), true);
+            tokio::time::sleep(later).await;
             b.link.answer(&a.link.id(), false);
             assert!(asking.await.unwrap().is_err());
             // Having been refused, alpha cannot make beta's owner look at it again right away.

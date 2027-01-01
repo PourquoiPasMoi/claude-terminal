@@ -439,31 +439,43 @@ fn handle(app: &AppHandle, path: &str, body: &[u8]) -> Reply {
         }
         "/talks" => as_json(&crate::brain::search_talks(app, &arg("q"))),
         "/talk" => Reply::new(200, crate::brain::read_talk(&arg("path")).unwrap_or_else(|e| e)),
-        route @ ("/brain/list" | "/brain/file" | "/brain/put") => {
+        route @ ("/brain/list" | "/brain/file" | "/brain/put" | "/brain/had") => {
             if !crate::brain::enabled(app) {
                 return Reply::new(404, b"memory sharing is off here");
             }
             let dir = crate::brain::dir(app);
             if route == "/brain/list" {
-                let list: Vec<Value> = crate::brain::notes(&dir).into_iter().map(|(p, s, m)| json!({ "path": p, "size": s, "modified": m })).collect();
+                let mut list = crate::together::told(&dir, arg("hash") == "1");
+                // Only for a computer that asks: an older version would not know what to do with these.
+                if arg("journal") == "1" {
+                    list.extend(crate::journal::files(&dir).into_iter().map(|(p, s)| json!({ "path": p, "size": s, "journal": true })));
+                }
                 return as_json(&list);
             }
             let rel = arg("path");
+            // A journal only grows: the other computer asks for what it does not have yet.
+            // Any other name than the right one for a note is refused here.
+            if let Some(file) = crate::journal::path_of(&dir, &rel).filter(|_| route == "/brain/file") {
+                return Reply::ok(tail(&file, arg("from").parse().unwrap_or(0)).unwrap_or_default());
+            }
             let Some(file) = crate::brain::note_path(&dir, &rel) else {
                 return Reply::new(400, b"bad path");
             };
+            if route == "/brain/had" {
+                return Reply::new(200, if crate::together::had(&dir, &rel, &arg("hash")) { "yes" } else { "no" });
+            }
             if route == "/brain/file" {
                 return Reply::ok(fs::read(&file).unwrap_or_default());
             }
             if body.len() > 2 * 1024 * 1024 {
                 return Reply::new(413, b"");
             }
-            let modified: u64 = q.get("modified").and_then(|m| m.parse().ok()).unwrap_or(0);
-            let mine = fs::metadata(&file).ok().and_then(|m| m.modified().ok()).and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map(|d| d.as_millis() as u64);
-            if mine.map(|m| modified > m + 2000).unwrap_or(true) {
-                let _ = crate::brain::store_note(&dir, &rel, body, modified);
-            }
-            Reply::new(200, b"ok")
+            let modified = crate::journal::sane(q.get("modified").and_then(|m| m.parse().ok()).unwrap_or(0));
+            // A note that was deleted does not come back with its old copy.
+            let dead = crate::deleted::missing(app, &dir).contains(&rel) || crate::deleted::Deletions::load(&dir).dead(&rel, modified);
+            // What the sender thinks the note here says; an older version sends nothing.
+            let well = !dead && crate::together::take(&dir, &rel, body, modified, q.get("was").map(String::as_str)).unwrap_or(false);
+            Reply::new(200, if well || !q.contains_key("was") { "ok" } else { crate::together::CHANGED })
         }
         // MCP servers, skills and plugins, for tool sync.
         "/tools" => as_json(&crate::toolsync::tools_index(&name)),

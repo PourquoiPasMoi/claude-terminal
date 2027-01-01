@@ -699,6 +699,141 @@ export interface LearnReport {
   /** What was saved, in one line, or what went wrong. */
   said: string;
   failed: boolean;
+  /** What kind of failure: "auth", "limit", "reply", "time" or "run" ("" when it worked). */
+  problem: string;
+}
+
+/** What learning from every past conversation of this computer would take. */
+export interface LearnEstimate {
+  conversations: number;
+  rawBytes: number;
+  digestChars: number;
+  calls: number;
+  inputTokens: number;
+  /** What real reviews came to, rather than the usual four characters a token. */
+  inputTokensLikely: number;
+  /** Largest first. */
+  perProject: { project: string; cwd: string; conversations: number; digestChars: number; calls: number }[];
+  skipped: { automated: number; empty: number };
+}
+
+/** What can be learned from besides the conversations. "chats" needs the account's data export. */
+export type LearnSource = "memory" | "docs" | "codex" | "chats" | "subagents";
+
+export interface SourceEstimate {
+  source: LearnSource;
+  /** Projects, sessions or chats with something new. */
+  items: number;
+  digestChars: number;
+  calls: number;
+  inputTokensLikely: number;
+  /** What an export holds, by kind. */
+  parts: ExportPart[];
+  /** Why it could not be read ("" when it could). */
+  problem: string;
+}
+
+/** One kind of thing in the account's data export. */
+export interface ExportPart {
+  kind: "chats" | "projects" | "memories" | "cloud" | "pages" | "profile";
+  /** How many there are, and how many of them have something new. */
+  found: number;
+  new: number;
+  digestChars: number;
+}
+
+/** The encrypted part of the memory. */
+export interface VaultStatus {
+  exists: boolean;
+  unlocked: boolean;
+  notes: number;
+  /** Notes of a vault made on another computer, whose passphrase is needed too. */
+  unreadable: number;
+  /** It opens by itself on this computer. */
+  remembered: boolean;
+  /** How many passphrases open it: two, after it was changed on two computers at once. */
+  passphrases: number;
+  /** Key files of another computer that wait for their passphrase. */
+  pending: number;
+  /** To be shown where the passphrase is chosen. */
+  warning: string;
+}
+
+/** How this memory compares with the ones of the connected computers. */
+export interface JoinStatus {
+  computers: {
+    computer: string;
+    /** They met before. */
+    joined: boolean;
+    onlyThere: number;
+    onlyHere: number;
+    differ: number;
+    /** It has a version of the app that cannot merge yet. */
+    older: boolean;
+    problem: string;
+  }[];
+  /** Notes with two versions that wait for a review. */
+  queued: { note: string; computer: string; since: number }[];
+  /** Protected notes that wait for the vault to be opened. */
+  protectedWaiting: number;
+}
+
+/** What learning everything that is left on this computer would take. */
+export interface LearnPlan {
+  join: JoinStatus;
+  vault: VaultStatus;
+  conversations: LearnEstimate;
+  sources: SourceEstimate[];
+  /** Notes with two versions, and groups that may be one note: a call each. */
+  reconcile: number;
+  consolidate: number;
+  calls: number;
+  inputTokensLikely: number;
+}
+
+/** Notes that may be about one thing, and what came of them. */
+export interface Consolidated {
+  groups: { notes: string[]; why: "title" | "folder"; chars: number }[];
+  calls: number;
+  inputTokensLikely: number;
+  done: string[];
+  changed: number;
+  inputTokens: number;
+  outputTokens: number;
+}
+
+/** What a run is doing. */
+export type LearnStage = "" | "join" | "learn" | "sources" | "reconcile" | "consolidate" | "done";
+
+/** A run through the past conversations that is not over. */
+export interface PastState {
+  /** Running, or paused: `learnPast(true)` goes on with it. */
+  on: boolean;
+  done: number;
+  /** 0: not counted yet. */
+  total: number;
+  projects: string[];
+  maxCalls: number;
+  inputTokens: number;
+  outputTokens: number;
+  /** Why it paused by itself. */
+  why: string;
+  stage?: LearnStage;
+  sources?: LearnSource[];
+}
+
+/** One model call of the past was made. An empty `project`: it is over and nobody was asked. */
+export interface LearnProgress {
+  stage?: LearnStage;
+  done: number;
+  total: number;
+  project: string;
+  session: string;
+  summary: string;
+  /** Of this call alone. */
+  inputTokens: number;
+  outputTokens: number;
+  failed: boolean;
 }
 
 /** One installer run for a project that just arrived. */
@@ -721,6 +856,148 @@ export interface RemoteIndex {
   name: string;
   os: string;
   projects: { dir: string; cwd: string; folder: string; sessions: SessionInfo[] }[];
+}
+
+/** What a note of the memory is about. */
+export type BrainKind = "soul" | "project" | "lesson" | "design" | "skill" | "index" | "protected" | "other";
+
+/** One note of the memory folder. */
+export interface BrainNode {
+  /** Its path in the folder, "lessons/x.md". */
+  id: string;
+  kind: BrainKind;
+  title: string;
+  summary: string;
+  bytes: number;
+  lines: number;
+  modified: number;
+  created: number;
+  /** How many times something was learned into it, and how often it was read again. */
+  learned: number;
+  recalled: number;
+  lastLearned: number | null;
+}
+
+export interface BrainLink {
+  from: string;
+  to: string;
+  /** "ref": one note names the other. "project": both came from the same project. */
+  kind: "ref" | "project";
+}
+
+/** The memory as a whole: its notes and what joins them. */
+export interface BrainGraph {
+  dir: string;
+  nodes: BrainNode[];
+  links: BrainLink[];
+  stats: { notes: number; bytes: number; events: number; conversations: number; lastEvent: number | null };
+}
+
+export interface BrainNote {
+  id: string;
+  text: string;
+  modified: number;
+  /** From the vault, while it is open. */
+  protected?: { path: string; title: string; partOfNote: boolean };
+}
+
+/** What one event did to one note. */
+export interface BrainChange {
+  note: string;
+  op: "new" | "append" | "replace" | "merge" | "protect";
+  /** It is in the vault: nothing is said about it here. */
+  protected?: boolean;
+  /** The lines that were written. */
+  added: string;
+  learned: string;
+  /** The mistake, or the words that led to it. */
+  why: string;
+  kind: string;
+}
+
+/** One entry of the memory's journal. */
+export interface BrainEvent {
+  time: number;
+  kind: "learn" | "write" | "recall" | "delete" | "merge";
+  computer: string;
+  project: string;
+  cwd: string;
+  session: string;
+  transcript: string;
+  model: string;
+  summary: string;
+  digestChars: number;
+  inputTokens: number;
+  outputTokens: number;
+  changes: BrainChange[];
+  /** What was not saved, and why. */
+  refused?: { note: string; why: string }[];
+  /** Of a deletion: the note, and who did it. */
+  note?: string;
+  by?: "session" | "user" | "folder" | "purge" | "protect" | "merged";
+}
+
+/** Something just happened to a note. */
+export interface BrainActivity {
+  time: number;
+  /** "held": deletions from another computer wait for an answer. "pending": so does a line about the user. */
+  kind: BrainEvent["kind"] | "held" | "pending";
+  note: string;
+}
+
+/** Many notes deleted at once on another computer: they stay here until the user decides. */
+export interface HeldDeletion {
+  id: string;
+  /** "purge": with every kept version. */
+  kind: "delete" | "purge";
+  /** The computer they were deleted on. */
+  from: string;
+  notes: string[];
+  time: number;
+  /** Goes back with the answer, so that it is about this list and no other. */
+  digest: string;
+}
+
+/**
+ * A line that would change what is known of the user: proposed by a review, which
+ * writes it nowhere, or changed on another computer. Nobody goes by it until they accept it.
+ */
+export interface PendingLine {
+  id: string;
+  /** Where it would go: "soul/SOUL.md" or "design/taste.md". */
+  note: string;
+  text: string;
+  learned: string;
+  why: string;
+  project: string;
+  session: string;
+  time: number;
+  /** Another of the user's computers added this line, or removed it. Missing: a review proposes it. */
+  there?: "added" | "removed";
+}
+
+/** What deleting a note for good took with it. */
+export interface BrainPurged {
+  note: string;
+  /** Kept versions that were erased. */
+  historyRemoved: number;
+  journalLinesBlanked: number;
+}
+
+/** What is never learned from: project folders (full paths) and conversations (ids). */
+export interface LearnPrivate {
+  projects: string[];
+  sessions: string[];
+}
+
+/** A line of a file in the memory that should be looked at. What it holds is not said. */
+export interface PrivacyFinding {
+  note: string;
+  type: "password" | "key" | "card" | "account" | "personal" | "money";
+  /** Counted from 1. */
+  line: number;
+  /** For `vaultProtect`, so that it is still this line. Null for the journal. */
+  hash?: string | null;
 }
 
 export interface BrainInfo {
@@ -904,7 +1181,8 @@ export interface Backend {
   chatProjectPlan(id: string, title: string, root: string): Promise<ChatProjectPlan>;
   /** Move a chat's conversation (and `files`) into `folder`. Claude must not be running in it. */
   chatProjectMake(id: string, folder: string, files: string[], offsets: number[]): Promise<ChatProjectMade>;
-  pickFolder(start: string): Promise<string | null>;
+  /** `title`: what the dialog asks for, when it is not a project folder. */
+  pickFolder(start: string, title?: string): Promise<string | null>;
   usage(cwd: string, transcript: string | null): Promise<UsageReport>;
   /** Figures from the bili proxy for this conversation, null when it is not in use. */
   bili(transcript: string | null): Promise<BiliStatus | null>;
@@ -1078,11 +1356,44 @@ export interface Backend {
   onSetupProgress(listener: (p: SetupProgress) => void): void;
   /** Turn learning from finished conversations on or off (on starts from now). */
   learnConfigure(on: boolean): Promise<void>;
-  /** Conversations never reviewed on this computer, and the projects they are in. */
-  learnPastCount(): Promise<[number, number]>;
-  /** Start or stop going through the conversations from before learning was on. */
-  learnPast(on: boolean): Promise<void>;
+  /** Reads and digests every past conversation; asks no model. Takes a while the first time. */
+  learnEstimate(): Promise<LearnEstimate>;
+  /**
+   * Go through the conversations from before learning was on. `on` alone goes
+   * on with a paused run; with `projects` (folders, none for all) or
+   * `maxCalls` (0 for no limit) it starts a new one. Off pauses.
+   */
+  learnPast(on: boolean, projects?: string[], maxCalls?: number): Promise<void>;
   learnPastOn(): Promise<boolean>;
+  /** The run of the past that is going on or was paused, also after a restart. Null when there is none. */
+  learnPastState(): Promise<PastState | null>;
+  learnPrivate(): Promise<LearnPrivate>;
+  /** Put a project folder or a conversation on the private list, or take it off. */
+  learnPrivateSet(what: { project?: string; session?: string }, on: boolean): Promise<LearnPrivate>;
+  /** Look through the memory for what should not be in it. No model is asked. */
+  brainPrivacyScan(): Promise<PrivacyFinding[]>;
+  onLearnProgress(listener: (progress: LearnProgress) => void): void;
+  /** Meet the other computers, then count what is left to learn from. Asks no model. None given: all sources but the subagents. */
+  learnEverythingPlan(sources?: LearnSource[], exportFile?: string): Promise<LearnPlan>;
+  /** Meet the other computers, learn, and merge. Paused and gone on with by `learnPast`. */
+  learnEverything(sources: LearnSource[], exportFile?: string, projects?: string[], maxCalls?: number): Promise<void>;
+  /** What the account's data export has (its folder, or a zip of it); `run` also starts learning from it. */
+  learnImportExport(path: string, run: boolean): Promise<SourceEstimate>;
+  brainJoinStatus(): Promise<JoinStatus>;
+  /** Make one note of those about one thing; `dryRun` only finds them, without a model. */
+  brainConsolidate(dryRun: boolean): Promise<Consolidated>;
+  vaultStatus(): Promise<VaultStatus>;
+  vaultCreate(passphrase: string): Promise<VaultStatus>;
+  vaultUnlock(passphrase: string): Promise<VaultStatus>;
+  /** Also forgets the key on this computer. */
+  vaultLock(): Promise<VaultStatus>;
+  vaultChangePassphrase(old: string, next: string): Promise<VaultStatus>;
+  /** Move a note, or these lines of it (from 1), into the vault; the id of the sealed note. */
+  vaultProtect(id: string, lines?: number[], hash?: string): Promise<string>;
+  /** The reverse; the id of the plain note. */
+  vaultUnprotect(id: string): Promise<string>;
+  /** The model reviews run on; `model` changes it ("" is the usual one). */
+  learnModel(model?: string): Promise<string>;
   /** Review one finished conversation that is due, if there is one. */
   learnRun(): Promise<LearnReport>;
   /** The projects kept in sync on this computer. */
@@ -1116,7 +1427,23 @@ export interface Backend {
   /** Shared memory and cross-computer tools: on or off, and the memory folder ("" = default). */
   brainConfigure(enabled: boolean, dir: string): Promise<BrainInfo>;
   /** One memory sync round with the paired computers. */
-  brainSync(): Promise<{ pulled: number; pushed: number; errors: string[] }>;
+  brainSync(): Promise<{ pulled: number; pushed: number; merged?: number; queued?: number; errors: string[] }>;
+  /** Every note of the memory and the links between them. */
+  brainGraph(): Promise<BrainGraph>;
+  brainNote(id: string): Promise<BrainNote>;
+  /** Delete a note on every computer; it is kept in the history for 30 days. */
+  brainDelete(id: string): Promise<void>;
+  /** Erase a note, its kept versions and what the journal says of it, on every computer. */
+  brainPurge(id: string): Promise<BrainPurged>;
+  /** Large deletions of other computers that were not carried out here, and the answer to one. */
+  brainHeld(): Promise<HeldDeletion[]>;
+  brainHeldResolve(id: string, apply: boolean, digest: string): Promise<void>;
+  /** What the brain would like to remember about the user, the newest first. */
+  brainPending(): Promise<PendingLine[]>;
+  brainPendingResolve(id: string, accept: boolean): Promise<void>;
+  /** The memory's journal, newest first; for one note when `id` is given. */
+  brainHistory(id: string | null, limit: number): Promise<BrainEvent[]>;
+  onBrainActivity(listener: (activity: BrainActivity) => void): void;
   /** Compare Claude's MCP servers, skills and plugins with another computer's. */
   toolsyncCheck(id: string): Promise<ToolReport>;
   /** Install these items (keys) from another computer, the way this system needs. */

@@ -21,6 +21,8 @@ export interface SettingsHost {
   cwd(): string;
   /** Font size of the current theme. */
   baseFontSize(): number;
+  /** Show learning on the Brain page: its model, and the past conversations. */
+  openLearning(): void;
 }
 
 function chip(label: string, title: string, pressed: boolean, onClick: () => void): HTMLButtonElement {
@@ -396,18 +398,20 @@ export class Settings {
     learn.checked = learnOn();
     learn.addEventListener("change", () => setPref("netLearn", learn.checked ? "1" : "0"));
     const past = el<HTMLButtonElement>("set-learn-past");
-    past.addEventListener("click", () => void net.learnPast());
+    past.addEventListener("click", () => {
+      this.close();
+      this.host.openLearning();
+    });
     const drawLearn = () => {
       const last = net.learned;
-      past.disabled = !learnOn() || pref("netBrain") !== "1";
-      past.textContent = net.past ? "STOP LEARNING FROM THE PAST" : "LEARN FROM PAST CONVERSATIONS";
+      learn.checked = learnOn();
       el("set-learn-status").textContent = !learnOn()
         ? ""
         : pref("netBrain") !== "1"
           ? "Learning needs the shared memory: turn it on above."
           : last
             ? `Last review ${new Date(last.at).toLocaleTimeString()}, ${last.project}: ${last.failed ? `it did not work (${last.said})` : last.said}${last.waiting ? ` ${last.waiting} more waiting.` : ""}`
-            : net.past
+            : net.past?.on
               ? "Going through your earlier conversations, oldest first."
               : "Learning is on. A conversation is reviewed about ten minutes after it goes quiet.";
     };

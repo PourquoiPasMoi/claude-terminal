@@ -108,6 +108,9 @@ impl HookServer {
         std::fs::create_dir_all(&dir)?;
         let path = dir.join(format!("mcp-{}-{}.json", std::process::id(), session));
         std::fs::write(&path, serde_json::to_vec_pretty(&config)?)?;
+        // It holds the key to these tools: nobody else on this computer reads it.
+        #[cfg(unix)]
+        std::fs::set_permissions(&path, std::os::unix::fs::PermissionsExt::from_mode(0o600))?;
         Ok(path)
     }
 
@@ -135,6 +138,8 @@ impl HookServer {
         std::fs::create_dir_all(&dir)?;
         let path = dir.join(format!("hooks-{}-{}.json", std::process::id(), session));
         std::fs::write(&path, serde_json::to_vec_pretty(&settings)?)?;
+        #[cfg(unix)]
+        std::fs::set_permissions(&path, std::os::unix::fs::PermissionsExt::from_mode(0o600))?;
         Ok(path)
     }
 }
@@ -260,9 +265,10 @@ fn handle(mut stream: TcpStream, app: &AppHandle, token: &str) -> io::Result<()>
 
     let payload = serde_json::from_slice::<Value>(&body);
     // A new prompt carries along what the user edited by hand since the last.
-    // So does word that its chat became a project.
+    // So does word that its chat became a project, and the memory in brief
+    // with the first one.
     let note = payload.as_ref().ok().and_then(|p| {
-        let notes: Vec<String> = [crate::rehome::note_for(p), crate::edits::note_for(session, p)].into_iter().flatten().collect();
+        let notes: Vec<String> = [crate::brief::for_prompt(app, session, p), crate::rehome::note_for(p), crate::edits::note_for(session, p)].into_iter().flatten().collect();
         (!notes.is_empty()).then(|| notes.join("\n\n"))
     });
     match note {

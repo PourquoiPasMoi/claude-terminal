@@ -1,5 +1,6 @@
 import type { Backend, HookEvent, LinkEvent, MapScan, Notice, NowReport, Peer, PeerSyncState, PlanDoc, PlanOp, QuestionDoc, QuestionOp, ProjectSync, SpawnOptions, SyncProgress, ToolReport } from "./backend";
 import { demoAgentChat, demoAgentMethods, demoChat, demoSubAgents } from "./demoagents";
+import { demoBrain } from "./demobrain";
 import { demoEditor, demoProjectFiles } from "./demofiles";
 import { demoMap } from "./mapdemo";
 import { demoChatFiles, demoCommands, demoMentions, demoSizes } from "./democomplete";
@@ -80,7 +81,6 @@ const demoNotice = (n: Omit<Notice, "id" | "at" | "read">) => {
   demoNotices = [{ ...n, id: demoNextNotice++, at: Date.now(), read: false, count }, ...rest].slice(0, 200);
   noticeListener();
 };
-let demoPast = false;
 let linkListener: (event: LinkEvent) => void = () => {};
 let demoPairDone: () => void = () => {};
 
@@ -306,8 +306,8 @@ export function createBackend(): Backend {
     async chatProjectMake(_id, folder) {
       return { cwd: folder, transcript: `${folder}/chat.jsonl`, offsets: [], moved: [], warnings: [] };
     },
-    async pickFolder() {
-      return null;
+    async pickFolder(_start, title) {
+      return title ? "C:/demo/claude-export" : null;
     },
     async usage() {
       const totals = { input: 1200, output: 48_000, cacheWrite: 210_000, cacheRead: 3_400_000, unpriced: 0 };
@@ -707,18 +707,6 @@ export function createBackend(): Backend {
     },
     onSetupProgress() {},
     async learnConfigure() {},
-    async learnPastCount(): Promise<[number, number]> {
-      return [60, 21];
-    },
-    async learnPast(on: boolean) {
-      demoPast = on;
-    },
-    async learnPastOn() {
-      return demoPast;
-    },
-    async learnRun() {
-      return { reviewed: "project", changed: 2, waiting: 0, said: "Saved the login fix and the token check decision to projects/project.md.", failed: false };
-    },
     async filesyncList() {
       return demoSynced;
     },
@@ -849,6 +837,7 @@ export function createBackend(): Backend {
     async brainSync() {
       return { pulled: 0, pushed: 0, errors: [] };
     },
+    ...demoBrain(),
     async toolsyncCheck() {
       return demoTools;
     },

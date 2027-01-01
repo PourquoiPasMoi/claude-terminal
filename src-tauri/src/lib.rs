@@ -2,6 +2,13 @@ mod account;
 mod agents;
 mod bili;
 mod brain;
+mod braingraph;
+mod consolidate;
+mod merge;
+mod sources;
+mod together;
+mod vault;
+mod brief;
 mod bundle;
 mod chat;
 mod chats;
@@ -9,8 +16,11 @@ mod claude_settings;
 mod chatsync;
 mod commands;
 mod complete;
+mod deleted;
+mod digest;
 mod dropped;
 mod edits;
+mod export;
 mod files;
 mod filesync;
 mod git;
@@ -21,13 +31,19 @@ mod notices;
 mod projectmap;
 mod toolsync;
 mod learn;
+mod journal;
 mod link;
+mod memops;
+mod pending;
+mod unfinished;
 mod live;
 mod notify;
 mod plans;
 mod questions;
 mod web;
+mod privacy;
 mod pty;
+mod recall;
 mod rehome;
 mod runner;
 mod sessions;
@@ -44,10 +60,11 @@ mod usage;
 use tauri::webview::PageLoadEvent;
 use tauri::{Emitter, Manager, RunEvent};
 
-/// Native "choose a folder" dialog for picking the project Claude works in.
+/// Native "choose a folder" dialog, for the project Claude works in unless
+/// `title` says something else.
 #[tauri::command]
-async fn pick_folder(start: Option<String>) -> Option<String> {
-    let mut dialog = rfd::AsyncFileDialog::new().set_title("Choose a project folder");
+async fn pick_folder(start: Option<String>, title: Option<String>) -> Option<String> {
+    let mut dialog = rfd::AsyncFileDialog::new().set_title(title.as_deref().unwrap_or("Choose a project folder"));
     if let Some(start) = start.filter(|s| std::path::Path::new(s).is_dir()) {
         dialog = dialog.set_directory(start);
     }
@@ -89,6 +106,7 @@ pub fn run() {
             if let Ok(dir) = app.path().app_data_dir() {
                 chats::init(&dir);
                 edits::init(&dir);
+                journal::init(&dir);
                 rehome::init(&dir);
                 filesync::init(dir.clone());
                 agents::init(app.handle(), &dir);
@@ -242,6 +260,29 @@ pub fn run() {
             learn::learn_past_count,
             learn::learn_past,
             learn::learn_past_on,
+            learn::learn_past_state,
+            privacy::learn_private,
+            privacy::learn_private_set,
+            privacy::brain_privacy_scan,
+            deleted::brain_delete,
+            deleted::brain_purge,
+            deleted::brain_held,
+            pending::brain_pending,
+            pending::brain_pending_resolve,
+            deleted::brain_held_resolve,
+            vault::vault_status,
+            vault::vault_create,
+            vault::vault_unlock,
+            vault::vault_lock,
+            vault::vault_change_passphrase,
+            vault::vault_protect,
+            vault::vault_unprotect,
+            learn::learn_model,
+            learn::learn_estimate,
+            learn::learn_everything_plan,
+            learn::learn_everything,
+            learn::learn_import_export,
+            learn::brain_consolidate,
             filesync::filesync_list,
             filesync::filesync_set,
             filesync::filesync_allow,
@@ -264,7 +305,11 @@ pub fn run() {
             plans::plan_configure,
             questions::questions_load,
             questions::questions_change,
-            brain::brain_sync,
+            together::brain_sync,
+            together::brain_join_status,
+            braingraph::brain_graph,
+            braingraph::brain_note,
+            braingraph::brain_history,
             toolsync::toolsync_check,
             toolsync::toolsync_install,
             toolsync::toolsync_forget,

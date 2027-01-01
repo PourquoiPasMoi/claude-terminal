@@ -24,6 +24,7 @@
         </div>
         <div class="spacer" data-tauri-drag-region></div>
         <button id="btn-dash" type="button" class="toggle" title="Usage dashboard for all projects" aria-pressed="false">DASHBOARD</button>
+        <button id="btn-brain" type="button" class="toggle" title="The brain: everything learned from your conversations" aria-pressed="false">BRAIN</button>
         <button id="btn-prompts" type="button" class="toggle" title="Saved prompts and commands (Ctrl+Shift+K)" aria-pressed="false">PROMPTS</button>
         <button id="btn-bell" type="button" class="toggle bell" title="Notifications" aria-label="Notifications" aria-haspopup="dialog" aria-expanded="false">
           <svg class="ic i8 i8-bell ic-bell" width="13" height="13" aria-hidden="true"></svg>
@@ -373,12 +374,12 @@
                     <div class="set-ctl"><button id="set-brain-pick" type="button" class="set-btn">CHANGE</button><button id="set-brain-open" type="button" class="set-btn">OPEN</button><button id="set-brain-reset" type="button" class="set-btn">DEFAULT</button></div>
                   </div>
                   <div class="set-row" data-k="learn brain memory grow sessions conversations review lessons automatic">
-                    <div class="set-text"><b>Learn from every conversation</b><p>Claude already notes what is worth keeping while it works. With this on, each conversation that has been quiet for ten minutes is also read once more in the background, and what should be remembered (where the project stands, decisions, reusable pieces, mistakes and their fixes, your preferences) is added to the memory. It runs on the computer the conversation happened on and uses a little of your Claude plan each time (Sonnet). Conversations from before you turn it on are left alone.</p></div>
+                    <div class="set-text"><b>Learn from every conversation</b><p>Claude already notes what is worth keeping while it works. With this on, each conversation that has been quiet for ten minutes is also read once more in the background, and what should be remembered (where the project stands, decisions, reusable pieces, mistakes and their fixes, your preferences) is added to the memory. It runs on the computer the conversation happened on and uses a little of your Claude plan each time. Conversations from before you turn it on are left alone, unless you start on them yourself on the Brain page, where you also choose the model.</p></div>
                     <div class="set-ctl"><input id="set-learn" type="checkbox" class="switch" /></div>
                   </div>
                   <p id="set-brain-status" class="set-hint"></p>
                   <p id="set-learn-status" class="set-hint"></p>
-                  <div class="set-actions"><button id="set-learn-past" type="button" title="Go through the conversations from before learning was turned on">LEARN FROM PAST CONVERSATIONS</button></div>
+                  <div class="set-actions"><button id="set-learn-past" type="button" title="On the Brain page: join the memories of your computers and learn from what was never read. It shows what that takes first">LEARN EVERYTHING</button></div>
                 </div>
                 <div class="set-block">
                   <h3>CLAUDE'S TOOLS</h3>

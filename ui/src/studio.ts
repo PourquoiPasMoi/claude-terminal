@@ -54,8 +54,8 @@ export class Studio {
    * conversation, code and terminals are never touched.
    */
   private watchCase(): void {
-    // .fv and the viewer's title hold files as they are written: never recase them.
-    const skip = ".ch-status, .ch-list, .xterm, .md, code, pre, textarea, input, #hud-list .node, .term, .fv, #viewer-title";
+    // .fv and the viewer's title hold files as they are written, .bn the notes: never recase them.
+    const skip = ".ch-status, .ch-list, .xterm, .md, code, pre, textarea, input, #hud-list .node, .term, .fv, .bn, #viewer-title";
     const fix = (node: Node) => {
       if (node.nodeType !== 3) return;
       let text = node.textContent ?? "";
@@ -129,6 +129,7 @@ export class Studio {
       actions.append(button);
     };
     move("btn-dash", "dash", "Usage dashboard");
+    move("btn-brain", "brain", "Brain");
     move("btn-prompts", "prompts", "Saved prompts");
     move("btn-bell", bellIcon(), "Notifications");
     move("btn-settings", gearIcon(), "Settings");

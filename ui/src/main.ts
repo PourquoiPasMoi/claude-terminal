@@ -3,6 +3,7 @@ import { AgentAsks, modeWords } from "./agentask";
 import { agentName, conversationId, runViewHost, runAsAgent } from "./agentruns";
 import type { AgentViewHost, SubAgent } from "./agentview";
 import { playBoot } from "./boot";
+import { Brain } from "./brainview";
 import { Dashboard } from "./dashboard";
 import { Character } from "./character";
 import { runnerReady } from "./game";
@@ -88,6 +89,9 @@ function save(key: string, value: string): void {
   }
 }
 
+/** "C:/a/b.md" -> "b.md". */
+const fileNameOf = (path: string) => path.replace(/\\/g, "/").split("/").pop() ?? path;
+
 /** The folder most of these sit in ("" when there are none). */
 function commonParent(folders: string[]): string {
   const count = new Map<string, number>();
@@ -146,7 +150,7 @@ async function main(): Promise<void> {
   const particle = new ParticleFigure({
     canvas: figure,
     pane: () => workspace?.active,
-    hidden: () => !shown,
+    hidden: () => !shown || brain.isOpen,
     sync: () => ({
       busy: network.syncingNow.size > 0 || network.synced.some((s) => s.status.syncing),
       moved: network.synced.map((s) => `${s.status.pulled}/${s.status.pushed}/${s.status.removed}`).join(),
@@ -164,7 +168,34 @@ async function main(): Promise<void> {
       if (!particle.tick()) (pref("operator") === "orb" ? orb : character).draw(time, dt);
     },
   };
-  const viewer = new Viewer(
+  // The memory as a brain to move around in. Made before the viewer, whose
+  // Esc closes everything: the brain steps back from a note first.
+  const brain: Brain = new Brain({
+    backend,
+    network: () => network,
+    show: (title, body) => {
+      viewer.openPanel("brain", title, "", body);
+      document.getElementById("btn-dash")?.setAttribute("aria-pressed", "false");
+    },
+    close: () => viewer.close(),
+    setMeta: (text) => viewer.setMeta(text),
+    changed: (open) => {
+      el("viewer").classList.toggle("brain", open);
+      el("btn-brain").setAttribute("aria-pressed", String(open));
+    },
+    openFile: (path) => void viewer.open({ path, rel: fileNameOf(path), fresh: false, edits: 0, time: "" }),
+    openConversation: (cwd, session) => {
+      void viewer.openConversation(session, cwd, () => showChat(cwd, session));
+      sidebar.render();
+    },
+    openSettings: () => {
+      viewer.close();
+      settings.openTab("network");
+    },
+    colours: () =>
+      isNoir ? { tint: softTint(VIOLET), accent: VIOLET } : isStudio ? { tint: softTint(CLAY), accent: CLAY } : { tint: theme.colors.fg, accent: theme.colors.bright },
+  });
+  const viewer: Viewer = new Viewer(
     backend,
     () => {
       workspace.active.focus();
@@ -198,6 +229,7 @@ async function main(): Promise<void> {
     },
     cwd: () => workspace.active.cwd,
     baseFontSize: () => theme.terminal.fontSize,
+    openLearning: () => brain.openLearning(),
   });
   {
     const root = document.getElementById("settings");
@@ -699,6 +731,7 @@ async function main(): Promise<void> {
   });
 
   el("btn-prompts").addEventListener("click", () => palette.toggle());
+  el("btn-brain").addEventListener("click", () => brain.toggle());
   el("btn-dash").addEventListener("click", () => {
     if (viewer.panel === "dash:all") viewer.close();
     else void dashboard.open(null);
@@ -1108,7 +1141,7 @@ async function main(): Promise<void> {
     const dt = Math.min(0.25, (now - last) / 1000);
     last = now;
     for (const pane of workspace.panes) pane.model.tick(now);
-    if (rainCanvas.style.opacity !== "0") rain.step();
+    if (rainCanvas.style.opacity !== "0" && !brain.isOpen) rain.step();
     entity.draw(now / 1000, dt);
     hud.tick(now);
   };
@@ -1239,6 +1272,13 @@ async function main(): Promise<void> {
     const query = decodeURIComponent(location.hash.split("q=")[1] ?? "");
     if (query) settings.find(query);
     else settings.open();
+    return;
+  }
+  // "#brain" opens the brain, "#brain=lessons/name.md" with that note, "#brain=learn" at learning.
+  if (location.hash.startsWith("#brain")) {
+    const note = decodeURIComponent(location.hash.split("=")[1] ?? "");
+    if (note === "learn") brain.openLearning();
+    else brain.open(note);
     return;
   }
   // The dashboard greets you on start (can be turned off in Settings).

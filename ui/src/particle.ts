@@ -2051,3 +2051,7 @@ export function mountParticleAgent(host: HTMLElement, opts: ParticleAgentOptions
     },
   };
 }
+
+// The same grains, seeding and light for other forms (the brain page).
+export { clamp01, compile, mulberry, normalize, smooth };
+export type { Vec3 };

@@ -13,7 +13,14 @@ import type {
   PlanOp,
   QuestionDoc,
   QuestionOp,
+  BrainActivity,
+  BrainEvent,
+  BrainGraph,
   BrainInfo,
+  BrainNote,
+  BrainPurged,
+  HeldDeletion,
+  PendingLine,
   ChatChunk,
   CommandInfo,
   DroppedPath,
@@ -35,6 +42,16 @@ import type {
   HookEvent,
   Peer,
   PlanUsage,
+  LearnEstimate,
+  LearnProgress,
+  Consolidated,
+  JoinStatus,
+  LearnPlan,
+  SourceEstimate,
+  VaultStatus,
+  PastState,
+  LearnPrivate,
+  PrivacyFinding,
   LearnReport,
   ProjectSync,
   NowReport,
@@ -196,8 +213,8 @@ export function createBackend(): Backend {
       return invoke<ChatProjectMade>("chat_project_make", { id, folder, files, offsets });
     },
 
-    pickFolder(start) {
-      return invoke<string | null>("pick_folder", { start });
+    pickFolder(start, title) {
+      return invoke<string | null>("pick_folder", { start, title });
     },
 
     usage(cwd, transcript) {
@@ -602,14 +619,68 @@ export function createBackend(): Backend {
     learnConfigure(on) {
       return invoke<void>("learn_configure", { on });
     },
-    learnPastCount() {
-      return invoke<[number, number]>("learn_past_count");
+    learnEstimate() {
+      return invoke<LearnEstimate>("learn_estimate");
     },
-    learnPast(on) {
-      return invoke<void>("learn_past", { on });
+    learnPast(on, projects, maxCalls) {
+      return invoke<void>("learn_past", { on, projects, maxCalls });
+    },
+    onLearnProgress(listener) {
+      listen<LearnProgress>("learn-progress", (e) => listener(e.payload)).catch(report("listen learn"));
+    },
+    learnEverythingPlan(sources, exportFile) {
+      return invoke<LearnPlan>("learn_everything_plan", { sources, export: exportFile });
+    },
+    learnEverything(sources, exportFile, projects, maxCalls) {
+      return invoke<void>("learn_everything", { sources, export: exportFile, projects, maxCalls });
+    },
+    learnImportExport(path, run) {
+      return invoke<SourceEstimate>("learn_import_export", { path, run });
+    },
+    brainJoinStatus() {
+      return invoke<JoinStatus>("brain_join_status");
+    },
+    brainConsolidate(dryRun) {
+      return invoke<Consolidated>("brain_consolidate", { dryRun });
+    },
+    vaultStatus() {
+      return invoke<VaultStatus>("vault_status");
+    },
+    vaultCreate(passphrase) {
+      return invoke<VaultStatus>("vault_create", { passphrase });
+    },
+    vaultUnlock(passphrase) {
+      return invoke<VaultStatus>("vault_unlock", { passphrase });
+    },
+    vaultLock() {
+      return invoke<VaultStatus>("vault_lock");
+    },
+    vaultChangePassphrase(old, next) {
+      return invoke<VaultStatus>("vault_change_passphrase", { old, new: next });
+    },
+    vaultProtect(id, lines, hash) {
+      return invoke<string>("vault_protect", { id, lines, hash });
+    },
+    vaultUnprotect(id) {
+      return invoke<string>("vault_unprotect", { id });
+    },
+    learnModel(model) {
+      return invoke<string>("learn_model", { model });
     },
     learnPastOn() {
       return invoke<boolean>("learn_past_on");
+    },
+    learnPastState() {
+      return invoke<PastState | null>("learn_past_state");
+    },
+    learnPrivate() {
+      return invoke<LearnPrivate>("learn_private");
+    },
+    learnPrivateSet({ project, session }, on) {
+      return invoke<LearnPrivate>("learn_private_set", { project, session, on });
+    },
+    brainPrivacyScan() {
+      return invoke<PrivacyFinding[]>("brain_privacy_scan");
     },
     learnRun() {
       return invoke<LearnReport>("learn_run");
@@ -669,7 +740,37 @@ export function createBackend(): Backend {
       return invoke<BrainInfo>("brain_configure", { enabled, dir });
     },
     brainSync() {
-      return invoke<{ pulled: number; pushed: number; errors: string[] }>("brain_sync");
+      return invoke<{ pulled: number; pushed: number; merged: number; queued: number; errors: string[] }>("brain_sync");
+    },
+    brainGraph() {
+      return invoke<BrainGraph>("brain_graph");
+    },
+    brainNote(id) {
+      return invoke<BrainNote>("brain_note", { id });
+    },
+    brainDelete(id) {
+      return invoke<void>("brain_delete", { id });
+    },
+    brainPurge(id) {
+      return invoke<BrainPurged>("brain_purge", { id });
+    },
+    brainHeld() {
+      return invoke<HeldDeletion[]>("brain_held");
+    },
+    brainHeldResolve(id, apply, digest) {
+      return invoke<void>("brain_held_resolve", { id, apply, digest });
+    },
+    brainPending() {
+      return invoke<PendingLine[]>("brain_pending");
+    },
+    brainPendingResolve(id, accept) {
+      return invoke<void>("brain_pending_resolve", { id, accept });
+    },
+    brainHistory(id, limit) {
+      return invoke<BrainEvent[]>("brain_history", { id, limit });
+    },
+    onBrainActivity(listener) {
+      listen<BrainActivity>("brain-activity", (e) => listener(e.payload)).catch(report("listen brain"));
     },
     toolsyncCheck(id) {
       return invoke<ToolReport>("toolsync_check", { id });

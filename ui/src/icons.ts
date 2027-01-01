@@ -90,6 +90,7 @@ const GLYPHS: Record<string, string> = {
   sound: "sound",
   keyboard: "keyboard",
   palette: "palette",
+  pause: "pause",
   stop: "stop",
   globe: "globe",
   brain: "brain",
